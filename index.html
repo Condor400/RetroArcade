@@ -40,6 +40,7 @@ const PALETTE_SECONDS = 6;       // the logo/background palette changes this oft
 const TAP_SLOP = 5;              // a touch that moves less than this (logical px) is a tap
 const LAUNCH_DELAY = 0.45;       // seconds of "loading" jingle before a game opens
 const STAR_COUNT = 60;
+const LAUNCH_TIMEOUT = 5;        // seconds to wait for a game to open before showing an error
 
 /* ---------- THE GAME LIST ----------
    To add a new game: copy one entry below and change it.
@@ -248,7 +249,7 @@ let sel = 0;                // selected game
 let tab = 0;                // 0 = how to play, 1 = scores
 let scrollY = 0, scrollTarget = 0;   // list scroll
 let infoScroll = 0;         // how-to-play scroll
-let time = 0, launchTimer = 0;
+let time = 0, launchTimer = 0, launchWait = 0, errorTimer = 0;
 let ptr = null;
 const stars = [];
 for (let i = 0; i < STAR_COUNT; i++) stars.push({ x: Math.random() * W, y: 8 + Math.random() * (H - 8), s: 3 + Math.random() * 10, t: Math.random() * 6 });
@@ -270,6 +271,14 @@ function backToList() { screen = "list"; refreshScores(); sfx.back(); }
 function launch() {
   if (screen === "launch") return;
   screen = "launch"; launchTimer = LAUNCH_DELAY; sfx.launch();
+}
+
+// Open another page of the arcade. In Scriptable the launcher script watches
+// window.arcadeWant and opens the file itself (its web view won't follow links
+// between local files); in Safari the normal link does the job.
+function openPage(path) {
+  window.arcadeWant = path;
+  try { location.href = path; } catch (e) {}
 }
 
 // ---------- how-to-play layout ----------
@@ -298,10 +307,14 @@ function update(dt) {
   if (screen === "launch") {
     launchTimer -= dt;
     if (launchTimer <= 0) {
-      launchTimer = 999;
-      try { location.href = GAMES[sel].file; } catch (e) {}
+      launchTimer = 999; launchWait = LAUNCH_TIMEOUT;
+      openPage(GAMES[sel].file);
+    } else if (launchWait > 0) {
+      launchWait -= dt;
+      if (launchWait <= 0) { screen = "info"; launchTimer = 0; errorTimer = 4; sfx.back(); }   // the game never opened
     }
   }
+  if (errorTimer > 0) errorTimer -= dt;
 }
 
 // ---------- drawing ----------
@@ -437,6 +450,14 @@ function draw() {
   drawStars(p);
   if (screen === "list") drawList(p);
   else { drawInfo(p); if (screen === "launch") drawLaunch(p); }
+  if (errorTimer > 0) {
+    const g = GAMES[sel];
+    panel(14, 100, 212, 44, "#000");
+    frameRect(14, 100, 212, 44, "#ff4f4f");
+    text("COULDN'T OPEN " + g.title, W / 2, 108, "#ff4f4f", 1, "center");
+    text("LOOKED FOR " + g.file, W / 2, 120, "#ffffff", 1, "center");
+    text("USE THE RETRO ARCADE LAUNCHER", W / 2, 132, "#cccccc", 1, "center");
+  }
   drawHUD(p);
 }
 
@@ -452,6 +473,7 @@ function toLogical(cx, cy) {
 const inBox = (q, x, y, w, h) => q.x >= x && q.x < x + w && q.y >= y && q.y < y + h;
 
 function handleTap(q) {
+  errorTimer = 0;
   if (q.y < 18 && q.x > W - 26) { toggleMute(); if (!muted) sfx.tab(); return; }
   if (screen === "list") {
     for (let i = 0; i < GAMES.length; i++) {
