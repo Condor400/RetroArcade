@@ -10,6 +10,9 @@ games/                one self-contained .html file per game
   spore-storm.html    Spore Storm: shoot the crawling bug through a mushroom field
   hive-heist.html     Hive Heist: sip nectar in a hive maze while hornets give chase
 scriptable/           Scriptable launcher that opens the hub on iPhone/iPad
+server/               the shared world high-score board (Cloudflare Worker + D1)
+  leaderboard-worker.js
+  SETUP.md            step-by-step setup from an iPhone or iPad
 ```
 
 ## Playing
@@ -29,3 +32,12 @@ screens) returns to the hub.
 Put the file in `games/`, then add one entry to the `GAMES` list near the top of `index.html`
 (id, title, file, blurb, colors, an 8x8 icon and how-to-play lines). Games save their top 5 scores
 in localStorage under `arcade.<game-id>.scores`, which the hub reads.
+Also add the game's id to `GAMES` in `server/leaderboard-worker.js` so the world board accepts it.
+
+## World board
+
+Games never go online. When a game ends it adds the score to `arcade.<game-id>.outbox`.
+The hub is the only page that talks to the network: it posts the outbox with the
+player's initials (`arcade.player`), downloads the top 10 per game, and keeps a copy
+in `arcade.<game-id>.world`, so each game can show the world record even offline.
+See `server/SETUP.md` to set the board up.
