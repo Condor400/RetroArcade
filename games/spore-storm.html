@@ -8,6 +8,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="Spore Storm">
 <meta name="theme-color" content="#000000">
+<meta name="arcade-id" content="spore-storm">
+<meta name="arcade-title" content="Spore Storm">
+<meta name="arcade-blurb" content="Blast the crawling bug before it reaches you.">
 <title>Spore Storm</title>
 <style>
   html, body {
@@ -35,6 +38,16 @@ const ZONE_TOP = ROWS - 6;                   // player can roam the bottom 6 row
 const SENS = 1.3;                            // touch drag sensitivity
 const BULLET_SPEED = 440;                    // px per second
 const EXTRA_LIFE_EVERY = 12000;
+const GAME_ID = "spore-storm";
+const SCORE_KEY = "arcade." + GAME_ID + ".scores";   // shared pattern so the arcade hub can show them
+
+// one-time move of saves from the old "sporestorm.*" keys to the shared "arcade.*" keys
+try {
+  if (localStorage.getItem(SCORE_KEY) == null && localStorage.getItem("sporestorm.scores") != null)
+    localStorage.setItem(SCORE_KEY, localStorage.getItem("sporestorm.scores"));
+  if (localStorage.getItem("arcade.muted") == null && localStorage.getItem("sporestorm.muted") != null)
+    localStorage.setItem("arcade.muted", localStorage.getItem("sporestorm.muted"));
+} catch (e) {}
 
 // ---------- canvas ----------
 const cvs = document.getElementById("c");
@@ -167,7 +180,7 @@ function text(str, x, y, color, sc = 1, align = "left") {
 
 // ---------- audio (Web Audio chiptune blips) ----------
 let actx = null, muted = false, noiseBuf = null;
-try { muted = localStorage.getItem("sporestorm.muted") === "1"; } catch (e) {}
+try { muted = localStorage.getItem("arcade.muted") === "1"; } catch (e) {}
 function unlockAudio() {
   try {
     if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
@@ -214,10 +227,17 @@ const sfx = {
   over:  () => [392, 330, 262, 196].forEach((f, i) => tone(f, 0.25, "triangle", 0.07, null, i * 0.22)),
 };
 
+// ---------- back to the arcade hub ----------
+// When this file sits in a "games" folder next to the hub's index.html, a back
+// arrow appears top-left on the title and game-over screens.
+const ARCADE_HOME = "../index.html";
+const inArcade = /\/games\/[^\/]*$/.test(location.pathname);
+function goHome() { try { location.href = ARCADE_HOME; } catch (e) {} }
+
 // ---------- high scores ----------
 function loadScores() {
   try {
-    const a = JSON.parse(localStorage.getItem("sporestorm.scores") || "[]");
+    const a = JSON.parse(localStorage.getItem(SCORE_KEY) || "[]");
     return Array.isArray(a) ? a.filter(n => typeof n === "number").slice(0, 5) : [];
   } catch (e) { return []; }
 }
@@ -225,7 +245,7 @@ function saveScore(s) {
   scores.push(s);
   scores.sort((a, b) => b - a);
   scores = scores.slice(0, 5);
-  try { localStorage.setItem("sporestorm.scores", JSON.stringify(scores)); } catch (e) {}
+  try { localStorage.setItem(SCORE_KEY, JSON.stringify(scores)); } catch (e) {}
 }
 
 // ---------- game state ----------
@@ -643,6 +663,7 @@ function drawHUD(p) {
   const inGame = state === "play" || state === "dying" || state === "restore";
   ctx.fillStyle = p.hud;
   if (inGame) { ctx.fillRect(2, 1, 2, 5); ctx.fillRect(5, 1, 2, 5); }      // pause button
+  else if (inArcade) { ctx.fillRect(2, 4, 1, 1); ctx.fillRect(3, 3, 1, 3); ctx.fillRect(4, 2, 1, 5); ctx.fillRect(5, 4, 3, 1); }   // back to arcade
   text(String(score).padStart(6, "0"), 11, 1, p.hud);
   text("HI " + String(hi).padStart(6, "0"), W / 2, 1, "#ffffff", 1, "center");
   if (state !== "title") {
@@ -715,7 +736,7 @@ function draw() {
 // ---------- input ----------
 function toggleMute() {
   muted = !muted;
-  try { localStorage.setItem("sporestorm.muted", muted ? "1" : "0"); } catch (e) {}
+  try { localStorage.setItem("arcade.muted", muted ? "1" : "0"); } catch (e) {}
 }
 function togglePause() {
   if (state === "title" || state === "gameover") return;
@@ -730,6 +751,7 @@ window.addEventListener("pointerdown", e => {
   const lp = toLogical(e.clientX, e.clientY);
   if (lp.y >= -12 && lp.y < 18) {
     if (lp.x > W - 26) { toggleMute(); return; }
+    if (lp.x < 26 && inArcade && (state === "title" || (state === "gameover" && goTimer <= 0))) { goHome(); return; }
     if (lp.x < 26 && (state === "play" || state === "dying" || state === "restore")) { togglePause(); return; }
   }
   if (paused) paused = false;
@@ -756,6 +778,7 @@ window.addEventListener("keydown", e => {
   unlockAudio();
   keys[e.code] = true;
   if (e.code === "KeyM") toggleMute();
+  if (e.code === "Escape" && inArcade && (state === "title" || (state === "gameover" && goTimer <= 0))) { goHome(); return; }
   if (e.code === "KeyP" || e.code === "Escape") togglePause();
   if ((e.code === "Enter" || e.code === "Space") && (state === "title" || (state === "gameover" && goTimer <= 0))) startGame();
   if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
