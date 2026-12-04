@@ -232,7 +232,10 @@ const sfx = {
 // arrow appears top-left on the title and game-over screens.
 const ARCADE_HOME = "../index.html";
 const inArcade = /\/games\/[^\/]*$/.test(location.pathname);
-function goHome() { try { location.href = ARCADE_HOME; } catch (e) {} }
+function goHome() {
+  window.arcadeWant = "index.html";             // the Scriptable launcher watches this and opens the hub
+  try { location.href = ARCADE_HOME; } catch (e) {}
+}
 
 // ---------- high scores ----------
 function loadScores() {

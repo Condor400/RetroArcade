@@ -4,6 +4,9 @@
 // RETRO ARCADE launcher for Scriptable
 // Opens the arcade hub (index.html). From there you pick a game, and each
 // game's back arrow returns you to the hub, all inside this one window.
+// Scriptable's web view won't follow a link from one local file to another,
+// so the pages ask for a file by setting window.arcadeWant, and this script
+// watches for that and opens the file itself.
 //
 // SETUP
 // 1. In the Files app, open iCloud Drive > Scriptable and make a folder named RetroArcade.
@@ -20,6 +23,7 @@
 
 const FOLDER = "RetroArcade";
 const SAVE_FILE = "arcade-save.json";
+const WATCH_MS = 250;            // how often to check if a page wants to open another file
 
 const fm = FileManager.iCloud();
 const root = fm.joinPath(fm.documentsDirectory(), FOLDER);
@@ -68,7 +72,38 @@ async function main() {
       "if(window.arcadeRefresh)window.arcadeRefresh();return 1;})(" + JSON.stringify(backup) + ")");
   } catch (e) {}
 
-  await wv.present(true); // full screen; returns when you close the arcade
+  // full screen; the promise finishes when you close the arcade
+  let open = true;
+  const shown = wv.present(true).then(() => { open = false; });
+
+  // open the files the pages ask for
+  const sleep = ms => new Promise(r => Timer.schedule(ms, false, r));
+  while (open) {
+    await sleep(WATCH_MS);
+    if (!open) break;
+    let want = "";
+    try {
+      want = await wv.evaluateJavaScript("(function(){var w=window.arcadeWant||'';window.arcadeWant='';return w;})()");
+    } catch (e) { want = ""; }
+    if (!want || typeof want !== "string") continue;
+    // only allow index.html or games/<name>.html inside the RetroArcade folder
+    let path = null;
+    if (want === "index.html") path = hub;
+    else {
+      const m = want.match(/^games\/([a-z0-9-]+\.html)$/);
+      if (m) path = fm.joinPath(gamesDir, m[1]);
+    }
+    if (!path) continue;
+    if (!fm.fileExists(path)) {
+      await fail("File not found", want + " is missing from iCloud Drive › Scriptable › " + FOLDER + ".");
+      continue;
+    }
+    try {
+      await fm.downloadFileFromiCloud(path);
+      await wv.loadFile(path);
+    } catch (e) {}
+  }
+  await shown;
 
   // copy the current saves into the backup file
   try {
