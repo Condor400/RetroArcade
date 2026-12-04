@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Spore Storm">
+<meta name="theme-color" content="#000000">
+<title>Spore Storm</title>
+<style>
+  html, body {
+    margin: 0; height: 100%; background: #000; overflow: hidden;
+    touch-action: none; -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+  }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+"use strict";
+/* =========================================================
+   SPORE STORM — an original mushroom-field shooter
+   Single file: edit in Textastic, play in Safari/Scriptable.
+   ========================================================= */
+
+// ---------- grid & tuning ----------
+const CELL = 8, COLS = 30, ROWS = 32;
+const W = COLS * CELL, H = ROWS * CELL;      // 240 x 256 logical pixels
+const ZONE_TOP = ROWS - 6;                   // player can roam the bottom 6 rows
+const SENS = 1.3;                            // touch drag sensitivity
+const BULLET_SPEED = 440;                    // px per second
+const EXTRA_LIFE_EVERY = 12000;
+
+// ---------- canvas ----------
+const cvs = document.getElementById("c");
+const ctx = cvs.getContext("2d");
+cvs.width = W; cvs.height = H;
+ctx.imageSmoothingEnabled = false;
+
+function resize() {
+  let s = Math.min(window.innerWidth / W, window.innerHeight / H) * 0.98;
+  if (s >= 2) s = Math.floor(s * 4) / 4;
+  cvs.style.width = Math.round(W * s) + "px";
+  cvs.style.height = Math.round(H * s) + "px";
+}
+window.addEventListener("resize", resize);
+resize();
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const overlap = (ax, ay, aw, ah, bx, by, bw, bh) =>
+  ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+
+// ---------- palettes (change every wave) ----------
+const PALETTES = [
+  { cap:"#ff4f9a", spot:"#ffe14f", stem:"#4fd8ff", worm:"#7dff4f", wormHi:"#ffe14f", pl:"#4fd8ff", plHi:"#ff4f9a", spider:"#c27dff", spiderHi:"#ffe14f", flea:"#ff9a3c", scorp:"#ff4f9a", poison:"#a0a0ff", hud:"#ffe14f" },
+  { cap:"#4fd8ff", spot:"#ffffff", stem:"#ff9a3c", worm:"#ff4f9a", wormHi:"#ffffff", pl:"#ffe14f", plHi:"#4fd8ff", spider:"#7dff4f", spiderHi:"#ff4f9a", flea:"#c27dff", scorp:"#ffe14f", poison:"#ff4f4f", hud:"#4fd8ff" },
+  { cap:"#7dff4f", spot:"#ff4f9a", stem:"#c27dff", worm:"#ffe14f", wormHi:"#ff4f9a", pl:"#ffffff", plHi:"#7dff4f", spider:"#4fd8ff", spiderHi:"#ffffff", flea:"#ff4f9a", scorp:"#4fd8ff", poison:"#ffffff", hud:"#7dff4f" },
+  { cap:"#ff9a3c", spot:"#4fd8ff", stem:"#7dff4f", worm:"#c27dff", wormHi:"#4fd8ff", pl:"#ff4f9a", plHi:"#ffffff", spider:"#ffe14f", spiderHi:"#c27dff", flea:"#7dff4f", scorp:"#c27dff", poison:"#ff4f9a", hud:"#ff9a3c" },
+  { cap:"#c27dff", spot:"#7dff4f", stem:"#ffe14f", worm:"#4fd8ff", wormHi:"#ffffff", pl:"#7dff4f", plHi:"#ffe14f", spider:"#ff4f9a", spiderHi:"#ffffff", flea:"#ffe14f", scorp:"#ff9a3c", poison:"#ff9a3c", hud:"#c27dff" },
+  { cap:"#ffe14f", spot:"#ff4f4f", stem:"#ff4f9a", worm:"#ff9a3c", wormHi:"#ffffff", pl:"#c27dff", plHi:"#4fd8ff", spider:"#7dff4f", spiderHi:"#ff4f9a", flea:"#4fd8ff", scorp:"#7dff4f", poison:"#4fd8ff", hud:"#ffe14f" },
+];
+PALETTES.forEach((p, i) => p.id = i);
+
+// ---------- original pixel sprites ----------
+const BODY_TOP = ["..AAAA..", ".AAAAAA.", "AABAABAA", "AAAAAAAA", "AAAAAAAA", "AABAABAA", ".AAAAAA."];
+const HEAD_TOP = ["..AAAA..", ".AAAAAA.", "AAAAAWWA", "AAAAAWKA", "AAAAAAAA", "AAAAAAAA", ".AAAAAA."];
+const LEGS = [".L....L.", "L..LL..L"];
+const wormColors = p => ({ A:p.worm, B:p.wormHi, L:p.wormHi, W:"#ffffff", K:"#000000" });
+const playerColors = p => ({ A:p.pl, B:p.plHi, W:"#ffffff" });
+
+const SPR = {
+  mush: {
+    rows: ["..AAAA..", ".AABAAA.", "AAAAABAA", "ABAAAAAA", "AAAAAAAA", "...SS...", "...SS...", "..SSSS.."],
+    colors: (p, v) => v === "poison" ? { A:p.poison, B:"#ffffff", S:p.stem } : { A:p.cap, B:p.spot, S:p.stem },
+  },
+  body0: { rows: BODY_TOP.concat(LEGS[0]), colors: wormColors },
+  body1: { rows: BODY_TOP.concat(LEGS[1]), colors: wormColors },
+  head0: { rows: HEAD_TOP.concat(LEGS[0]), colors: wormColors },
+  head1: { rows: HEAD_TOP.concat(LEGS[1]), colors: wormColors },
+  player: {
+    rows: ["...WW...", "...WW...", "..AWWA..", ".AAWWAA.", "AABBBBAA", "A.BBBB.A", "..B..B..", "........"],
+    colors: playerColors,
+  },
+  mini: { rows: ["..W..", ".AWA.", "AABAA", "A...A"], colors: playerColors },
+  spider0: {
+    rows: ["L.L..........L.L", ".L.L.AAAAAA.L.L.", "...LAABAABAAL...", "....AAAAAAAA....",
+           "...LAAAAAAAAL...", ".L.L.AAAAAA.L.L.", "L.L..........L.L", "................"],
+    colors: p => ({ A:p.spider, B:p.spiderHi, L:p.spider }),
+  },
+  spider1: {
+    rows: ["................", "L.L..AAAAAA..L.L", ".L.LAABAABAAL.L.", "L...AAAAAAAA...L",
+           ".L.LAAAAAAAAL.L.", "L.L..AAAAAA..L.L", "................", "................"],
+    colors: p => ({ A:p.spider, B:p.spiderHi, L:p.spider }),
+  },
+  flea0: {
+    rows: ["...AA...", "..AAAA..", ".AABAAA.", ".AAAAAAB", "AAAAAAA.", ".L.L.L..", "L.L.L.L.", "........"],
+    colors: p => ({ A:p.flea, B:"#ffffff", L:p.flea }),
+  },
+  flea1: {
+    rows: ["...AA...", "..AAAA..", ".AABAAA.", ".AAAAAAB", "AAAAAAA.", "L.L.L.L.", ".L.L.L..", "........"],
+    colors: p => ({ A:p.flea, B:"#ffffff", L:p.flea }),
+  },
+  scorp: {
+    rows: ["..BB............", ".B..B...........", ".B...B..........", "..B...AAAAAAA...",
+           "...BAAAAAAAAAAB.", "....AAAAAAAAAAAA", ".....L.L.L.L.L..", "....L.L.L.L.L..."],
+    colors: p => ({ A:p.scorp, B:p.wormHi, L:p.scorp }),
+  },
+};
+
+const spriteCache = new Map();
+function sprite(name, p, flip, variant) {
+  const k = name + "|" + p.id + "|" + (flip ? 1 : 0) + "|" + (variant || "");
+  let c = spriteCache.get(k);
+  if (c) return c;
+  const def = SPR[name];
+  const w = Math.max(...def.rows.map(r => r.length));
+  const colors = def.colors(p, variant);
+  c = document.createElement("canvas");
+  c.width = w; c.height = def.rows.length;
+  const g = c.getContext("2d");
+  def.rows.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      const col = colors[row[x]];
+      if (!col) continue;
+      g.fillStyle = col;
+      g.fillRect(flip ? w - 1 - x : x, y, 1, 1);
+    }
+  });
+  spriteCache.set(k, c);
+  return c;
+}
+
+// ---------- 3x5 pixel font ----------
+const FONT = {
+  "0":"111101101101111","1":"010110010010111","2":"111001111100111","3":"111001111001111",
+  "4":"101101111001001","5":"111100111001111","6":"111100111101111","7":"111001010010010",
+  "8":"111101111101111","9":"111101111001111",
+  "A":"010101111101101","B":"110101110101110","C":"011100100100011","D":"110101101101110",
+  "E":"111100110100111","F":"111100110100100","G":"011100101101011","H":"101101111101101",
+  "I":"111010010010111","J":"001001001101010","K":"101101110101101","L":"100100100100111",
+  "M":"101111111101101","N":"110101101101101","O":"010101101101010","P":"110101110100100",
+  "Q":"010101101110011","R":"110101110101101","S":"011100010001110","T":"111010010010010",
+  "U":"101101101101111","V":"101101101101010","W":"101101111111101","X":"101101010101101",
+  "Y":"101101010010010","Z":"111001010100111",
+  "-":"000000111000000",".":"000000000000010",":":"000010000010000","!":"010010010000010",
+  "+":"000010111010000","/":"001001010100100","'":"010010000000000",
+};
+function text(str, x, y, color, sc = 1, align = "left") {
+  str = String(str).toUpperCase();
+  const w = str.length * 4 * sc - sc;
+  if (align === "center") x = Math.round(x - w / 2);
+  else if (align === "right") x = x - w;
+  ctx.fillStyle = color;
+  for (let i = 0; i < str.length; i++) {
+    const g = FONT[str[i]];
+    if (!g) continue;
+    for (let p = 0; p < 15; p++) {
+      if (g[p] === "1") ctx.fillRect(x + i * 4 * sc + (p % 3) * sc, y + Math.floor(p / 3) * sc, sc, sc);
+    }
+  }
+}
+
+// ---------- audio (Web Audio chiptune blips) ----------
+let actx = null, muted = false, noiseBuf = null;
+try { muted = localStorage.getItem("sporestorm.muted") === "1"; } catch (e) {}
+function unlockAudio() {
+  try {
+    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === "suspended") actx.resume();
+  } catch (e) {}
+}
+function tone(freq, dur, type = "square", vol = 0.05, slideTo = null, delay = 0) {
+  if (!actx || muted) return;
+  const t = actx.currentTime + delay;
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(freq, t);
+  if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(actx.destination);
+  o.start(t); o.stop(t + dur + 0.02);
+}
+function noise(dur, vol = 0.12, freq = 2000) {
+  if (!actx || muted) return;
+  if (!noiseBuf) {
+    noiseBuf = actx.createBuffer(1, Math.floor(actx.sampleRate * 0.6), actx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const t = actx.currentTime;
+  const src = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
+  src.buffer = noiseBuf; f.type = "lowpass"; f.frequency.value = freq;
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(f).connect(g).connect(actx.destination);
+  src.start(t); src.stop(t + dur);
+}
+const sfx = {
+  shoot: () => tone(1600, 0.05, "square", 0.025, 600),
+  mush:  () => tone(260, 0.03, "square", 0.03, 200),
+  seg:   () => { noise(0.12, 0.12, 2500); tone(220, 0.1, "square", 0.04, 70); },
+  big:   () => { noise(0.35, 0.18, 1500); tone(700, 0.3, "sawtooth", 0.04, 80); },
+  flea:  () => tone(1800, 0.9, "sine", 0.035, 250),
+  death: () => { noise(0.7, 0.2, 1200); for (let i = 0; i < 6; i++) tone(500 - i * 60, 0.12, "square", 0.05, null, i * 0.1); },
+  blip:  () => tone(880, 0.04, "square", 0.03),
+  life:  () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.1, "square", 0.04, null, i * 0.08)),
+  wave:  () => [392, 523, 659, 784].forEach((f, i) => tone(f, 0.09, "triangle", 0.06, null, i * 0.07)),
+  over:  () => [392, 330, 262, 196].forEach((f, i) => tone(f, 0.25, "triangle", 0.07, null, i * 0.22)),
+};
+
+// ---------- high scores ----------
+function loadScores() {
+  try {
+    const a = JSON.parse(localStorage.getItem("sporestorm.scores") || "[]");
+    return Array.isArray(a) ? a.filter(n => typeof n === "number").slice(0, 5) : [];
+  } catch (e) { return []; }
+}
+function saveScore(s) {
+  scores.push(s);
+  scores.sort((a, b) => b - a);
+  scores = scores.slice(0, 5);
+  try { localStorage.setItem("sporestorm.scores", JSON.stringify(scores)); } catch (e) {}
+}
+
+// ---------- game state ----------
+let state = "title", paused = false, time = 0;
+let score = 0, lives = 3, wave = 1, nextLife = EXTRA_LIFE_EVERY;
+let scores = loadScores(), hi = scores[0] || 0, isBest = false;
+const mush = new Map();
+let chains = [], bullet = null, spider = null, flea = null, scorp = null;
+let particles = [], popups = [];
+let player = { x: W / 2 - 4, y: H - 16, alive: true };
+let spiderTimer = 4, fleaCheck = 2, scorpTimer = 12, zoneTimer = 0;
+let clearing = false, clearTimer = 0, bannerText = "", bannerTimer = 0;
+let dieTimer = 0, restoreQueue = [], restoreTimer = 0, goTimer = 0;
+let beatTimer = 0, beatFlip = false, spiderSndTimer = 0, spiderSndFlip = false, scorpSndTimer = 0;
+let touchDX = 0, touchDY = 0, ptr = null;
+const keys = {};
+
+const pal = () => PALETTES[(wave - 1) % PALETTES.length];
+
+// ---------- mushrooms ----------
+const key = (c, r) => r * COLS + c;
+function mushAt(c, r) {
+  if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return undefined;
+  return mush.get(key(c, r));
+}
+function addMush(c, r) {
+  if (c < 0 || c >= COLS || r < 1 || r >= ROWS) return;
+  if (mush.has(key(c, r))) return;
+  if (player.alive && state === "play" && overlap(c * CELL, r * CELL, 8, 8, player.x, player.y, 8, 8)) return;
+  mush.set(key(c, r), { c, r, hp: 4, poison: false });
+}
+function genField() {
+  mush.clear();
+  let n = 0, tries = 0;
+  while (n < 44 && tries < 3000) {
+    tries++;
+    const c = (Math.random() * COLS) | 0, r = 2 + ((Math.random() * (ROWS - 4)) | 0);
+    if (r >= ZONE_TOP && Math.random() < 0.6) continue;
+    if (mush.has(key(c, r))) continue;
+    mush.set(key(c, r), { c, r, hp: 4, poison: false });
+    n++;
+  }
+}
+function zoneMushCount() {
+  let n = 0;
+  for (const m of mush.values()) if (m.r >= ZONE_TOP) n++;
+  return n;
+}
+
+// ---------- the bug (segmented crawler) ----------
+const segSpeed = () => Math.min(7.5 + (wave - 1) * 0.45, 13);   // cells per second
+const makeSeg = (c, r, dir) => ({ cx: c, cy: r, tx: c, ty: r, t: 1, dir, vdir: 1, dive: false, speed: segSpeed() });
+
+function spawnWave() {
+  chains = [];
+  const heads = (wave - 1) % 8, len = 12 - heads;
+  const dir = Math.random() < 0.5 ? 1 : -1;
+  const startC = 12 + ((Math.random() * 6) | 0);
+  const main = [];
+  for (let i = 0; i < len; i++) main.push(makeSeg(startC - dir * i, 1, dir));
+  chains.push(main);
+  for (let h = 0; h < heads; h++) {
+    let c = 0, ok = false, tries = 0;
+    while (!ok && tries++ < 40) {
+      c = (Math.random() * COLS) | 0;
+      ok = !chains.some(ch => ch.some(s => s.cy === 1 && Math.abs(s.cx - c) < 2));
+    }
+    chains.push([makeSeg(c, 1, Math.random() < 0.5 ? 1 : -1)]);
+  }
+  zoneTimer = 0;
+  bannerText = "WAVE " + wave; bannerTimer = 1.4;
+}
+
+function chooseNext(s) {
+  if (s.dive) {                                   // poisoned: plunge straight down
+    if (s.cy < ROWS - 1) { s.tx = s.cx; s.ty = s.cy + 1; return; }
+    s.dive = false; s.vdir = -1;
+  }
+  const nx = s.cx + s.dir;
+  const m = mushAt(nx, s.cy);
+  if (nx >= 0 && nx < COLS && !m) { s.tx = nx; s.ty = s.cy; return; }
+  if (m && m.poison && s.cy < ROWS - 1) { s.dive = true; s.dir = -s.dir; s.tx = s.cx; s.ty = s.cy + 1; return; }
+  let ny = s.cy + s.vdir;
+  if (ny > ROWS - 1) { s.vdir = -1; ny = s.cy - 1; }
+  else if (s.vdir < 0 && ny < ZONE_TOP) { s.vdir = 1; ny = s.cy + 1; }
+  s.dir = -s.dir; s.tx = s.cx; s.ty = ny;
+}
+function moveSeg(s, dt) {
+  s.t += s.speed * dt;
+  let guard = 0;
+  while (s.t >= 1 && guard++ < 4) { s.cx = s.tx; s.cy = s.ty; s.t -= 1; chooseNext(s); }
+  if (s.t >= 1) s.t = 0.999;
+}
+const segPos = s => ({ x: (s.cx + (s.tx - s.cx) * s.t) * CELL, y: (s.cy + (s.ty - s.cy) * s.t) * CELL });
+function updateChains(dt) { for (const ch of chains) for (const s of ch) moveSeg(s, dt); }
+
+// ---------- effects ----------
+function explode(x, y, color, n = 12, spd = 50) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, v = spd * (0.3 + Math.random());
+    particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.35 + Math.random() * 0.45, color });
+  }
+}
+function popup(x, y, txt) { popups.push({ x, y, text: String(txt), life: 1 }); }
+function updateParticles(dt) {
+  for (const p of particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; }
+  particles = particles.filter(p => p.life > 0);
+  for (const p of popups) { p.y -= 10 * dt; p.life -= dt; }
+  popups = popups.filter(p => p.life > 0);
+}
+
+function addScore(n) {
+  score += n;
+  if (score > hi) hi = score;
+  if (score >= nextLife) {
+    nextLife += EXTRA_LIFE_EVERY;
+    lives = Math.min(lives + 1, 6);
+    sfx.life();
+    bannerText = "EXTRA LIFE"; bannerTimer = 1.2;
+  }
+}
+
+// ---------- player ----------
+function blockedAt(x, y) {
+  const c0 = Math.floor((x + 1) / CELL), c1 = Math.floor((x + 6) / CELL);
+  const r0 = Math.floor((y + 1) / CELL), r1 = Math.floor((y + 6) / CELL);
+  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) if (mushAt(c, r)) return true;
+  return false;
+}
+function resetPlayer() {
+  player = { x: W / 2 - 4, y: H - 16, alive: true };
+  for (const [k, m] of [...mush]) {
+    if (overlap(m.c * CELL, m.r * CELL, 8, 8, player.x - 4, player.y - 4, 16, 16)) mush.delete(k);
+  }
+}
+function updatePlayer(dt) {
+  let dx = touchDX, dy = touchDY;
+  touchDX = 0; touchDY = 0;
+  const kx = ((keys.ArrowRight || keys.KeyD) ? 1 : 0) - ((keys.ArrowLeft || keys.KeyA) ? 1 : 0);
+  const ky = ((keys.ArrowDown || keys.KeyS) ? 1 : 0) - ((keys.ArrowUp || keys.KeyW) ? 1 : 0);
+  dx += kx * 120 * dt; dy += ky * 120 * dt;
+  const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 2));
+  const sx = dx / steps, sy = dy / steps;
+  for (let i = 0; i < steps; i++) {
+    const stuck = blockedAt(player.x, player.y);
+    const nx = clamp(player.x + sx, 0, W - 8);
+    if (stuck || !blockedAt(nx, player.y)) player.x = nx;
+    const ny = clamp(player.y + sy, ZONE_TOP * CELL, H - 8);
+    if (stuck || !blockedAt(player.x, ny)) player.y = ny;
+  }
+  if ((ptr || keys.Space) && !bullet) {
+    bullet = { x: player.x + 4, y: player.y };
+    sfx.shoot();
+  }
+}
+
+// ---------- bullet ----------
+function hitTest() {
+  const bx = bullet.x, by = bullet.y;
+  for (let ci = 0; ci < chains.length; ci++) {
+    const ch = chains[ci];
+    for (let si = 0; si < ch.length; si++) {
+      const p = segPos(ch[si]);
+      if (bx >= p.x && bx < p.x + CELL && by >= p.y && by < p.y + CELL) {
+        addScore(si === 0 ? 100 : 10);
+        addMush(Math.round(p.x / CELL), Math.min(ROWS - 1, Math.round(p.y / CELL)));
+        explode(p.x + 4, p.y + 4, pal().worm, 10);
+        sfx.seg();
+        const front = ch.slice(0, si), back = ch.slice(si + 1);
+        const repl = [];
+        if (front.length) repl.push(front);
+        if (back.length) repl.push(back);          // back[0] becomes a new head
+        chains.splice(ci, 1, ...repl);
+        bullet = null;
+        return;
+      }
+    }
+  }
+  if (spider && bx >= spider.x + 1 && bx < spider.x + 15 && by >= spider.y && by < spider.y + 8) {
+    const d = Math.hypot(spider.x + 8 - (player.x + 4), spider.y + 4 - (player.y + 4));
+    const pts = d < 24 ? 900 : d < 56 ? 600 : 300;
+    addScore(pts); popup(spider.x + 8, spider.y, pts);
+    explode(spider.x + 8, spider.y + 4, pal().spider, 18, 60); sfx.big();
+    spider = null; spiderTimer = 2.5 + Math.random() * 4; bullet = null;
+    return;
+  }
+  if (flea && bx >= flea.x && bx < flea.x + 8 && by >= flea.y && by < flea.y + 8) {
+    flea.hp--;
+    if (flea.hp <= 0) {
+      addScore(200); popup(flea.x + 4, flea.y, 200);
+      explode(flea.x + 4, flea.y + 4, pal().flea, 14); sfx.big();
+      flea = null;
+    } else { flea.vy *= 2.2; sfx.mush(); }
+    bullet = null;
+    return;
+  }
+  if (scorp && bx >= scorp.x && bx < scorp.x + 16 && by >= scorp.y && by < scorp.y + 8) {
+    addScore(1000); popup(scorp.x + 8, scorp.y, 1000);
+    explode(scorp.x + 8, scorp.y + 4, pal().scorp, 20, 60); sfx.big();
+    scorp = null; bullet = null;
+    return;
+  }
+  const c = Math.floor(bx / CELL), r = Math.floor(by / CELL);
+  const m = mushAt(c, r);
+  if (m) {
+    m.hp--; sfx.mush();
+    if (m.hp <= 0) { mush.delete(key(c, r)); addScore(1); explode(c * CELL + 4, r * CELL + 4, pal().cap, 5, 25); }
+    bullet = null;
+  }
+}
+function updateBullet(dt) {
+  if (!bullet) return;
+  let rem = BULLET_SPEED * dt;
+  while (rem > 0 && bullet) {
+    const st = Math.min(4, rem);
+    rem -= st; bullet.y -= st;
+    if (bullet.y < CELL) { bullet = null; break; }
+    hitTest();
+  }
+}
+
+// ---------- spider / flea / scorpion ----------
+function updateSpider(dt) {
+  if (!spider) {
+    spiderTimer -= dt;
+    if (spiderTimer <= 0) {
+      const left = Math.random() < 0.5;
+      spider = {
+        x: left ? -16 : W, y: ZONE_TOP * CELL - 8 + Math.random() * 32,
+        vx: (left ? 1 : -1) * (28 + Math.min(wave, 12) * 3),
+        vy: (Math.random() < 0.5 ? -1 : 1) * (50 + Math.random() * 50),
+        turn: 0.4 + Math.random() * 0.6, lastCell: -1,
+      };
+    }
+    return;
+  }
+  const s = spider;
+  s.x += s.vx * dt; s.y += s.vy * dt;
+  const top = ZONE_TOP * CELL - 16, bot = H - 8;
+  if (s.y < top) { s.y = top; s.vy = Math.abs(s.vy); }
+  if (s.y > bot) { s.y = bot; s.vy = -Math.abs(s.vy); }
+  s.turn -= dt;
+  if (s.turn <= 0) { s.turn = 0.3 + Math.random() * 0.7; s.vy = (Math.random() < 0.5 ? -1 : 1) * (40 + Math.random() * 70); }
+  const c = Math.floor((s.x + 8) / CELL), r = Math.floor((s.y + 4) / CELL);
+  const k = key(c, r);
+  if (k !== s.lastCell) {
+    s.lastCell = k;
+    if (mushAt(c, r) && Math.random() < 0.35) mush.delete(k);   // spiders nibble mushrooms
+  }
+  if ((s.vx > 0 && s.x > W) || (s.vx < 0 && s.x < -16)) { spider = null; spiderTimer = 2.5 + Math.random() * 4; }
+}
+function updateFlea(dt) {
+  if (!flea) {
+    if (wave < 2) return;
+    fleaCheck -= dt;
+    if (fleaCheck <= 0) {
+      fleaCheck = 1.2;
+      if (zoneMushCount() < 5 && Math.random() < 0.6) {
+        flea = { x: ((Math.random() * COLS) | 0) * CELL, y: CELL, vy: 90 + Math.min(wave, 10) * 6, hp: 2, lastR: 1 };
+        sfx.flea();
+      }
+    }
+    return;
+  }
+  flea.y += flea.vy * dt;
+  const r = Math.floor((flea.y + 4) / CELL);
+  if (r !== flea.lastR) {
+    flea.lastR = r;
+    if (r >= 2 && r < ROWS - 1 && Math.random() < 0.3) addMush(flea.x / CELL, r);
+  }
+  if (flea.y > H) flea = null;
+}
+function updateScorp(dt) {
+  if (!scorp) {
+    if (wave < 3) return;
+    scorpTimer -= dt;
+    if (scorpTimer <= 0) {
+      scorpTimer = 9 + Math.random() * 9;
+      const left = Math.random() < 0.5;
+      scorp = {
+        x: left ? -16 : W, y: (3 + ((Math.random() * (ZONE_TOP - 10)) | 0)) * CELL,
+        vx: (left ? 1 : -1) * (36 + Math.min(wave, 10) * 3), lastC: -99,
+      };
+    }
+    return;
+  }
+  scorp.x += scorp.vx * dt;
+  const c = Math.floor((scorp.x + 8) / CELL);
+  if (c !== scorp.lastC) {
+    scorp.lastC = c;
+    const m = mushAt(c, scorp.y / CELL);
+    if (m) m.poison = true;                         // poisoned mushrooms make the bug dive
+  }
+  if ((scorp.vx > 0 && scorp.x > W) || (scorp.vx < 0 && scorp.x < -16)) scorp = null;
+}
+
+// ---------- life & death ----------
+function checkPlayerHit() {
+  const px = player.x + 1, py = player.y + 1;
+  for (const ch of chains) for (const s of ch) {
+    const p = segPos(s);
+    if (overlap(px, py, 6, 6, p.x + 1, p.y + 1, 6, 6)) return killPlayer();
+  }
+  if (spider && overlap(px, py, 6, 6, spider.x + 3, spider.y + 1, 10, 6)) return killPlayer();
+  if (flea && overlap(px, py, 6, 6, flea.x + 1, flea.y + 1, 6, 6)) return killPlayer();
+}
+function killPlayer() {
+  player.alive = false; state = "dying"; dieTimer = 1.4; bullet = null;
+  explode(player.x + 4, player.y + 4, pal().pl, 36, 60);
+  explode(player.x + 4, player.y + 4, "#ffffff", 16, 30);
+  sfx.death();
+}
+function startGame() {
+  score = 0; lives = 3; wave = 1; nextLife = EXTRA_LIFE_EVERY; isBest = false;
+  genField();
+  bullet = spider = flea = scorp = null;
+  particles = []; popups = [];
+  spiderTimer = 4; fleaCheck = 2; scorpTimer = 12; clearing = false; paused = false;
+  resetPlayer(); spawnWave();
+  state = "play";
+}
+function respawn() {
+  resetPlayer(); spawnWave();
+  spiderTimer = 3; fleaCheck = 2; clearing = false;
+  state = "play";
+}
+function gameOver() {
+  state = "gameover"; goTimer = 1.5;
+  isBest = score > 0 && score >= (scores[0] || 0);
+  saveScore(score);
+  sfx.over();
+}
+
+// ---------- main update ----------
+function update(dt) {
+  time += dt;
+  updateParticles(dt);
+  if (bannerTimer > 0) bannerTimer -= dt;
+  if (state !== "play") { touchDX = touchDY = 0; }
+
+  if (state === "title") { updateChains(dt); return; }
+  if (state === "gameover") { goTimer -= dt; updateChains(dt); return; }
+  if (state === "dying") {
+    dieTimer -= dt;
+    if (dieTimer <= 0) {
+      spider = flea = scorp = null; chains = [];
+      restoreQueue = [...mush.values()].filter(m => m.hp < 4 || m.poison).sort((a, b) => a.r - b.r || a.c - b.c);
+      state = "restore"; restoreTimer = 0.3;
+    }
+    return;
+  }
+  if (state === "restore") {
+    restoreTimer -= dt;
+    if (restoreTimer <= 0) {
+      if (restoreQueue.length) {
+        const m = restoreQueue.shift();
+        m.hp = 4; m.poison = false; addScore(5); sfx.blip();
+        restoreTimer = 0.05;
+      } else {
+        lives--;
+        if (lives <= 0) gameOver(); else respawn();
+      }
+    }
+    return;
+  }
+
+  // --- play ---
+  updatePlayer(dt);
+  updateBullet(dt);
+  updateChains(dt);
+  updateSpider(dt);
+  updateFlea(dt);
+  updateScorp(dt);
+
+  // a bug lingering in your zone summons extra heads from the sides
+  let inZone = false;
+  for (const ch of chains) { for (const s of ch) if (s.cy >= ZONE_TOP) { inZone = true; break; } if (inZone) break; }
+  if (inZone) {
+    zoneTimer += dt;
+    if (zoneTimer > 4.5) {
+      zoneTimer = 0;
+      const left = Math.random() < 0.5;
+      chains.push([makeSeg(left ? 0 : COLS - 1, ZONE_TOP, left ? 1 : -1)]);
+    }
+  } else zoneTimer = 0;
+
+  checkPlayerHit();
+  if (state !== "play") return;
+
+  if (!chains.length) {
+    if (!clearing) { clearing = true; clearTimer = 0.9; sfx.wave(); }
+    else { clearTimer -= dt; if (clearTimer <= 0) { clearing = false; wave++; spawnWave(); } }
+  }
+
+  // ambient sound
+  if (chains.length) {
+    beatTimer -= dt;
+    if (beatTimer <= 0) { beatTimer = Math.max(0.14, 0.24 - wave * 0.008); beatFlip = !beatFlip; tone(beatFlip ? 110 : 92, 0.07, "triangle", 0.1); }
+  }
+  if (spider) {
+    spiderSndTimer -= dt;
+    if (spiderSndTimer <= 0) { spiderSndTimer = 0.11; spiderSndFlip = !spiderSndFlip; tone(spiderSndFlip ? 620 : 470, 0.07, "square", 0.02); }
+  }
+  if (scorp) {
+    scorpSndTimer -= dt;
+    if (scorpSndTimer <= 0) { scorpSndTimer = 0.18; tone(70, 0.12, "sawtooth", 0.04); }
+  }
+}
+
+// ---------- drawing ----------
+function panel(x, y, w, h) { ctx.fillStyle = "rgba(0,0,0,0.75)"; ctx.fillRect(x, y, w, h); }
+
+function drawHUD(p) {
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, CELL);
+  const inGame = state === "play" || state === "dying" || state === "restore";
+  ctx.fillStyle = p.hud;
+  if (inGame) { ctx.fillRect(2, 1, 2, 5); ctx.fillRect(5, 1, 2, 5); }      // pause button
+  text(String(score).padStart(6, "0"), 11, 1, p.hud);
+  text("HI " + String(hi).padStart(6, "0"), W / 2, 1, "#ffffff", 1, "center");
+  if (state !== "title") {
+    const spare = Math.max(0, lives - 1);
+    for (let i = 0; i < Math.min(spare, 5); i++) ctx.drawImage(sprite("mini", p, false), W - 24 - i * 7, 2);
+  }
+  // speaker / mute button
+  ctx.fillStyle = muted ? "#777777" : "#ffffff";
+  ctx.fillRect(231, 3, 2, 3); ctx.fillRect(233, 2, 1, 5); ctx.fillRect(234, 1, 1, 7);
+  if (muted) { ctx.fillRect(236, 2, 1, 1); ctx.fillRect(237, 3, 1, 1); ctx.fillRect(238, 4, 1, 1); ctx.fillRect(237, 5, 1, 1); ctx.fillRect(236, 6, 1, 1); ctx.fillRect(238, 2, 1, 1); ctx.fillRect(238, 6, 1, 1); }
+  else { ctx.fillRect(236, 3, 1, 3); ctx.fillRect(238, 2, 1, 5); }
+}
+
+function draw() {
+  const p = pal();
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+
+  for (const m of mush.values()) {
+    const img = sprite("mush", p, false, m.poison ? "poison" : "");
+    const h = m.hp * 2;
+    ctx.drawImage(img, 0, 0, 8, h, m.c * CELL, m.r * CELL, 8, h);
+  }
+  const leg = Math.abs(Math.floor(time * 10)) % 2;
+  for (const ch of chains) ch.forEach((s, i) => {
+    const pos = segPos(s);
+    ctx.drawImage(sprite((i === 0 ? "head" : "body") + leg, p, s.dir < 0), Math.round(pos.x), Math.round(pos.y));
+  });
+  if (spider) ctx.drawImage(sprite("spider" + leg, p, false), Math.round(spider.x), Math.round(spider.y));
+  if (flea) ctx.drawImage(sprite("flea" + leg, p, false), Math.round(flea.x), Math.round(flea.y));
+  if (scorp) ctx.drawImage(sprite("scorp", p, scorp.vx < 0), Math.round(scorp.x), Math.round(scorp.y));
+  if (bullet) { ctx.fillStyle = "#ffffff"; ctx.fillRect(Math.floor(bullet.x), Math.floor(bullet.y), 1, 5); }
+  if (player.alive && state !== "title" && state !== "gameover") {
+    ctx.drawImage(sprite("player", p, false), Math.round(player.x), Math.round(player.y));
+  }
+  for (const q of particles) { ctx.fillStyle = q.color; ctx.fillRect(Math.round(q.x), Math.round(q.y), 1, 1); }
+  for (const q of popups) text(q.text, q.x, Math.round(q.y), "#ffffff", 1, "center");
+
+  drawHUD(p);
+
+  if (state === "title") {
+    panel(16, 28, 208, 200);
+    text("SPORE", W / 2, 40, p.cap, 4, "center");
+    text("STORM", W / 2, 66, p.worm, 4, "center");
+    text("A BUG-BLASTING ARCADE GAME", W / 2, 94, "#ffffff", 1, "center");
+    if (Math.floor(time * 2) % 2 === 0) text("TOUCH TO PLAY", W / 2, 110, p.hud, 2, "center");
+    text("DRAG ANYWHERE TO MOVE", W / 2, 134, "#cccccc", 1, "center");
+    text("HOLD A FINGER DOWN TO FIRE", W / 2, 142, "#cccccc", 1, "center");
+    text("KEYBOARD: ARROWS + SPACE", W / 2, 150, "#cccccc", 1, "center");
+    text("TOP SCORES", W / 2, 168, p.cap, 1, "center");
+    for (let i = 0; i < 5; i++) {
+      const v = scores[i] != null ? String(scores[i]).padStart(6, "0") : "------";
+      text((i + 1) + ". " + v, W / 2, 178 + i * 8, "#ffffff", 1, "center");
+    }
+  } else if (state === "gameover") {
+    panel(30, 80, 180, 96);
+    text("GAME OVER", W / 2, 92, p.cap, 3, "center");
+    text("SCORE " + score, W / 2, 118, "#ffffff", 2, "center");
+    if (isBest && Math.floor(time * 3) % 2 === 0) text("NEW HIGH SCORE!", W / 2, 138, p.hud, 1, "center");
+    if (goTimer <= 0) text("TOUCH TO PLAY AGAIN", W / 2, 156, "#cccccc", 1, "center");
+  } else if (bannerTimer > 0 && state === "play") {
+    text(bannerText, W / 2, 112, "#ffffff", 2, "center");
+  }
+  if (paused) {
+    panel(50, 100, 140, 50);
+    text("PAUSED", W / 2, 110, p.hud, 3, "center");
+    text("TAP TO RESUME", W / 2, 134, "#ffffff", 1, "center");
+  }
+}
+
+// ---------- input ----------
+function toggleMute() {
+  muted = !muted;
+  try { localStorage.setItem("sporestorm.muted", muted ? "1" : "0"); } catch (e) {}
+}
+function togglePause() {
+  if (state === "title" || state === "gameover") return;
+  paused = !paused;
+}
+function toLogical(cx, cy) {
+  const r = cvs.getBoundingClientRect();
+  return { x: (cx - r.left) * W / r.width, y: (cy - r.top) * H / r.height };
+}
+window.addEventListener("pointerdown", e => {
+  unlockAudio();
+  const lp = toLogical(e.clientX, e.clientY);
+  if (lp.y >= -12 && lp.y < 18) {
+    if (lp.x > W - 26) { toggleMute(); return; }
+    if (lp.x < 26 && (state === "play" || state === "dying" || state === "restore")) { togglePause(); return; }
+  }
+  if (paused) paused = false;
+  if (state === "title" || (state === "gameover" && goTimer <= 0)) startGame();
+  ptr = { id: e.pointerId, x: e.clientX, y: e.clientY };
+}, { passive: false });
+window.addEventListener("pointermove", e => {
+  if (!ptr || e.pointerId !== ptr.id) return;
+  const r = cvs.getBoundingClientRect();
+  const k = W / r.width * SENS;
+  touchDX += (e.clientX - ptr.x) * k;
+  touchDY += (e.clientY - ptr.y) * k;
+  ptr.x = e.clientX; ptr.y = e.clientY;
+});
+const endPtr = e => { if (ptr && e.pointerId === ptr.id) ptr = null; unlockAudio(); };
+window.addEventListener("pointerup", endPtr);
+window.addEventListener("pointercancel", endPtr);
+window.addEventListener("touchend", unlockAudio);
+document.addEventListener("touchmove", e => e.preventDefault(), { passive: false });
+document.addEventListener("gesturestart", e => e.preventDefault());
+document.addEventListener("contextmenu", e => e.preventDefault());
+
+window.addEventListener("keydown", e => {
+  unlockAudio();
+  keys[e.code] = true;
+  if (e.code === "KeyM") toggleMute();
+  if (e.code === "KeyP" || e.code === "Escape") togglePause();
+  if ((e.code === "Enter" || e.code === "Space") && (state === "title" || (state === "gameover" && goTimer <= 0))) startGame();
+  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
+});
+window.addEventListener("keyup", e => { keys[e.code] = false; });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && (state === "play" || state === "restore")) paused = true;
+});
+
+// ---------- Home Screen icon (generated from the mushroom sprite) ----------
+(function makeIcon() {
+  try {
+    const c = document.createElement("canvas");
+    c.width = c.height = 180;
+    const g = c.getContext("2d");
+    g.imageSmoothingEnabled = false;
+    g.fillStyle = "#000"; g.fillRect(0, 0, 180, 180);
+    g.drawImage(sprite("mush", PALETTES[0], false), 26, 22, 128, 128);
+    g.drawImage(sprite("head0", PALETTES[0], false), 118, 132, 40, 40);
+    g.drawImage(sprite("body0", PALETTES[0], false), 78, 132, 40, 40);
+    g.drawImage(sprite("body1", PALETTES[0], false), 38, 132, 40, 40);
+    const l = document.createElement("link");
+    l.rel = "apple-touch-icon"; l.href = c.toDataURL("image/png");
+    document.head.appendChild(l);
+  } catch (e) {}
+})();
+
+// ---------- boot ----------
+genField();
+spawnWave();          // attract-mode crawler on the title screen
+let last = performance.now();
+function frame(now) {
+  let dt = (now - last) / 1000;
+  last = now;
+  if (!(dt > 0)) dt = 0;
+  if (dt > 0.05) dt = 0.05;
+  if (!paused) update(dt); else { touchDX = touchDY = 0; }
+  draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
