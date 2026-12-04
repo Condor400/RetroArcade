@@ -5,10 +5,11 @@ A collection of original retro arcade-style games for iPhone and iPad, played fr
 ## Layout
 
 ```
-index.html            web launcher (coming soon)
+index.html            arcade hub: pick a game, read how to play, see top scores
 games/                one self-contained .html file per game
   spore-storm.html    Spore Storm: shoot the crawling bug through a mushroom field
   hive-heist.html     Hive Heist: sip nectar in a hive maze while hornets give chase
+scriptable/           Scriptable launcher that opens the hub on iPhone/iPad
 ```
 
 ## Playing
@@ -16,3 +17,15 @@ games/                one self-contained .html file per game
 With GitHub Pages turned on (Settings → Pages → Deploy from a branch → main, / root), games are served at
 `https://condor400.github.io/RetroArcade/games/<game>.html`.
 Open one in Safari and use Add to Home Screen to play it full-screen.
+
+## Playing in Scriptable
+
+Copy `index.html` and the `games` folder into iCloud Drive › Scriptable › RetroArcade, then run
+`scriptable/Retro Arcade Launcher.js`. Each game's back arrow (top-left on its title and game-over
+screens) returns to the hub.
+
+## Adding a game
+
+Put the file in `games/`, then add one entry to the `GAMES` list near the top of `index.html`
+(id, title, file, blurb, colors, an 8x8 icon and how-to-play lines). Games save their top 5 scores
+in localStorage under `arcade.<game-id>.scores`, which the hub reads.

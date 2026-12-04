@@ -259,6 +259,13 @@ const sfx = {
   },
 };
 
+// ---------- back to the arcade hub ----------
+// When this file sits in a "games" folder next to the hub's index.html, a back
+// arrow appears top-left on the title and game-over screens.
+const ARCADE_HOME = "../index.html";
+const inArcade = /\/games\/[^\/]*$/.test(location.pathname);
+function goHome() { try { location.href = ARCADE_HOME; } catch (e) {} }
+
 // ---------- high scores ----------
 const SCORE_KEY = "arcade." + GAME_ID + ".scores";
 function loadScores() {
@@ -685,6 +692,7 @@ function drawHUD(p) {
   const inGame = state !== "title" && state !== "gameover";
   ctx.fillStyle = p.hud;
   if (inGame) { ctx.fillRect(2, 1, 2, 5); ctx.fillRect(5, 1, 2, 5); }      // pause button
+  else if (inArcade) { ctx.fillRect(2, 4, 1, 1); ctx.fillRect(3, 3, 1, 3); ctx.fillRect(4, 2, 1, 5); ctx.fillRect(5, 4, 3, 1); }   // back to arcade
   text(String(score).padStart(6, "0"), 11, 1, p.hud);
   text("HI " + String(hi).padStart(6, "0"), W / 2, 1, "#ffffff", 1, "center");
   if (state !== "title") {
@@ -839,6 +847,7 @@ window.addEventListener("pointerdown", e => {
   const lp = toLogical(e.clientX, e.clientY);
   if (lp.y >= -12 && lp.y < 18) {
     if (lp.x > W - 26) { toggleMute(); return; }
+    if (lp.x < 26 && inArcade && (state === "title" || (state === "gameover" && goTimer <= 0))) { goHome(); return; }
     if (lp.x < 26 && inGameState()) { togglePause(); return; }
   }
   if (paused) paused = false;
@@ -872,6 +881,7 @@ window.addEventListener("keydown", e => {
   keys[e.code] = true;
   if (e.code in KEY_DIRS && !paused) want = KEY_DIRS[e.code];
   if (e.code === "KeyM") toggleMute();
+  if (e.code === "Escape" && inArcade && (state === "title" || (state === "gameover" && goTimer <= 0))) { goHome(); return; }
   if (e.code === "KeyP" || e.code === "Escape") togglePause();
   if ((e.code === "Enter" || e.code === "Space") && (state === "title" || (state === "gameover" && goTimer <= 0))) startGame();
   if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
