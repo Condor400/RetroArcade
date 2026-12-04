@@ -1,0 +1,923 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Hive Heist">
+<meta name="theme-color" content="#000000">
+<meta name="arcade-id" content="hive-heist">
+<meta name="arcade-title" content="Hive Heist">
+<meta name="arcade-blurb" content="Sip the nectar, dodge the hornets, grab the royal jelly.">
+<title>Hive Heist</title>
+<style>
+  html, body {
+    margin: 0; height: 100%; background: #000; overflow: hidden;
+    touch-action: none; -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+  }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+"use strict";
+/* =========================================================
+   HIVE HEIST — a nectar-stealing maze chase
+   Steer a honeybee through the hornets' hive, sip every drop of
+   nectar, and grab royal jelly to turn the tables on the hornets.
+   Single file: edit in Textastic, play in Safari/Scriptable.
+   ========================================================= */
+
+// ---------- tunable settings ----------
+const GAME_ID = "hive-heist";
+const PLAYER_SPEED = 7.2;          // tiles per second
+const HORNET_SPEED = 6.8;          // tiles per second on level 1
+const FRIGHT_SPEED = 4.2;          // hornets while you have royal-jelly power
+const TUNNEL_SPEED = 3.6;          // hornets slow down in the side tunnels
+const EATEN_SPEED = 14;            // a stung hornet flying home
+const SPEEDUP_PER_LEVEL = 0.04;    // +4% speed per level (capped)
+const FRIGHT_TIME = 6.5;           // seconds of royal-jelly power on level 1
+const FRIGHT_DROP = 0.5;           // ...minus this much each level
+const MODE_TIMES = [7, 20, 7, 20, 5, 20, 5];  // scatter, chase, scatter... then chase forever
+const SENS = 1.3;                  // touch drag sensitivity
+const SWIPE_PX = 4;                // logical px of drag that counts as a steer
+const START_LIVES = 3;
+const EXTRA_LIFE_EVERY = 10000;
+const DOT_POINTS = 10, JELLY_POINTS = 50;
+const HORNET_POINTS = [200, 400, 800, 1600];
+const FLOWER_POINTS = [100, 300, 500, 700, 1000, 2000, 3000, 5000];
+const FLOWER_AT = [70, 170];       // nectar drops sipped before a flower blooms
+const FLOWER_TIME = 9.5;           // seconds a flower stays
+
+// ---------- grid ----------
+const CELL = 8, COLS = 30, ROWS = 32;
+const W = COLS * CELL, H = ROWS * CELL;      // 240 x 256 logical pixels
+const MAZE_ROWS = 30, MAZE_Y = CELL;         // maze sits under the 8px HUD row
+const NEST_OUT = { x: 14, y: 9 };            // tile just above the nest door
+const FLOWER_TILE = { x: 14, y: 15 };        // where bonus flowers bloom
+
+// ---------- canvas ----------
+const cvs = document.getElementById("c");
+const ctx = cvs.getContext("2d");
+cvs.width = W; cvs.height = H;
+ctx.imageSmoothingEnabled = false;
+
+function resize() {
+  let s = Math.min(window.innerWidth / W, window.innerHeight / H) * 0.98;
+  if (s >= 2) s = Math.floor(s * 4) / 4;
+  cvs.style.width = Math.round(W * s) + "px";
+  cvs.style.height = Math.round(H * s) + "px";
+}
+window.addEventListener("resize", resize);
+resize();
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// ---------- mazes (left half; the right half is a mirror image) ----------
+// # wall   . nectar   o royal jelly   (space) empty   T side tunnel   - nest door   N nest
+const MAZES = [
+  [ "###############", "#......#......#", "#.####.#.####.#", "#o####.#.####.#", "#..............",
+    "#.####.##.#####", "#......##...###", "######.####.###", "######.####.###", "######.##......",
+    "######.##.####-", "######.##.#NNNN", "TTTTT .  .#NNNN", "######.##.#NNNN", "######.##.#####",
+    "######.##......", "######.##.#####", "#......##.....#", "#.####.##.###.#", "#...##........#",
+    "###.##.#####.##", "###.##.#####.##", "#......##.....#", "#.####.##.###.#", "#o####.##.###.#",
+    "#..............", "#.##.#####.####", "#.##.#####.####", "#..............", "###############" ],
+  [ "###############", "#....#........#", "#.##.#.######.#", "#o##.#.######.#", "#..............",
+    "#.##.###.##.###", "#.##.###.##...#", "#....###.####.#", "####.....####.#", "####.####......",
+    "####.####.####-", "####.####.#NNNN", "TTT ......#NNNN", "####.####.#NNNN", "####.####.#####",
+    "####.####......", "####.####.#####", "#.......#....##", "#.##.##.#.##.##", "#o##.##...##...",
+    "#.##.####.##.##", "#......##....##", "###.##.##.##.##", "###.##....##.##", "#.....#.#....##",
+    "#.###.#.#.##.##", "#.###...#.##...", "#.#####.#.#####", "#..............", "###############" ],
+  [ "###############", "#.....#.......#", "#.###.#.#####.#", "#.###...#.....#", "#o###.#.#.###.#",
+    "#.....#...###..", "###.#####.###.#", "###.#.....#...#", "###.#.###.#.###", "#.....###......",
+    "#.###.###.####-", "#.###.###.#NNNN", "#.###.....#NNNN", "#...#.###.#NNNN", "###.#.###.#####",
+    "TT .....#......", "###.###.#.#####", "#.....#.#.....#", "#.###.#.#.###.#", "#o..#...#...#..",
+    "###.#.#####.#.#", "#.....#.....#.#", "#.###.#.###.#.#", "#.###...###...#", "#.#####.#####.#",
+    "#.....#.......#", "#.###.#.#####.#", "#.###.....###..", "#.....###.....#", "###############" ],
+];
+
+// ---------- palettes (change every level) ----------
+const PALETTES = [
+  { wall:"#24103a", edge:"#ff9a3c", door:"#ff9ad5", dot:"#ffe14f", jelly:"#ffffff", bee:"#ffe14f", stripe:"#3a2200", wing:"#bfefff",
+    h:["#ff5a3c", "#c27dff", "#7dff4f", "#4fd8ff"], fright:"#3b4bff", frightHi:"#ffe14f", flower:"#ff4f9a", hud:"#ffe14f" },
+  { wall:"#062a2a", edge:"#4fd8ff", door:"#ffe14f", dot:"#ff9ad5", jelly:"#ffe14f", bee:"#ffd23c", stripe:"#2a1800", wing:"#ffffff",
+    h:["#ff4f4f", "#ff9a3c", "#c27dff", "#7dff4f"], fright:"#3b4bff", frightHi:"#ffffff", flower:"#ffe14f", hud:"#4fd8ff" },
+  { wall:"#1a2a06", edge:"#7dff4f", door:"#ff4f9a", dot:"#ffffff", jelly:"#ff9a3c", bee:"#ffe14f", stripe:"#301a00", wing:"#d8c2ff",
+    h:["#ff4f9a", "#4fd8ff", "#ff9a3c", "#ffffff"], fright:"#2a3aff", frightHi:"#ff9ad5", flower:"#c27dff", hud:"#7dff4f" },
+  { wall:"#2a0a14", edge:"#ff4f9a", door:"#4fd8ff", dot:"#7dff4f", jelly:"#ffe14f", bee:"#ffe14f", stripe:"#2a1000", wing:"#bfffd8",
+    h:["#ff9a3c", "#7dff4f", "#4fd8ff", "#c27dff"], fright:"#3b4bff", frightHi:"#ffe14f", flower:"#4fd8ff", hud:"#ff4f9a" },
+  { wall:"#002a1a", edge:"#3cffc2", door:"#7dff4f", dot:"#ff9a3c", jelly:"#4fd8ff", bee:"#ffd23c", stripe:"#2a1800", wing:"#ffffff",
+    h:["#ff4f4f", "#ffe14f", "#7dff4f", "#ff9ad5"], fright:"#1f6bff", frightHi:"#ffffff", flower:"#ff9a3c", hud:"#c27dff" },
+  { wall:"#2a1a00", edge:"#ffe14f", door:"#c27dff", dot:"#4fd8ff", jelly:"#ff4f9a", bee:"#fff07a", stripe:"#3a1a00", wing:"#bfefff",
+    h:["#ff4f9a", "#ff9a3c", "#4fd8ff", "#7dff4f"], fright:"#3b4bff", frightHi:"#ff9ad5", flower:"#7dff4f", hud:"#ffe14f" },
+];
+PALETTES.forEach((p, i) => p.id = i);
+
+// ---------- original pixel sprites ----------
+const beeColors = p => ({ A:p.bee, B:p.stripe, W:p.wing, E:"#ffffff", K:"#000000", S:p.stripe });
+const HORNET_BODY = [".BAAAAB.", "AEEAAEEA", "AEEAAEEA", "BBBBBBBB", ".AAAAAA.", "...SS..."];
+const hornetColors = (p, v) => v === "fright" ? { A:p.fright, B:p.fright, E:p.frightHi, S:p.frightHi, W:"#bbbbbb", M:p.frightHi }
+  : v === "flash" ? { A:"#ffffff", B:"#ffffff", E:"#ff4f4f", S:"#ff4f4f", W:"#bbbbbb", M:"#ff4f4f" }
+  : { A:p.h[v], B:"#1a1a1a", E:"#ffffff", S:"#ffffff", W:"#dddddd" };
+const FRIGHT_BODY = [".AAAAAA.", "AAEAAEAA", "AAAAAAAA", "AMAMAMMA", ".AAAAAA.", "...SS..."];
+
+const SPR = {
+  bee0: { rows: [".WW..WW.", "..WW.WW.", "..ABABA.", ".ABABAEK", "SABABAAA", ".ABABAA.", "..A.A...", "........"], colors: beeColors },
+  bee1: { rows: ["........", "........", "WWABABA.", "WABABAEK", "SABABAAA", ".ABABAA.", "..A.A...", "........"], colors: beeColors },
+  mini: { rows: [".W.W.", "ABABK", "SBABA", ".A.A."], colors: beeColors },
+  hornet0: { rows: ["W.W..W.W", ".WW..WW."].concat(HORNET_BODY), colors: hornetColors },
+  hornet1: { rows: ["........", "WWW..WWW"].concat(HORNET_BODY), colors: hornetColors },
+  scared0: { rows: ["W.W..W.W", ".WW..WW."].concat(FRIGHT_BODY), colors: hornetColors },
+  scared1: { rows: ["........", "WWW..WWW"].concat(FRIGHT_BODY), colors: hornetColors },
+  halo0: { rows: ["........", "..WWWW..", ".W....W.", "..WWWW..", "........", "...WW...", "...WW...", "........"], colors: () => ({ W:"#ffffff" }) },
+  halo1: { rows: ["........", ".WWWWWW.", "W......W", ".WWWWWW.", "........", "...WW...", "...WW...", "........"], colors: () => ({ W:"#ffffff" }) },
+  jelly: { rows: [".AA.", "AAWA", "AAAA", ".AA."], colors: p => ({ A:p.jelly, W:"#ffffff" }) },
+  daisy: { rows: ["..PPP..", ".PPYPP.", "PPYYYPP", ".PPYPP.", "..PGP..", "G..G..G", ".G.G.G.", "..GGG.."],
+           colors: p => ({ P:p.flower, Y:"#ffe14f", G:"#3cc83c" }) },
+  tulip: { rows: [".P.P.P.", ".PPPPP.", ".PPYPP.", "..PPP..", "...G...", "GG.G.GG", ".GGGGG.", "...G..."],
+           colors: p => ({ P:p.flower, Y:"#ffffff", G:"#3cc83c" }) },
+};
+
+const spriteCache = new Map();
+function sprite(name, p, flip, variant) {
+  const k = name + "|" + p.id + "|" + (flip ? 1 : 0) + "|" + (variant == null ? "" : variant);
+  let c = spriteCache.get(k);
+  if (c) return c;
+  const def = SPR[name];
+  const w = Math.max(...def.rows.map(r => r.length));
+  const colors = def.colors(p, variant);
+  c = document.createElement("canvas");
+  c.width = w; c.height = def.rows.length;
+  const g = c.getContext("2d");
+  def.rows.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      const col = colors[row[x]];
+      if (!col) continue;
+      g.fillStyle = col;
+      g.fillRect(flip ? w - 1 - x : x, y, 1, 1);
+    }
+  });
+  spriteCache.set(k, c);
+  return c;
+}
+
+// ---------- 3x5 pixel font ----------
+const FONT = {
+  "0":"111101101101111","1":"010110010010111","2":"111001111100111","3":"111001111001111",
+  "4":"101101111001001","5":"111100111001111","6":"111100111101111","7":"111001010010010",
+  "8":"111101111101111","9":"111101111001111",
+  "A":"010101111101101","B":"110101110101110","C":"011100100100011","D":"110101101101110",
+  "E":"111100110100111","F":"111100110100100","G":"011100101101011","H":"101101111101101",
+  "I":"111010010010111","J":"001001001101010","K":"101101110101101","L":"100100100100111",
+  "M":"101111111101101","N":"110101101101101","O":"010101101101010","P":"110101110100100",
+  "Q":"010101101110011","R":"110101110101101","S":"011100010001110","T":"111010010010010",
+  "U":"101101101101111","V":"101101101101010","W":"101101111111101","X":"101101010101101",
+  "Y":"101101010010010","Z":"111001010100111",
+  "-":"000000111000000",".":"000000000000010",":":"000010000010000","!":"010010010000010",
+  "+":"000010111010000","/":"001001010100100","'":"010010000000000",
+};
+function text(str, x, y, color, sc = 1, align = "left") {
+  str = String(str).toUpperCase();
+  const w = str.length * 4 * sc - sc;
+  if (align === "center") x = Math.round(x - w / 2);
+  else if (align === "right") x = x - w;
+  ctx.fillStyle = color;
+  for (let i = 0; i < str.length; i++) {
+    const g = FONT[str[i]];
+    if (!g) continue;
+    for (let p = 0; p < 15; p++) {
+      if (g[p] === "1") ctx.fillRect(x + i * 4 * sc + (p % 3) * sc, y + Math.floor(p / 3) * sc, sc, sc);
+    }
+  }
+}
+
+// ---------- audio (Web Audio chiptune blips) ----------
+let actx = null, muted = false, noiseBuf = null;
+try { muted = localStorage.getItem("arcade.muted") === "1"; } catch (e) {}
+function unlockAudio() {
+  try {
+    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === "suspended") actx.resume();
+  } catch (e) {}
+}
+function tone(freq, dur, type = "square", vol = 0.05, slideTo = null, delay = 0) {
+  if (!actx || muted) return;
+  try {
+    const t = actx.currentTime + delay;
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(actx.destination);
+    o.start(t); o.stop(t + dur + 0.02);
+  } catch (e) {}
+}
+function noise(dur, vol = 0.12, freq = 2000) {
+  if (!actx || muted) return;
+  try {
+    if (!noiseBuf) {
+      noiseBuf = actx.createBuffer(1, Math.floor(actx.sampleRate * 0.6), actx.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    const t = actx.currentTime;
+    const src = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
+    src.buffer = noiseBuf; f.type = "lowpass"; f.frequency.value = freq;
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f).connect(g).connect(actx.destination);
+    src.start(t); src.stop(t + dur);
+  } catch (e) {}
+}
+// an original little "here comes the bee" tune: [note in semitones from A4, beats]
+const START_TUNE = [[3,1],[7,1],[10,1],[15,2],[14,1],[10,1],[12,2],[8,1],[12,1],[15,1],[19,2],[17,1],[15,3]];
+const sfx = {
+  sip:    flip => tone(flip ? 760 : 570, 0.05, "triangle", 0.06, flip ? 900 : 680),
+  jelly:  () => { tone(330, 0.3, "square", 0.04, 990); tone(660, 0.3, "triangle", 0.04, 1320, 0.05); },
+  sting:  () => [523, 784, 1047, 1568].forEach((f, i) => tone(f, 0.07, "square", 0.045, null, i * 0.05)),
+  flower: () => [1047, 1319, 1568, 2093].forEach((f, i) => tone(f, 0.08, "triangle", 0.05, null, i * 0.06)),
+  bloom:  () => tone(1200, 0.25, "sine", 0.04, 2400),
+  death:  () => { noise(0.8, 0.15, 900); tone(1100, 1.2, "sawtooth", 0.04, 60); tone(1150, 1.2, "square", 0.02, 70); },
+  life:   () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.1, "square", 0.04, null, i * 0.08)),
+  clear:  () => [392, 494, 587, 784, 988].forEach((f, i) => tone(f, 0.1, "triangle", 0.06, null, i * 0.07)),
+  over:   () => [392, 349, 294, 220].forEach((f, i) => tone(f, 0.28, "triangle", 0.07, null, i * 0.24)),
+  tune:   () => {
+    let t = 0;
+    for (const [n, b] of START_TUNE) {
+      const f = 440 * Math.pow(2, n / 12), d = b * 0.13;
+      tone(f, d * 0.9, "square", 0.035, null, t);
+      tone(f / 4, d * 0.9, "triangle", 0.06, null, t);
+      t += d;
+    }
+  },
+};
+
+// ---------- high scores ----------
+const SCORE_KEY = "arcade." + GAME_ID + ".scores";
+function loadScores() {
+  try {
+    const a = JSON.parse(localStorage.getItem(SCORE_KEY) || "[]");
+    return Array.isArray(a) ? a.filter(n => typeof n === "number").slice(0, 5) : [];
+  } catch (e) { return []; }
+}
+function saveScore(s) {
+  scores.push(s);
+  scores.sort((a, b) => b - a);
+  scores = scores.slice(0, 5);
+  try { localStorage.setItem(SCORE_KEY, JSON.stringify(scores)); } catch (e) {}
+}
+
+// ---------- game state ----------
+let state = "title", paused = false, time = 0;
+let score = 0, lives = START_LIVES, level = 1, nextLife = EXTRA_LIFE_EVERY;
+let scores = loadScores(), hi = scores[0] || 0, isBest = false;
+let maze = null, dots = [], dotsLeft = 0, dotsTotal = 0, dotsEaten = 0, dotsThisLife = 0;
+let player = null, hornets = [], want = -1;
+let frightTimer = 0, combo = 0, modeIdx = 0, modeTimer = 0, lifeTime = 0;
+let flower = null, flowersShown = 0;
+let stateTimer = 0, goTimer = 0, eatInfo = null;
+let particles = [], popups = [];
+let sipFlip = false, humTimer = 0, humFlip = false;
+let ptr = null, accX = 0, accY = 0;
+const keys = {};
+
+const pal = () => PALETTES[(level - 1) % PALETTES.length];
+const lvlMul = () => 1 + Math.min(level - 1, 8) * SPEEDUP_PER_LEVEL;
+const flowerKind = lv => (lv % 2 ? "daisy" : "tulip");
+const DIRS = [[0, -1], [-1, 0], [0, 1], [1, 0]];   // up, left, down, right
+const opp = d => (d < 0 ? -1 : (d + 2) % 4);
+
+// ---------- maze ----------
+function buildMaze(lv) {
+  const half = MAZES[Math.floor((lv - 1) / 2) % MAZES.length];
+  const g = half.map(r => (r + r.split("").reverse().join("")).split(""));
+  let start = { x: 14, y: 25 };
+  for (let r = 17; r < MAZE_ROWS; r++) if (".o ".includes(g[r][14])) { start = { x: 14, y: r }; break; }
+  return { g, start };
+}
+function setupLevel() {
+  maze = buildMaze(level);
+  dotsTotal = 0;
+  dots = maze.g.map(row => row.map(ch => {
+    const v = ch === "." ? 1 : ch === "o" ? 2 : 0;
+    if (v) dotsTotal++;
+    return v;
+  }));
+  dotsLeft = dotsTotal; dotsEaten = 0;
+  flower = null; flowersShown = 0;
+  mazeCache.clear();
+}
+const isTunnelRow = r => r >= 0 && r < MAZE_ROWS && maze.g[r][0] === "T";
+function open(c, r) {
+  if (r < 0 || r >= MAZE_ROWS) return false;
+  if (c < 0 || c >= COLS) return isTunnelRow(r);
+  const ch = maze.g[r][c];
+  return ch === "." || ch === "o" || ch === " " || ch === "T";
+}
+function inTunnel(a) {
+  const c = Math.round(a.x), r = Math.round(a.y);
+  return c < 0 || c >= COLS || (r >= 0 && r < MAZE_ROWS && maze.g[r][c] === "T");
+}
+
+// ---------- tile-to-tile movement shared by the bee and the hornets ----------
+function atCenter(a) { return a.x === a.tx && a.y === a.ty; }
+function moveActor(a, dist, choose) {
+  let guard = 0;
+  while (dist > 1e-6 && guard++ < 12) {
+    if (atCenter(a)) {
+      if (a.tx <= -1) a.x = a.tx = COLS;          // wrap through the side tunnel
+      else if (a.tx >= COLS) a.x = a.tx = -1;
+      choose(a);
+      if (a.dir < 0) return;
+      a.tx = a.x + DIRS[a.dir][0]; a.ty = a.y + DIRS[a.dir][1];
+    }
+    const rem = Math.abs(a.tx - a.x) + Math.abs(a.ty - a.y);
+    if (dist >= rem) { a.x = a.tx; a.y = a.ty; dist -= rem; }
+    else { a.x += DIRS[a.dir][0] * dist; a.y += DIRS[a.dir][1] * dist; dist = 0; }
+  }
+}
+function reverseNow(a) {
+  if (a.dir < 0) return;
+  if (atCenter(a)) { a.reverse = true; return; }
+  a.tx -= DIRS[a.dir][0]; a.ty -= DIRS[a.dir][1];
+  a.dir = opp(a.dir);
+}
+
+// ---------- effects ----------
+function explode(x, y, color, n = 12, spd = 50) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, v = spd * (0.3 + Math.random());
+    particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.35 + Math.random() * 0.45, color });
+  }
+}
+function popup(x, y, txt) { popups.push({ x, y, text: String(txt), life: 1.2 }); }
+function updateParticles(dt) {
+  for (const p of particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; }
+  particles = particles.filter(p => p.life > 0);
+  for (const p of popups) { p.y -= 6 * dt; p.life -= dt; }
+  popups = popups.filter(p => p.life > 0);
+}
+function addScore(n) {
+  score += n;
+  if (score > hi) hi = score;
+  if (score >= nextLife) {
+    nextLife += EXTRA_LIFE_EVERY;
+    lives = Math.min(lives + 1, 6);
+    sfx.life();
+  }
+}
+
+// ---------- the bee ----------
+function resetActors() {
+  const s = maze.start;
+  player = { x: s.x, y: s.y, tx: s.x, ty: s.y, dir: -1, last: 1, face: 1 };
+  want = 1;
+  hornets = [0, 1, 2, 3].map(i => i === 0
+    ? { id: 0, x: NEST_OUT.x, y: NEST_OUT.y, tx: NEST_OUT.x, ty: NEST_OUT.y, dir: 1, mode: "roam", fright: false }
+    : { id: i, x: [0, 12, 14, 16][i], y: 12, tx: 0, ty: 0, dir: i === 2 ? 2 : 0, mode: "nest", fright: false });
+  frightTimer = 0; combo = 0; modeIdx = 0; modeTimer = MODE_TIMES[0]; lifeTime = 0; dotsThisLife = 0;
+  accX = accY = 0;
+}
+function choosePlayer(a) {
+  if (want >= 0 && open(a.x + DIRS[want][0], a.y + DIRS[want][1])) a.dir = want;
+  else if (a.dir >= 0 && !open(a.x + DIRS[a.dir][0], a.y + DIRS[a.dir][1])) a.dir = -1;
+}
+function updatePlayer(dt) {
+  const p = player;
+  if (p.dir >= 0 && want === opp(p.dir) && !atCenter(p)) reverseNow(p);
+  moveActor(p, PLAYER_SPEED * lvlMul() * (frightTimer > 0 ? 1.08 : 1) * dt, choosePlayer);
+  if (p.dir >= 0) { p.last = p.dir; if (p.dir === 1 || p.dir === 3) p.face = p.dir; }
+  const c = Math.round(p.x), r = Math.round(p.y);
+  if (c >= 0 && c < COLS && r >= 0 && r < MAZE_ROWS && dots[r][c]) {
+    const v = dots[r][c];
+    dots[r][c] = 0; dotsLeft--; dotsEaten++; dotsThisLife++;
+    if (v === 2) { addScore(JELLY_POINTS); startFright(); }
+    else { addScore(DOT_POINTS); sipFlip = !sipFlip; sfx.sip(sipFlip); }
+    if (flowersShown < FLOWER_AT.length && dotsEaten >= FLOWER_AT[flowersShown]) {
+      flowersShown++;
+      flower = { t: FLOWER_TIME, kind: flowerKind(level) };
+      sfx.bloom();
+    }
+  }
+  if (flower && Math.abs(p.x - FLOWER_TILE.x) + Math.abs(p.y - FLOWER_TILE.y) < 0.7) {
+    const pts = FLOWER_POINTS[Math.min(level - 1, FLOWER_POINTS.length - 1)];
+    addScore(pts); popup(FLOWER_TILE.x * CELL + 4, MAZE_Y + FLOWER_TILE.y * CELL, pts);
+    explode(FLOWER_TILE.x * CELL + 4, MAZE_Y + FLOWER_TILE.y * CELL + 4, pal().flower, 14, 40);
+    flower = null; sfx.flower();
+  }
+}
+function startFright() {
+  sfx.jelly();
+  const ft = Math.max(0, FRIGHT_TIME - (level - 1) * FRIGHT_DROP);
+  combo = 0;
+  for (const h of hornets) {
+    if (h.mode === "roam") reverseNow(h);
+    if (ft > 0 && h.mode !== "eaten" && h.mode !== "enter") h.fright = true;
+  }
+  frightTimer = ft;
+}
+
+// ---------- the hornets ----------
+// BRUTE chases you head-on.  SNEAK aims four tiles ahead of you.
+// DRIFT picks a random spot near you every few seconds.  GUARD hovers around the royal jelly
+// and only charges when you come close.
+const HORNET_NAMES = ["BRUTE", "SNEAK", "DRIFT", "GUARD"];
+const CORNERS = [{ x: COLS - 2, y: -3 }, { x: 1, y: -3 }, { x: 1, y: MAZE_ROWS + 1 }, { x: COLS - 2, y: MAZE_ROWS + 1 }];
+const DOT_LIMITS = [0, 0, 20, 45];
+const TIME_LIMITS = [0, 1.5, 6, 11];
+
+function hornetTarget(h) {
+  if (h.mode === "eaten") return NEST_OUT;
+  if (modeIdx % 2 === 0) return CORNERS[h.id];
+  const px = Math.round(player.x), py = Math.round(player.y);
+  const dist2 = (px - h.x) ** 2 + (py - h.y) ** 2;
+  switch (h.id) {
+    case 1: return { x: px + DIRS[player.last][0] * 4, y: py + DIRS[player.last][1] * 4 };
+    case 2:
+      if (!h.spot || time >= h.spotT || (h.spot.x === h.x && h.spot.y === h.y)) {
+        h.spot = { x: px + Math.round(Math.random() * 12 - 6), y: py + Math.round(Math.random() * 12 - 6) };
+        h.spotT = time + 2.5;
+      }
+      return h.spot;
+    case 3: {
+      if (dist2 < 64) return { x: px, y: py };
+      let best = null, bd = Infinity;
+      for (let r = 0; r < MAZE_ROWS; r++) for (let c = 0; c < COLS; c++) {
+        if (dots[r][c] !== 2) continue;
+        const d = (c - px) ** 2 + (r - py) ** 2;
+        if (d < bd) { bd = d; best = { x: c, y: r }; }
+      }
+      return best || CORNERS[3];
+    }
+    default: return { x: px, y: py };
+  }
+}
+function chooseHornet(h) {
+  if (h.mode === "eaten" && h.x === NEST_OUT.x && h.y === NEST_OUT.y) { h.mode = "enter"; h.dir = -1; return; }
+  const back = opp(h.dir);
+  if (h.reverse) {
+    h.reverse = false;
+    if (back >= 0 && open(h.x + DIRS[back][0], h.y + DIRS[back][1])) { h.dir = back; return; }
+  }
+  const opts = [];
+  for (let d = 0; d < 4; d++) if (d !== back && open(h.x + DIRS[d][0], h.y + DIRS[d][1])) opts.push(d);
+  if (!opts.length) { h.dir = back; return; }
+  if ((h.fright && h.mode === "roam") || state === "title") { h.dir = opts[(Math.random() * opts.length) | 0]; return; }
+  const t = hornetTarget(h);
+  let best = opts[0], bd = Infinity;
+  for (const d of opts) {
+    const dd = (h.x + DIRS[d][0] - t.x) ** 2 + (h.y + DIRS[d][1] - t.y) ** 2;
+    if (dd < bd) { bd = dd; best = d; }
+  }
+  h.dir = best;
+}
+function hornetSpeed(h) {
+  if (h.mode === "eaten") return EATEN_SPEED;
+  if (inTunnel(h)) return TUNNEL_SPEED * lvlMul();
+  if (h.fright) return FRIGHT_SPEED;
+  let s = HORNET_SPEED * lvlMul();
+  if (h.id === 0 && dotsLeft < 25) s *= 1.08;              // BRUTE gets angry near the end
+  return s;
+}
+function updateHornet(h, dt) {
+  switch (h.mode) {
+    case "nest": {
+      h.y += (h.dir === 0 ? -2 : 2) * dt;
+      if (h.y < 11.5) { h.y = 11.5; h.dir = 2; }
+      if (h.y > 12.5) { h.y = 12.5; h.dir = 0; }
+      const lim = Math.max(0, DOT_LIMITS[h.id] - (level - 1) * 15);
+      if (state !== "title" && lifeTime >= TIME_LIMITS[h.id] && (dotsThisLife >= lim || lifeTime >= TIME_LIMITS[h.id] + 8)) h.mode = "exit";
+      if (state === "title" && time % 3 < dt) h.mode = "exit";
+      break;
+    }
+    case "exit": {
+      const sp = 4 * dt;
+      if (h.x !== NEST_OUT.x) {
+        h.x += clamp(NEST_OUT.x - h.x, -sp, sp); h.dir = h.x < NEST_OUT.x ? 3 : 1;
+        if (Math.abs(h.x - NEST_OUT.x) < 1e-3) h.x = NEST_OUT.x;
+      } else if (h.y !== 12 && h.y > 12) {
+        h.y = Math.max(12, h.y - sp); h.dir = 0;
+      } else {
+        h.y -= sp; h.dir = 0;
+        if (h.y <= NEST_OUT.y) { h.x = h.tx = NEST_OUT.x; h.y = h.ty = NEST_OUT.y; h.dir = 1; h.mode = "roam"; h.reverse = false; }
+      }
+      break;
+    }
+    case "enter":
+      h.y += 8 * dt; h.dir = 2;
+      if (h.y >= 12) { h.y = 12; h.mode = "exit"; h.fright = false; }
+      break;
+    default:
+      moveActor(h, hornetSpeed(h) * dt, chooseHornet);
+  }
+}
+
+// ---------- life & death ----------
+function checkCollisions() {
+  for (const h of hornets) {
+    if (h.mode !== "roam") continue;
+    if (Math.abs(h.x - player.x) + Math.abs(h.y - player.y) > 0.7) continue;
+    if (h.fright) {
+      const pts = HORNET_POINTS[Math.min(combo, HORNET_POINTS.length - 1)];
+      combo++;
+      addScore(pts);
+      h.fright = false; h.mode = "eaten";
+      eatInfo = { h, pts, x: h.x, y: h.y };
+      state = "eat"; stateTimer = 0.6;
+      sfx.sting();
+      return;
+    }
+    state = "dying"; stateTimer = 0;
+    sfx.death();
+    return;
+  }
+}
+function startGame() {
+  score = 0; lives = START_LIVES; level = 1; nextLife = EXTRA_LIFE_EVERY; isBest = false;
+  particles = []; popups = []; paused = false;
+  setupLevel(); resetActors();
+  state = "ready"; stateTimer = 3.2;
+  sfx.tune();
+}
+function gameOver() {
+  state = "gameover"; goTimer = 1.5;
+  isBest = score > 0 && score >= (scores[0] || 0);
+  saveScore(score);
+  sfx.over();
+}
+
+// ---------- main update ----------
+function stepPlay(dt) {
+  lifeTime += dt;
+  if (frightTimer > 0) {
+    frightTimer -= dt;
+    if (frightTimer <= 0) { frightTimer = 0; for (const h of hornets) h.fright = false; }
+  } else if (modeIdx < MODE_TIMES.length) {
+    modeTimer -= dt;
+    if (modeTimer <= 0) {
+      modeIdx++;
+      modeTimer = modeIdx < MODE_TIMES.length ? MODE_TIMES[modeIdx] : Infinity;
+      for (const h of hornets) if (h.mode === "roam") reverseNow(h);
+    }
+  }
+  updatePlayer(dt);
+  checkCollisions();
+  if (state !== "play") return;
+  for (const h of hornets) updateHornet(h, dt);
+  checkCollisions();
+  if (state !== "play") return;
+  if (flower) { flower.t -= dt; if (flower.t <= 0) flower = null; }
+  if (dotsLeft <= 0) { state = "clear"; stateTimer = 0; frightTimer = 0; flower = null; sfx.clear(); }
+}
+
+function update(dt) {
+  time += dt;
+  updateParticles(dt);
+  switch (state) {
+    case "title":
+      for (const h of hornets) updateHornet(h, dt);
+      return;
+    case "gameover":
+      goTimer -= dt;
+      return;
+    case "ready":
+      stateTimer -= dt;
+      if (stateTimer <= 0) state = "play";
+      return;
+    case "eat":
+      stateTimer -= dt;
+      for (const h of hornets) if (h.mode === "eaten" && h !== eatInfo.h) updateHornet(h, dt);
+      if (stateTimer <= 0) { state = "play"; eatInfo = null; }
+      return;
+    case "dying":
+      stateTimer += dt;
+      if (stateTimer > 0.7 && stateTimer - dt <= 0.7) explode(player.x * CELL + 4, MAZE_Y + player.y * CELL + 4, pal().bee, 24, 40);
+      if (stateTimer > 2.4) {
+        lives--;
+        if (lives <= 0) gameOver();
+        else { resetActors(); state = "ready"; stateTimer = 1.6; }
+      }
+      return;
+    case "clear":
+      stateTimer += dt;
+      if (stateTimer > 2.4) {
+        level++;
+        setupLevel(); resetActors();
+        state = "ready"; stateTimer = 2;
+      }
+      return;
+  }
+  // --- play --- (small steps so fast movers can't pass through each other)
+  let rest = dt;
+  while (rest > 0 && state === "play") {
+    const s = Math.min(rest, 1 / 120);
+    stepPlay(s);
+    rest -= s;
+  }
+  if (state !== "play") return;
+
+  // ambient sound: a buzzing hum that rises as the nectar runs out
+  humTimer -= dt;
+  if (humTimer <= 0) {
+    humFlip = !humFlip;
+    if (hornets.some(h => h.mode === "eaten" || h.mode === "enter")) {
+      humTimer = 0.09; tone(humFlip ? 1400 : 1700, 0.07, "square", 0.015);
+    } else if (frightTimer > 0) {
+      humTimer = 0.13; tone(humFlip ? 260 : 330, 0.11, "square", 0.02, humFlip ? 330 : 260);
+    } else {
+      humTimer = 0.16;
+      const f = 120 + (1 - dotsLeft / dotsTotal) * 110;
+      tone(humFlip ? f : f * 1.06, 0.14, "sawtooth", 0.018);
+    }
+  }
+}
+
+// ---------- drawing ----------
+const mazeCache = new Map();
+function mazeImage(p, flash) {
+  const k = p.id + "|" + (flash ? 1 : 0);
+  let c = mazeCache.get(k);
+  if (c) return c;
+  c = document.createElement("canvas");
+  c.width = W; c.height = MAZE_ROWS * CELL;
+  const g = c.getContext("2d");
+  const wallAt = (cc, rr) => {
+    if (rr < 0 || rr >= MAZE_ROWS) return true;
+    if (cc < 0 || cc >= COLS) return !isTunnelRow(rr);
+    return maze.g[rr][cc] === "#";
+  };
+  const edge = flash ? "#ffffff" : p.edge;
+  for (let r = 0; r < MAZE_ROWS; r++) for (let col = 0; col < COLS; col++) {
+    const ch = maze.g[r][col], x = col * CELL, y = r * CELL;
+    if (ch === "-") { g.fillStyle = p.door; g.fillRect(x, y + 3, CELL, 2); continue; }
+    if (ch !== "#") continue;
+    g.fillStyle = flash ? "#000000" : p.wall;
+    g.fillRect(x, y, CELL, CELL);
+    g.fillStyle = edge;
+    const up = !wallAt(col, r - 1), dn = !wallAt(col, r + 1), lf = !wallAt(col - 1, r), rt = !wallAt(col + 1, r);
+    const hx = x + (lf ? 1 : 0), hw = CELL - (lf ? 1 : 0) - (rt ? 1 : 0);
+    const vy = y + (up ? 1 : 0), vh = CELL - (up ? 1 : 0) - (dn ? 1 : 0);
+    if (up) g.fillRect(hx, y + 1, hw, 1);
+    if (dn) g.fillRect(hx, y + 6, hw, 1);
+    if (lf) g.fillRect(x + 1, vy, 1, vh);
+    if (rt) g.fillRect(x + 6, vy, 1, vh);
+    // inner corners where two wall runs meet
+    if (!up && !lf && !wallAt(col - 1, r - 1)) { g.fillRect(x + 1, y, 1, 2); g.fillRect(x, y + 1, 2, 1); }
+    if (!up && !rt && !wallAt(col + 1, r - 1)) { g.fillRect(x + 6, y, 1, 2); g.fillRect(x + 6, y + 1, 2, 1); }
+    if (!dn && !lf && !wallAt(col - 1, r + 1)) { g.fillRect(x + 1, y + 6, 1, 2); g.fillRect(x, y + 6, 2, 1); }
+    if (!dn && !rt && !wallAt(col + 1, r + 1)) { g.fillRect(x + 6, y + 6, 1, 2); g.fillRect(x + 6, y + 6, 2, 1); }
+  }
+  mazeCache.set(k, c);
+  return c;
+}
+
+function panel(x, y, w, h) { ctx.fillStyle = "rgba(0,0,0,0.8)"; ctx.fillRect(x, y, w, h); }
+
+function drawHUD(p) {
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, CELL);
+  const inGame = state !== "title" && state !== "gameover";
+  ctx.fillStyle = p.hud;
+  if (inGame) { ctx.fillRect(2, 1, 2, 5); ctx.fillRect(5, 1, 2, 5); }      // pause button
+  text(String(score).padStart(6, "0"), 11, 1, p.hud);
+  text("HI " + String(hi).padStart(6, "0"), W / 2, 1, "#ffffff", 1, "center");
+  if (state !== "title") {
+    const spare = Math.max(0, lives - 1);
+    for (let i = 0; i < Math.min(spare, 5); i++) ctx.drawImage(sprite("mini", p, true), W - 24 - i * 7, 2);
+  }
+  // speaker / mute button
+  ctx.fillStyle = muted ? "#777777" : "#ffffff";
+  ctx.fillRect(231, 3, 2, 3); ctx.fillRect(233, 2, 1, 5); ctx.fillRect(234, 1, 1, 7);
+  if (muted) { ctx.fillRect(236, 2, 1, 1); ctx.fillRect(237, 3, 1, 1); ctx.fillRect(238, 4, 1, 1); ctx.fillRect(237, 5, 1, 1); ctx.fillRect(236, 6, 1, 1); ctx.fillRect(238, 2, 1, 1); ctx.fillRect(238, 6, 1, 1); }
+  else { ctx.fillRect(236, 3, 1, 3); ctx.fillRect(238, 2, 1, 5); }
+}
+
+function drawFooter(p) {
+  const y = MAZE_Y + MAZE_ROWS * CELL;
+  ctx.fillStyle = "#000"; ctx.fillRect(0, y, W, H - y);
+  if (state === "title") return;
+  text("LEVEL " + level, 2, y + 2, p.hud);
+  const first = Math.max(1, level - 6);
+  for (let lv = level, i = 0; lv >= first; lv--, i++) {
+    const lp = PALETTES[(lv - 1) % PALETTES.length];
+    ctx.drawImage(sprite(flowerKind(lv), lp, false), W - 10 - i * 9, y);
+  }
+}
+
+function drawHornet(h, p, frame) {
+  const x = Math.round(h.x * CELL), y = Math.round(MAZE_Y + h.y * CELL);
+  if (h.mode === "eaten" || h.mode === "enter") { ctx.drawImage(sprite("halo" + frame, p, false), x, y); return; }
+  if (h.fright) {
+    const flash = frightTimer < 2 && Math.floor(time * 6) % 2 === 0;
+    ctx.drawImage(sprite("scared" + frame, p, false, flash ? "flash" : "fright"), x, y);
+    return;
+  }
+  ctx.drawImage(sprite("hornet" + frame, p, false, h.id), x, y);
+  // pupils look where the hornet is heading
+  ctx.fillStyle = "#000000";
+  const d = h.dir < 0 ? 2 : h.dir;
+  for (const ex of [1, 5]) {
+    if (d === 0) ctx.fillRect(x + ex, y + 3, 2, 1);
+    else if (d === 2) ctx.fillRect(x + ex, y + 4, 2, 1);
+    else ctx.fillRect(x + ex + (d === 3 ? 1 : 0), y + 3, 1, 2);
+  }
+}
+
+function draw() {
+  const p = pal();
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+  if (!maze) return;
+  const flash = state === "clear" && stateTimer > 0.6 && Math.floor(stateTimer * 5) % 2 === 0;
+  ctx.drawImage(mazeImage(p, flash), 0, MAZE_Y);
+
+  // nectar and royal jelly
+  const blink = state === "play" && Math.floor(time * 4) % 2 === 1;
+  ctx.fillStyle = p.dot;
+  for (let r = 0; r < MAZE_ROWS; r++) for (let c = 0; c < COLS; c++) {
+    const v = dots[r][c];
+    if (v === 1) ctx.fillRect(c * CELL + 3, MAZE_Y + r * CELL + 3, 2, 2);
+    else if (v === 2 && !blink) ctx.drawImage(sprite("jelly", p, false), c * CELL + 2, MAZE_Y + r * CELL + 2);
+  }
+  if (flower) {
+    if (flower.t > 2 || Math.floor(time * 8) % 2 === 0)
+      ctx.drawImage(sprite(flower.kind, p, false), FLOWER_TILE.x * CELL, MAZE_Y + FLOWER_TILE.y * CELL);
+  }
+
+  const frame = Math.abs(Math.floor(time * 12)) % 2;
+  const inMaze = state !== "title" && state !== "gameover";
+  const showHornets = state === "title" || state === "play" || state === "ready" || state === "eat"
+    || (state === "dying" && stateTimer < 0.7) || (state === "clear" && stateTimer < 0.6);
+  if (showHornets) for (const h of hornets) {
+    if (state === "eat" && eatInfo && h === eatInfo.h) continue;
+    drawHornet(h, p, frame);
+  }
+  if (inMaze && player) {
+    const px = Math.round(player.x * CELL), py = Math.round(MAZE_Y + player.y * CELL);
+    if (state === "eat") {
+      text(eatInfo.pts, eatInfo.x * CELL + 4, MAZE_Y + eatInfo.y * CELL + 1, "#7dffff", 1, "center");
+    } else if (state === "dying") {
+      if (stateTimer < 0.7) ctx.drawImage(sprite("bee0", p, player.face === 1), px, py);
+      else if (stateTimer < 1.9) {
+        // the bee spins and shrinks away
+        const k = 1 - (stateTimer - 0.7) / 1.2, sz = Math.max(1, Math.round(8 * k));
+        const flip = Math.floor(stateTimer * 10) % 2 === 0;
+        ctx.drawImage(sprite("bee1", p, flip), px + Math.round((8 - sz) / 2), py + Math.round((8 - sz) / 2), sz, sz);
+      }
+    } else {
+      const moving = state !== "play" || player.dir >= 0;
+      const f = moving ? frame : 0;
+      ctx.drawImage(sprite("bee" + f, p, player.face === 1), px, py);
+    }
+  }
+  for (const q of particles) { ctx.fillStyle = q.color; ctx.fillRect(Math.round(q.x), Math.round(q.y), 1, 1); }
+  for (const q of popups) text(q.text, q.x, Math.round(q.y), "#ffffff", 1, "center");
+
+  if (state === "ready") {
+    const msg = level > 1 && stateTimer > 1 ? "LEVEL " + level : "GET SET!";
+    text(msg, W / 2, MAZE_Y + FLOWER_TILE.y * CELL + 1, p.hud, 1, "center");
+  }
+
+  drawHUD(p);
+  drawFooter(p);
+
+  if (state === "title") {
+    panel(16, 22, 208, 220);
+    text("HIVE", W / 2, 32, p.bee, 4, "center");
+    text("HEIST", W / 2, 56, p.edge, 4, "center");
+    text("SIP THE NECTAR. DODGE THE HORNETS.", W / 2, 82, "#ffffff", 1, "center");
+    if (Math.floor(time * 2) % 2 === 0) text("TOUCH TO PLAY", W / 2, 94, p.hud, 2, "center");
+    for (let i = 0; i < 4; i++) {
+      const x = 40 + i * 53;
+      ctx.drawImage(sprite("hornet" + frame, p, false, i), x - 8, 112, 16, 16);
+      text(HORNET_NAMES[i], x, 132, p.h[i], 1, "center");
+    }
+    ctx.drawImage(sprite("jelly", p, false), 54, 144, 8, 8);
+    text("ROYAL JELLY TURNS THE TABLES", 66, 146, "#ffffff", 1, "left");
+    text("SWIPE OR DRAG ANYWHERE TO STEER", W / 2, 160, "#cccccc", 1, "center");
+    text("KEYBOARD: ARROWS OR WASD", W / 2, 168, "#cccccc", 1, "center");
+    text("TOP SCORES", W / 2, 182, p.edge, 1, "center");
+    for (let i = 0; i < 5; i++) {
+      const v = scores[i] != null ? String(scores[i]).padStart(6, "0") : "------";
+      text((i + 1) + ". " + v, W / 2, 192 + i * 8, "#ffffff", 1, "center");
+    }
+  } else if (state === "gameover") {
+    panel(30, 80, 180, 96);
+    text("GAME OVER", W / 2, 92, p.edge, 3, "center");
+    text("SCORE " + score, W / 2, 118, "#ffffff", 2, "center");
+    if (isBest && Math.floor(time * 3) % 2 === 0) text("NEW HIGH SCORE!", W / 2, 138, p.hud, 1, "center");
+    if (goTimer <= 0) text("TOUCH TO PLAY AGAIN", W / 2, 156, "#cccccc", 1, "center");
+  }
+  if (paused) {
+    panel(50, 100, 140, 50);
+    text("PAUSED", W / 2, 110, p.hud, 3, "center");
+    text("TAP TO RESUME", W / 2, 134, "#ffffff", 1, "center");
+  }
+}
+
+// ---------- input ----------
+const inGameState = () => state !== "title" && state !== "gameover";
+function toggleMute() {
+  muted = !muted;
+  try { localStorage.setItem("arcade.muted", muted ? "1" : "0"); } catch (e) {}
+}
+function togglePause() {
+  if (!inGameState()) return;
+  paused = !paused;
+}
+function toLogical(cx, cy) {
+  const r = cvs.getBoundingClientRect();
+  return { x: (cx - r.left) * W / r.width, y: (cy - r.top) * H / r.height };
+}
+window.addEventListener("pointerdown", e => {
+  unlockAudio();
+  const lp = toLogical(e.clientX, e.clientY);
+  if (lp.y >= -12 && lp.y < 18) {
+    if (lp.x > W - 26) { toggleMute(); return; }
+    if (lp.x < 26 && inGameState()) { togglePause(); return; }
+  }
+  if (paused) paused = false;
+  if (state === "title" || (state === "gameover" && goTimer <= 0)) startGame();
+  ptr = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  accX = accY = 0;
+}, { passive: false });
+window.addEventListener("pointermove", e => {
+  if (!ptr || e.pointerId !== ptr.id) return;
+  const r = cvs.getBoundingClientRect();
+  const k = W / r.width * SENS;
+  accX += (e.clientX - ptr.x) * k;
+  accY += (e.clientY - ptr.y) * k;
+  ptr.x = e.clientX; ptr.y = e.clientY;
+  if (Math.max(Math.abs(accX), Math.abs(accY)) >= SWIPE_PX) {
+    if (!paused) want = Math.abs(accX) > Math.abs(accY) ? (accX > 0 ? 3 : 1) : (accY > 0 ? 2 : 0);
+    accX = accY = 0;
+  }
+});
+const endPtr = e => { if (ptr && e.pointerId === ptr.id) ptr = null; unlockAudio(); };
+window.addEventListener("pointerup", endPtr);
+window.addEventListener("pointercancel", endPtr);
+window.addEventListener("touchend", unlockAudio);
+document.addEventListener("touchmove", e => e.preventDefault(), { passive: false });
+document.addEventListener("gesturestart", e => e.preventDefault());
+document.addEventListener("contextmenu", e => e.preventDefault());
+
+const KEY_DIRS = { ArrowUp: 0, KeyW: 0, ArrowLeft: 1, KeyA: 1, ArrowDown: 2, KeyS: 2, ArrowRight: 3, KeyD: 3 };
+window.addEventListener("keydown", e => {
+  unlockAudio();
+  keys[e.code] = true;
+  if (e.code in KEY_DIRS && !paused) want = KEY_DIRS[e.code];
+  if (e.code === "KeyM") toggleMute();
+  if (e.code === "KeyP" || e.code === "Escape") togglePause();
+  if ((e.code === "Enter" || e.code === "Space") && (state === "title" || (state === "gameover" && goTimer <= 0))) startGame();
+  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
+});
+window.addEventListener("keyup", e => { keys[e.code] = false; });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && inGameState()) paused = true;
+});
+
+// ---------- Home Screen icon (generated from the bee and a hornet) ----------
+(function makeIcon() {
+  try {
+    const c = document.createElement("canvas");
+    c.width = c.height = 180;
+    const g = c.getContext("2d");
+    g.imageSmoothingEnabled = false;
+    const p = PALETTES[0];
+    g.fillStyle = p.wall; g.fillRect(0, 0, 180, 180);
+    g.fillStyle = p.edge;
+    g.fillRect(10, 10, 160, 6); g.fillRect(10, 164, 160, 6); g.fillRect(10, 10, 6, 160); g.fillRect(164, 10, 6, 160);
+    g.fillStyle = "#000"; g.fillRect(16, 16, 148, 148);
+    g.fillStyle = p.dot;
+    for (let i = 0; i < 4; i++) g.fillRect(118 + (i % 2) * 22, 40 + (i >> 1) * 22, 8, 8);
+    g.drawImage(sprite("bee0", p, false), 26, 70, 88, 88);
+    g.drawImage(sprite("hornet0", p, false, 0), 104, 92, 56, 56);
+    const l = document.createElement("link");
+    l.rel = "apple-touch-icon"; l.href = c.toDataURL("image/png");
+    document.head.appendChild(l);
+  } catch (e) {}
+})();
+
+// ---------- boot ----------
+setupLevel();
+resetActors();                       // attract mode: hornets roam behind the title screen
+for (const h of hornets) if (h.mode === "nest") h.mode = "exit";
+let last = performance.now();
+function frame(now) {
+  let dt = (now - last) / 1000;
+  last = now;
+  if (!(dt > 0)) dt = 0;
+  if (dt > 0.05) dt = 0.05;
+  if (!paused) update(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
