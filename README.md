@@ -8,6 +8,7 @@ A collection of original retro arcade-style games for iPhone and iPad, played fr
 index.html            web launcher (coming soon)
 games/                one self-contained .html file per game
   spore-storm.html    Spore Storm: shoot the crawling bug through a mushroom field
+  hive-heist.html     Hive Heist: sip nectar in a hive maze while hornets give chase
 ```
 
 ## Playing
