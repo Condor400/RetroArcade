@@ -29,7 +29,10 @@
 /* =========================================================
    RETRO ARCADE — the home screen for the whole collection
    Pick a game, read how to play it, and see its top 5 scores.
-   Single file: edit in Textastic, play in Safari/Scriptable.
+   This is the only page of the arcade that goes online: it posts
+   the scores each game leaves in its outbox to the shared world
+   board and saves a copy of the board for the games to show.
+   Single file: edit in Textastic, play in Safari.
    ========================================================= */
 
 // ---------- tunable settings ----------
@@ -41,6 +44,14 @@ const TAP_SLOP = 5;              // a touch that moves less than this (logical p
 const LAUNCH_DELAY = 0.45;       // seconds of "loading" jingle before a game opens
 const STAR_COUNT = 60;
 const LAUNCH_TIMEOUT = 5;        // seconds to wait for a game to open before showing an error
+
+// ---------- world board ----------
+// Address of the leaderboard Worker (see server/SETUP.md). Leave it "" to keep
+// the arcade fully offline: the WORLD tab then says the board isn't set up.
+const LEADERBOARD_URL = "";
+const SYNC_TIMEOUT = 8;          // seconds before giving up on the board
+const SYNC_GAP = 20;             // don't re-download the board more often than this (s)
+const POST_MAX = 5;              // best queued scores posted per game per sync
 
 /* ---------- THE GAME LIST ----------
    To add a new game: copy one entry below and change it.
@@ -239,14 +250,95 @@ function loadScores(id, oldKey) {
   } catch (e) { return []; }
 }
 let scoreBook = {};
-function refreshScores() { scoreBook = {}; for (const g of GAMES) scoreBook[g.id] = loadScores(g.id, g.oldScoreKey); }
+function refreshScores() {
+  scoreBook = {};
+  for (const g of GAMES) scoreBook[g.id] = loadScores(g.id, g.oldScoreKey);
+  if (typeof loadWorld === "function") loadWorld();
+}
 window.arcadeRefresh = refreshScores;           // the Scriptable launcher calls this after restoring saves
+
+// ---------- world board (the only part of the arcade that goes online) ----------
+// Each game appends finished games to localStorage "arcade.<id>.outbox".
+// syncWorld() posts the best of them with the player's initials, then fetches
+// the top 10 per game into "arcade.<id>.world", which the games read offline.
+function readJSON(key, fallback) {
+  try { const v = JSON.parse(localStorage.getItem(key) || "null"); return v == null ? fallback : v; } catch (e) { return fallback; }
+}
+function writeJSON(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) {} }
+let player = "";
+try { const v = localStorage.getItem("arcade.player") || ""; if (/^[A-Z]{3}$/.test(v)) player = v; } catch (e) {}
+function setPlayer(v) {
+  player = v;
+  try { localStorage.setItem("arcade.player", v); } catch (e) {}
+}
+let worldBook = {}, pending = 0;
+let worldStatus = LEADERBOARD_URL ? "idle" : "off";    // off | idle | busy | ok | offline
+let syncing = false, lastSync = -1e9;
+function readOutbox(id) {
+  const a = readJSON("arcade." + id + ".outbox", []);
+  return Array.isArray(a) ? a.filter(e => e && typeof e.s === "number" && e.s > 0) : [];
+}
+function loadWorld() {
+  worldBook = {}; pending = 0;
+  for (const g of GAMES) {
+    const a = readJSON("arcade." + g.id + ".world", []);
+    worldBook[g.id] = Array.isArray(a) ? a.filter(e => e && typeof e.s === "number") : [];
+    pending += readOutbox(g.id).length;
+  }
+}
+async function callBoard(path, opts) {
+  const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = setTimeout(() => { if (ctl) ctl.abort(); }, SYNC_TIMEOUT * 1000);
+  try {
+    const r = await fetch(LEADERBOARD_URL.replace(/\/+$/, "") + path,
+      Object.assign({ cache: "no-store", signal: ctl ? ctl.signal : undefined }, opts));
+    let body = null;
+    try { body = await r.json(); } catch (e) {}
+    return { status: r.status, body };
+  } finally { clearTimeout(timer); }
+}
+async function syncWorld(force) {
+  if (!LEADERBOARD_URL || syncing) return;
+  if (!force && performance.now() - lastSync < SYNC_GAP * 1000) return;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) { worldStatus = "offline"; return; }
+  syncing = true; lastSync = performance.now(); worldStatus = "busy";
+  try {
+    if (player) {
+      for (const g of GAMES) {
+        const box = readOutbox(g.id).sort((a, b) => b.s - a.s);
+        if (!box.length) continue;
+        const send = box.slice(0, POST_MAX).map(e => ({ s: Math.round(e.s), secs: Math.round(e.secs || 0) }));
+        // text/plain keeps this a "simple" request, so no CORS preflight is needed
+        const r = await callBoard("/submit", { method: "POST", headers: { "Content-Type": "text/plain" },
+          body: JSON.stringify({ game: g.id, name: player, scores: send }) });
+        if (r.status === 429) break;                     // posting too fast: try again next time
+        if (r.status >= 500 || r.status === 0) throw new Error("board error " + r.status);
+        writeJSON("arcade." + g.id + ".outbox", []);     // accepted (or turned down for good): don't resend
+      }
+    }
+    const r = await callBoard("/top?games=" + GAMES.map(g => g.id).join(","), { method: "GET" });
+    if (r.status !== 200 || !r.body || !r.body.games) throw new Error("board error " + r.status);
+    for (const g of GAMES) {
+      const list = (r.body.games[g.id] || [])
+        .filter(e => e && typeof e.s === "number")
+        .map(e => ({ n: String(e.n || "???").slice(0, 3), s: e.s }));
+      writeJSON("arcade." + g.id + ".world", list);
+    }
+    worldStatus = "ok";
+  } catch (e) {
+    worldStatus = "offline";
+  }
+  syncing = false;
+  loadWorld();
+}
 refreshScores();
+loadWorld();
 
 // ---------- hub state ----------
-let screen = "list";        // "list" | "info" | "launch"
+let screen = "list";        // "list" | "info" | "launch" | "name"
 let sel = 0;                // selected game
-let tab = 0;                // 0 = how to play, 1 = scores
+let tab = 0;                // 0 = how to play, 1 = my scores, 2 = world board
+let nameLetters = [0, 0, 0], nameCur = 0, nameBack = "list";   // initials editor
 let scrollY = 0, scrollTarget = 0;   // list scroll
 let infoScroll = 0;         // how-to-play scroll
 let time = 0, launchTimer = 0, launchWait = 0, errorTimer = 0;
@@ -268,6 +360,32 @@ function selectGame(i) {
 }
 function openInfo(i) { selectGame(i); screen = "info"; tab = 0; infoScroll = 0; refreshScores(); sfx.open(); }
 function backToList() { screen = "list"; refreshScores(); sfx.back(); }
+function setTab(t) {
+  t = (t + 3) % 3;
+  if (t === tab) return;
+  tab = t; refreshScores(); sfx.tab();
+  if (tab === 2) syncWorld(false);
+}
+
+// ---------- initials editor ----------
+const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const NAME_X = [W / 2 - 40, W / 2, W / 2 + 40];      // centers of the three letters
+const NAME_Y = 104;                                    // top of the big letters
+function openName() {
+  nameBack = screen === "name" ? "list" : screen;
+  const cur = player || "AAA";
+  nameLetters = [...cur].map(c => Math.max(0, LETTERS.indexOf(c)));
+  nameCur = 0; screen = "name"; sfx.open();
+}
+function bumpLetter(i, d) { nameLetters[i] = (nameLetters[i] + d + 26) % 26; nameCur = i; sfx.move(); }
+function closeName(save) {
+  if (save) {
+    setPlayer(nameLetters.map(i => LETTERS[i]).join(""));
+    sfx.launch();
+    syncWorld(true);
+  } else sfx.back();
+  screen = nameBack;
+}
 function launch() {
   if (screen === "launch") return;
   screen = "launch"; launchTimer = LAUNCH_DELAY; sfx.launch();
@@ -383,7 +501,9 @@ function drawList(p) {
   // scroll hints
   if (scrollY > 1) text("+", W / 2, LIST_TOP - 6, p.c, 1, "center");
   if (scrollY < maxListScroll() - 1) text("+", W / 2, H - 10, p.c, 1, "center");
-  text("MORE GAMES COMING SOON", W / 2, H - 9, "#555555", 1, "center");
+  if (!LEADERBOARD_URL) text("MORE GAMES COMING SOON", W / 2, H - 9, "#555555", 1, "center");
+  else if (!player) text("TAP HERE TO SET YOUR INITIALS", W / 2, H - 9, Math.floor(time * 2) % 2 ? p.c : "#ffffff", 1, "center");
+  else text("PLAYER " + player + "  (TAP TO CHANGE)", W / 2, H - 9, "#888888", 1, "center");
 }
 
 function drawInfo(p) {
@@ -395,8 +515,9 @@ function drawInfo(p) {
   text("HI " + (best != null ? String(best).padStart(6, "0") : "------"), 52, 38, g.color2);
 
   // tabs
-  button(12, 48, 104, 9, "HOW TO PLAY", g.color, tab === 0);
-  button(124, 48, 104, 9, "TOP SCORES", g.color, tab === 1);
+  button(12, 48, 68, 9, "HOW TO PLAY", g.color, tab === 0);
+  button(86, 48, 68, 9, "MY SCORES", g.color, tab === 1);
+  button(160, 48, 68, 9, "WORLD", g.color, tab === 2);
 
   panel(8, INFO_TOP - 1, W - 16, INFO_BOTTOM - INFO_TOP + 4);
   if (tab === 0) {
@@ -417,6 +538,8 @@ function drawInfo(p) {
       ctx.fillStyle = "#333"; ctx.fillRect(W - 11, INFO_TOP + 1, 2, trackH);
       ctx.fillStyle = g.color; ctx.fillRect(W - 11, Math.round(barY), 2, Math.round(barH));
     }
+  } else if (tab === 2) {
+    drawWorld(g);
   } else {
     const sc = scoreBook[g.id] || [];
     text("TOP 5", W / 2, INFO_TOP + 12, g.color2, 2, "center");
@@ -434,6 +557,57 @@ function drawInfo(p) {
   button(92, 230, 136, 18, "PLAY >", g.color, blink);
 }
 
+function drawWorld(g) {
+  const mid = W / 2;
+  if (!LEADERBOARD_URL) {
+    text("WORLD BOARD", mid, INFO_TOP + 20, g.color2, 2, "center");
+    text("THE SHARED BOARD ISN'T SET UP YET.", mid, INFO_TOP + 50, "#ffffff", 1, "center");
+    text("FOLLOW SERVER/SETUP.MD IN THE REPO,", mid, INFO_TOP + 62, "#cccccc", 1, "center");
+    text("THEN PUT ITS ADDRESS IN THE HUB.", mid, INFO_TOP + 70, "#cccccc", 1, "center");
+    return;
+  }
+  const list = worldBook[g.id] || [];
+  text("WORLD TOP 10", mid, INFO_TOP + 5, g.color2, 2, "center");
+  if (!list.length) {
+    const msg = worldStatus === "busy" ? "LOADING..." : worldStatus === "offline" ? "OFFLINE. TRY AGAIN LATER." : "NO WORLD SCORES YET. BE THE FIRST!";
+    text(msg, mid, INFO_TOP + 70, "#cccccc", 1, "center");
+  }
+  list.slice(0, 10).forEach((e, i) => {
+    const mine = player && e.n === player;
+    const row = String(i + 1).padStart(2, " ") + ". " + e.n + " " + String(e.s).padStart(7, "0");
+    const col = mine ? (Math.floor(time * 3) % 2 ? g.color : "#ffffff") : i === 0 ? g.color2 : "#ffffff";
+    text(row, mid, INFO_TOP + 21 + i * 14, col, 2, "center");
+  });
+  // status line (tappable to set initials)
+  let st, col = "#cccccc";
+  if (!player) { st = "TAP HERE TO SET YOUR INITIALS AND JOIN"; col = Math.floor(time * 2) % 2 ? g.color : "#ffffff"; }
+  else if (worldStatus === "busy") st = "UPDATING...";
+  else if (worldStatus === "offline") st = "OFFLINE: SHOWING THE LAST BOARD SEEN";
+  else if (pending) st = pending + " SCORE" + (pending > 1 ? "S" : "") + " WAITING TO POST";
+  else st = "PLAYING AS " + player + ". TAP TO CHANGE";
+  text(st, mid, INFO_BOTTOM - 4, col, 1, "center");
+}
+
+function drawName(p) {
+  panel(0, CELL, W, H - CELL, "rgba(0,0,0,0.92)");
+  text("YOUR INITIALS", W / 2, 30, p.a, 2, "center");
+  text("THEY GO NEXT TO YOUR SCORES", W / 2, 50, "#ffffff", 1, "center");
+  text("ON THE SHARED WORLD BOARD", W / 2, 58, "#ffffff", 1, "center");
+  for (let i = 0; i < 3; i++) {
+    const cx = NAME_X[i], on = i === nameCur;
+    const col = on ? p.c : "#ffffff";
+    // up and down arrows
+    ctx.fillStyle = on ? p.b : "#777777";
+    for (let r = 0; r < 6; r++) { ctx.fillRect(cx - r, 84 + r, r * 2 + 1, 1); ctx.fillRect(cx - r, 155 - r, r * 2 + 1, 1); }
+    text(LETTERS[nameLetters[i]], cx, NAME_Y, col, 6, "center");
+    if (on && Math.floor(time * 3) % 2 === 0) { ctx.fillStyle = p.c; ctx.fillRect(cx - 9, NAME_Y + 34, 18, 2); }
+  }
+  text("TAP THE ARROWS OR DRAG A LETTER", W / 2, 172, "#cccccc", 1, "center");
+  text("KEYBOARD: TYPE A-Z, ENTER TO SAVE", W / 2, 180, "#cccccc", 1, "center");
+  button(12, 222, 100, 20, "CANCEL", "#cccccc", false);
+  button(128, 222, 100, 20, "SAVE", p.a, Math.floor(time * 2) % 2 === 0);
+}
+
 function drawLaunch(p) {
   const g = GAMES[sel];
   panel(30, 96, 180, 64);
@@ -449,6 +623,7 @@ function draw() {
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
   drawStars(p);
   if (screen === "list") drawList(p);
+  else if (screen === "name") drawName(p);
   else { drawInfo(p); if (screen === "launch") drawLaunch(p); }
   if (errorTimer > 0) {
     const g = GAMES[sel];
@@ -475,7 +650,21 @@ const inBox = (q, x, y, w, h) => q.x >= x && q.x < x + w && q.y >= y && q.y < y 
 function handleTap(q) {
   errorTimer = 0;
   if (q.y < 18 && q.x > W - 26) { toggleMute(); if (!muted) sfx.tab(); return; }
+  if (screen === "name") {
+    if (inBox(q, 8, 218, 108, 30)) { closeName(false); return; }
+    if (inBox(q, 124, 218, 108, 30)) { closeName(true); return; }
+    for (let i = 0; i < 3; i++) {
+      if (Math.abs(q.x - NAME_X[i]) < 20) {
+        if (q.y >= 74 && q.y < 100) bumpLetter(i, 1);
+        else if (q.y >= 140 && q.y < 166) bumpLetter(i, -1);
+        else if (q.y >= 100 && q.y < 140) { nameCur = i; sfx.tab(); }
+        return;
+      }
+    }
+    return;
+  }
   if (screen === "list") {
+    if (LEADERBOARD_URL && q.y >= H - 13) { openName(); return; }
     for (let i = 0; i < GAMES.length; i++) {
       const y = cardY(i);
       if (q.y >= LIST_TOP - 2 && inBox(q, 12, y, W - 24, CARD_H)) { openInfo(i); return; }
@@ -483,15 +672,17 @@ function handleTap(q) {
   } else if (screen === "info") {
     if ((q.y < 18 && q.x < 26) || inBox(q, 8, 226, 80, 30)) { backToList(); return; }
     if (inBox(q, 88, 226, 152, 30)) { launch(); return; }
-    if (inBox(q, 8, 44, 112, 14)) { if (tab !== 0) { tab = 0; sfx.tab(); } return; }
-    if (inBox(q, 120, 44, 112, 14)) { if (tab !== 1) { tab = 1; refreshScores(); sfx.tab(); } return; }
+    if (inBox(q, 8, 44, 76, 14)) { setTab(0); return; }
+    if (inBox(q, 84, 44, 74, 14)) { setTab(1); return; }
+    if (inBox(q, 158, 44, 76, 14)) { setTab(2); return; }
+    if (tab === 2 && LEADERBOARD_URL && inBox(q, 8, INFO_BOTTOM - 10, W - 16, 14)) { openName(); return; }
   }
 }
 
 window.addEventListener("pointerdown", e => {
   unlockAudio();
   const q = toLogical(e.clientX, e.clientY);
-  ptr = { id: e.pointerId, x: e.clientX, y: e.clientY, start: q, moved: 0 };
+  ptr = { id: e.pointerId, x: e.clientX, y: e.clientY, start: q, moved: 0, acc: 0 };
 }, { passive: false });
 window.addEventListener("pointermove", e => {
   if (!ptr || e.pointerId !== ptr.id) return;
@@ -500,6 +691,14 @@ window.addEventListener("pointermove", e => {
   ptr.moved += Math.abs(dy) + Math.abs((e.clientX - ptr.x) * W / r.width);
   ptr.x = e.clientX; ptr.y = e.clientY;
   if (ptr.moved < TAP_SLOP) return;
+  if (screen === "name") {                       // drag up/down on a letter to roll it
+    const i = NAME_X.findIndex(cx => Math.abs(ptr.start.x - cx) < 20);
+    if (i < 0) return;
+    ptr.acc += dy;
+    while (ptr.acc <= -10) { bumpLetter(i, 1); ptr.acc += 10; }
+    while (ptr.acc >= 10) { bumpLetter(i, -1); ptr.acc -= 10; }
+    return;
+  }
   if (screen === "list") { scrollTarget = clamp(scrollTarget - dy, 0, maxListScroll()); scrollY = scrollTarget; }
   else if (screen === "info" && tab === 0) infoScroll = clamp(infoScroll - dy, 0, maxInfoScroll(GAMES[sel]));
 });
@@ -526,22 +725,36 @@ window.addEventListener("keydown", e => {
   unlockAudio();
   const c = e.code;
   if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(c)) e.preventDefault();
+  if (screen === "name") {
+    if (/^Key[A-Z]$/.test(c)) { nameLetters[nameCur] = LETTERS.indexOf(c[3]); nameCur = Math.min(2, nameCur + 1); sfx.move(); }
+    else if (c === "ArrowUp") bumpLetter(nameCur, 1);
+    else if (c === "ArrowDown") bumpLetter(nameCur, -1);
+    else if (c === "ArrowLeft") nameCur = Math.max(0, nameCur - 1);
+    else if (c === "ArrowRight") nameCur = Math.min(2, nameCur + 1);
+    else if (c === "Backspace") nameCur = Math.max(0, nameCur - 1);
+    else if (c === "Enter") closeName(true);
+    else if (c === "Escape") closeName(false);
+    return;
+  }
   if (c === "KeyM") { toggleMute(); return; }
   if (screen === "list") {
+    if (c === "KeyN" && LEADERBOARD_URL) { openName(); return; }
     if (c === "ArrowUp" || c === "KeyW") { if (sel > 0) { selectGame(sel - 1); sfx.move(); } }
     else if (c === "ArrowDown" || c === "KeyS") { if (sel < GAMES.length - 1) { selectGame(sel + 1); sfx.move(); } }
     else if (c === "Enter" || c === "Space") openInfo(sel);
   } else if (screen === "info") {
     if (c === "Escape" || c === "Backspace" || c === "KeyP") backToList();
     else if (c === "Enter" || c === "Space") launch();
-    else if (c === "ArrowLeft" || c === "KeyA" || c === "ArrowRight" || c === "KeyD") { tab = 1 - tab; refreshScores(); sfx.tab(); }
+    else if (c === "ArrowLeft" || c === "KeyA") setTab(tab - 1);
+    else if (c === "ArrowRight" || c === "KeyD") setTab(tab + 1);
     else if ((c === "ArrowUp" || c === "KeyW") && tab === 0) infoScroll = clamp(infoScroll - 16, 0, maxInfoScroll(GAMES[sel]));
     else if ((c === "ArrowDown" || c === "KeyS") && tab === 0) infoScroll = clamp(infoScroll + 16, 0, maxInfoScroll(GAMES[sel]));
   }
 });
 // coming back from a game (Safari keeps the old page in memory): re-read scores
-window.addEventListener("pageshow", () => { refreshScores(); if (screen === "launch") screen = "info"; });
-document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshScores(); });
+window.addEventListener("pageshow", () => { refreshScores(); if (screen === "launch") screen = "info"; syncWorld(true); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { refreshScores(); syncWorld(false); } });
+window.addEventListener("online", () => syncWorld(true));
 
 // ---------- Home Screen icon (generated from the game icons) ----------
 (function makeIcon() {

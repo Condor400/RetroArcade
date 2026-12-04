@@ -30,7 +30,8 @@
    HIVE HEIST — a nectar-stealing maze chase
    Steer a honeybee through the hornets' hive, sip every drop of
    nectar, and grab royal jelly to turn the tables on the hornets.
-   Single file: edit in Textastic, play in Safari/Scriptable.
+   Single file: edit in Textastic, play in Safari.
+   Never goes online: the arcade hub posts scores to the world board.
    ========================================================= */
 
 // ---------- tunable settings ----------
@@ -283,6 +284,33 @@ function saveScore(s) {
   scores = scores.slice(0, 5);
   try { localStorage.setItem(SCORE_KEY, JSON.stringify(scores)); } catch (e) {}
 }
+
+// ---------- shared world board (the arcade hub does the uploading) ----------
+// This game never goes online. Each finished game goes into an outbox in
+// localStorage; the arcade hub posts it to the shared board and leaves a copy
+// of the board here, so the world record shows even when offline.
+const OUTBOX_KEY = "arcade." + GAME_ID + ".outbox";
+const WORLD_KEY = "arcade." + GAME_ID + ".world";
+const OUTBOX_MAX = 20;
+let playStart = Date.now();
+function queueForWorld(s) {
+  if (!(s > 0)) return;
+  try {
+    let box = JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]");
+    if (!Array.isArray(box)) box = [];
+    box.push({ s, secs: Math.max(1, Math.round((Date.now() - playStart) / 1000)), t: Date.now() });
+    box.sort((a, b) => b.s - a.s);
+    localStorage.setItem(OUTBOX_KEY, JSON.stringify(box.slice(0, OUTBOX_MAX)));
+  } catch (e) {}
+}
+function loadWorldBest() {
+  try {
+    const a = JSON.parse(localStorage.getItem(WORLD_KEY) || "[]");
+    return Array.isArray(a) && a[0] && typeof a[0].s === "number" ? { n: String(a[0].n || "???").slice(0, 3), s: a[0].s } : null;
+  } catch (e) { return null; }
+}
+let worldBest = loadWorldBest();
+const worldLine = () => "WORLD RECORD " + worldBest.n + " " + String(worldBest.s).padStart(6, "0");
 
 // ---------- game state ----------
 let state = "title", paused = false, time = 0;
@@ -550,6 +578,7 @@ function checkCollisions() {
   }
 }
 function startGame() {
+  playStart = Date.now(); worldBest = loadWorldBest();
   score = 0; lives = START_LIVES; level = 1; nextLife = EXTRA_LIFE_EVERY; isBest = false;
   particles = []; popups = []; paused = false;
   setupLevel(); resetActors();
@@ -560,6 +589,8 @@ function gameOver() {
   state = "gameover"; goTimer = 1.5;
   isBest = score > 0 && score >= (scores[0] || 0);
   saveScore(score);
+  queueForWorld(score);
+  worldBest = loadWorldBest();
   sfx.over();
 }
 
@@ -817,11 +848,13 @@ function draw() {
       const v = scores[i] != null ? String(scores[i]).padStart(6, "0") : "------";
       text((i + 1) + ". " + v, W / 2, 192 + i * 8, "#ffffff", 1, "center");
     }
+    if (worldBest) text(worldLine(), W / 2, 233, p.hud, 1, "center");
   } else if (state === "gameover") {
     panel(30, 80, 180, 96);
     text("GAME OVER", W / 2, 92, p.edge, 3, "center");
     text("SCORE " + score, W / 2, 118, "#ffffff", 2, "center");
     if (isBest && Math.floor(time * 3) % 2 === 0) text("NEW HIGH SCORE!", W / 2, 138, p.hud, 1, "center");
+    if (worldBest && score > worldBest.s) text("BEATS THE WORLD RECORD!", W / 2, 146, p.edge, 1, "center");
     if (goTimer <= 0) text("TOUCH TO PLAY AGAIN", W / 2, 156, "#cccccc", 1, "center");
   }
   if (paused) {
