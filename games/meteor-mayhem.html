@@ -1131,13 +1131,13 @@ requestAnimationFrame(frame);
 // ---------- cabinet frame (same block in every game; only CAB changes) ----------
 // The game screen sits near the top so thumbs stay below it, inside a bezel.
 // The rest of the screen is a cabinet backdrop drawn from this game's own
-// sprites and current palette (it changes with the wave). Portrait phones get
-// a control deck under the screen; landscape gets side panels. On squarish
-// screens (foldables, iPad) a FOLD button keeps the whole game above the hinge
-// for a half-folded phone; the choice is saved in "arcade.layout".
-const CAB_LAYOUT_KEY = "arcade.layout";
+// sprites and current palette (it changes with the wave). Portrait screens get
+// a touchpad under the game; landscape puts the touchpad in the right panel.
+// The touchpad is a guide: a drag works anywhere. It lights up while a finger
+// is down.
 const CAB_DECK_MIN = 0.30;       // portrait: keep at least this share of the height for thumbs
 const CAB_ART_SCALE = 2;         // side-art sprites are this many times the backdrop pixel size
+const CAB_GHOST = 0.2;           // how strongly the art shows through the touchpad
 const CAB = {
   title: "METEOR MAYHEM",
   hint: ["DRAG TO TURN AND THRUST", "HOLD TO FIRE", "TAP A 2ND FINGER TO WARP"],
@@ -1145,8 +1145,7 @@ const CAB = {
   colors: () => { const p = pal(); return { a: p.hud, b: p.manta, c: p.plHi }; },
   art: () => { const p = pal(); return [sprite("ship", p), sprite("manta0", p), sprite("needle0", p), sprite("gem", p)]; },
 };
-let cabFold = false;
-try { cabFold = localStorage.getItem(CAB_LAYOUT_KEY) === "fold"; } catch (e) {}
+try { localStorage.removeItem("arcade.layout"); } catch (e) {}   // the old fold switch's setting
 const cabBg = document.createElement("canvas");
 cabBg.style.cssText = "position:fixed;left:0;top:0;z-index:0;pointer-events:none";
 document.body.insertBefore(cabBg, document.body.firstChild);
@@ -1155,17 +1154,16 @@ const cabSafe = document.createElement("div");
 cabSafe.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;" +
   "padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)";
 document.body.appendChild(cabSafe);
-const cabBtn = document.createElement("div");    // invisible tap target over the drawn FOLD switch
-cabBtn.style.cssText = "position:fixed;z-index:2;display:none";
-document.body.appendChild(cabBtn);
-const cabToggle = e => {
-  e.preventDefault(); e.stopPropagation();
-  cabFold = !cabFold;
-  try { localStorage.setItem(CAB_LAYOUT_KEY, cabFold ? "fold" : "full"); } catch (err) {}
-  cabLayout();
-};
-cabBtn.addEventListener("pointerdown", cabToggle);
-cabBtn.addEventListener("pointerup", e => e.stopPropagation());
+const cabGlow = document.createElement("div");   // lights the touchpad edge while a finger is down
+cabGlow.style.cssText = "position:fixed;z-index:0;pointer-events:none;opacity:0;transition:opacity .12s;display:none";
+document.body.appendChild(cabGlow);
+let cabFingers = 0;
+const cabLight = () => { cabGlow.style.opacity = cabFingers > 0 ? "1" : "0"; };
+window.addEventListener("pointerdown", () => { cabFingers++; cabLight(); }, true);
+const cabLift = () => { cabFingers = Math.max(0, cabFingers - 1); cabLight(); };
+window.addEventListener("pointerup", cabLift, true);
+window.addEventListener("pointercancel", cabLift, true);
+window.addEventListener("blur", () => { cabFingers = 0; cabLight(); });
 let cabGeo = null, cabKey = "";
 
 function cabLayout() {
@@ -1175,16 +1173,11 @@ function cabLayout() {
   const sB = parseFloat(cs.paddingBottom) || 0, sL = parseFloat(cs.paddingLeft) || 0;
   const aw = vw - sL - sR, ah = vh - sT - sB;
   const land = vw > vh * 1.05;
-  const squarish = !land && vh / vw < 1.75;
-  const fold = squarish && cabFold;
   const bez = Math.round(clamp(Math.min(vw, vh) * 0.022, 6, 20));
   const pad = 6;
   let s;
   if (land) s = Math.min(aw * 0.62 / W, (ah - 2 * bez - 2 * pad) / H);
-  else {
-    const maxH = fold ? vh / 2 - sT - 2 * bez - 2 * pad : ah * (1 - CAB_DECK_MIN) - 2 * bez - pad;
-    s = Math.min((aw - 2 * bez - 2 * pad) / W, maxH / H);
-  }
+  else s = Math.min((aw - 2 * bez - 2 * pad) / W, (ah * (1 - CAB_DECK_MIN) - 2 * bez - pad) / H);
   s = Math.max(s, 0.5);
   if (s >= 2) s = Math.floor(s * 4) / 4;
   const gw = Math.round(W * s), gh = Math.round(H * s);
@@ -1192,7 +1185,7 @@ function cabLayout() {
   const y = land ? Math.round(sT + (ah - gh) / 2) : Math.round(sT + pad + bez);
   cvs.style.left = x + "px"; cvs.style.top = y + "px";
   cvs.style.width = gw + "px"; cvs.style.height = gh + "px";
-  cabGeo = { vw, vh, sT, sR, sB, sL, s, x, y, gw, gh, bez, land, squarish, fold };
+  cabGeo = { vw, vh, sT, sR, sB, sL, s, x, y, gw, gh, bez, land };
   cabKey = "";
   cabDraw();
 }
@@ -1226,6 +1219,13 @@ function cabWrap(lines, maxChars) {               // break long hint lines on sp
   }
   return out;
 }
+function cabFit(lines, maxW, prefer) {            // biggest text scale whose wrapped lines fit
+  for (let sc = prefer; sc >= 1; sc--) {
+    const wrapped = cabWrap(lines, Math.floor((maxW + sc) / (4 * sc)));
+    if (wrapped.every(l => cabTextW(l, sc) <= maxW)) return { lines: wrapped, sc };
+  }
+  return { lines: cabWrap(lines, Math.floor(maxW / 4)), sc: 1 };
+}
 function cabRng(seed) {
   let t = seed >>> 0;
   return () => { t = (t + 0x6d2b79f5) >>> 0; let r = Math.imul(t ^ (t >>> 15), 1 | t);
@@ -1236,13 +1236,17 @@ function cabRoundRect(g, x, y, w, h, r) {
   g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
   g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
 }
+// finger dot with arrows: "drag any way"
+const CAB_ICON = ["......W......", ".....WWW.....", "....WWWWW....", ".............", "..W..OOO..W..",
+  ".WW.OOOOO.WW.", "WWW.OOOOO.WWW", ".WW.OOOOO.WW.", "..W..OOO..W..", ".............",
+  "....WWWWW....", ".....WWW.....", "......W......"];
 
 function cabDraw() {
   const G = cabGeo;
   if (!G) return;
   let col, art;
   try { col = CAB.colors(); art = CAB.art(); } catch (e) { return; }
-  const key = col.a + col.b + col.c + G.vw + "x" + G.vh + G.fold;
+  const key = col.a + col.b + col.c + G.vw + "x" + G.vh;
   if (key === cabKey) return;
   cabKey = key;
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
@@ -1279,117 +1283,123 @@ function cabDraw() {
   }
   g.globalAlpha = 1;
 
-  // areas the art must stay clear of (low-res units)
-  const keep = [];
+  // layout in low-res units: screen, title plate, touchpad
+  const keep = [];               // art stays clear of these
   const scr = { x: (G.x - G.bez) / u - 2, y: (G.y - G.bez) / u - 2, w: (G.gw + 2 * G.bez) / u + 4, h: (G.gh + 2 * G.bez) / u + 4 };
   keep.push(scr);
-  const hit = (r) => keep.some(k => r.x < k.x + k.w && r.x + r.w > k.x && r.y < k.y + k.h && r.y + r.h > k.y);
-
-  // title plate and control hints
-  const scrBottom = scr.y + scr.h;
-  const blocks = [];             // {lines, sc, color, cx, y}
-  let panel;                     // where title + hints go
-  if (G.land) {
-    const leftW = scr.x - G.sL / u, rightX = scr.x + scr.w, rightW = lw - G.sR / u - rightX;
-    panel = [{ x: G.sL / u, w: leftW, what: "title" }, { x: rightX, w: rightW, what: "hint" }];
-  } else {
-    panel = [{ x: G.sL / u, w: lw - (G.sL + G.sR) / u, what: "both" }];
-  }
-  const fit = (lines, maxW, prefer) => {
-    for (let sc = prefer; sc >= 1; sc--) {
-      const chars = Math.floor((maxW + sc) / (4 * sc));
-      const wrapped = cabWrap(lines, chars);
-      if (wrapped.every(l => cabTextW(l, sc) <= maxW)) return { lines: wrapped, sc };
-    }
-    return { lines: cabWrap(lines, Math.floor(maxW / 4)), sc: 1 };
-  };
-  const hints = CAB.hint.slice();
-  const deckTop = G.land ? G.sT / u + 4 : scrBottom + 3;
-  const deckBot = lh - G.sB / u - 3;
+  const hit = (r, list) => list.some(k => r.x < k.x + k.w && r.x + r.w > k.x && r.y < k.y + k.h && r.y + r.h > k.y);
+  const left = Math.ceil(G.sL / u) + 3, right = Math.floor(lw - G.sR / u) - 3;
+  const top = Math.ceil(G.sT / u) + 3, bottom = Math.floor(lh - G.sB / u) - 3;
   const titleBig = Math.max(1, Math.min(3, Math.floor(lw / 70)));
+  let title, tcx, ty, padR;
   if (!G.land) {
-    const t = fit([CAB.title], lw - 16, titleBig);
-    blocks.push({ ...t, color: col.a, shadow: col.b, cx: lw / 2, y: deckTop + 3, plate: true });
-    const tH = t.lines.length * 6 * t.sc + 8;
-    let h = fit(hints, lw - 24, Math.min(2, titleBig - 1) || 1);
-    if (h.sc > 1 && h.lines.length * 7 * h.sc > deckBot - deckTop - tH - 16) h = fit(hints, lw - 24, 1);
-    const hH = h.lines.length * 7 * h.sc;
-    const mid = (deckTop + tH + 3 + deckBot) / 2;
-    blocks.push({ ...h, color: "#ffffff", cx: lw / 2, y: Math.max(deckTop + tH + 6, Math.round(mid - hH / 2)) });
+    title = cabFit([CAB.title], lw - 16, titleBig);
+    tcx = lw / 2; ty = Math.round(scr.y + scr.h + 3 + title.sc + 3);
+    const tH = title.lines.length * 6 * title.sc;
+    const py = ty + tH + title.sc + 8;
+    padR = { x: left, y: py, w: right - left, h: bottom - py };
   } else {
-    const L0 = panel[0], R0 = panel[1];
-    const t = fit(CAB.title.split(" "), L0.w - 8, titleBig);
-    blocks.push({ ...t, color: col.a, shadow: col.b, cx: L0.x + L0.w / 2, y: Math.round(lh * 0.18), plate: true });
-    const h = fit(hints, R0.w - 8, Math.min(2, titleBig - 1) || 1);
-    const hH = h.lines.length * 7 * h.sc;
-    blocks.push({ ...h, color: "#ffffff", cx: R0.x + R0.w / 2, y: Math.round(lh / 2 - hH / 2) });
+    const lx = left, lW = scr.x - left - 2;
+    title = cabFit(CAB.title.split(" "), lW - 8, titleBig);
+    tcx = lx + lW / 2; ty = Math.round(lh * 0.18);
+    const px = Math.ceil(scr.x + scr.w) + 2;
+    padR = { x: px, y: top + 6, w: right - px, h: bottom - top - 6 };   // room for the label tab
   }
-  // drag-zone frame in the portrait deck (purely a guide: the whole screen takes touches)
-  if (!G.land && deckBot - deckTop > 30) {
-    const zx = G.sL / u + 4, zw = lw - (G.sL + G.sR) / u - 8;
-    const zy = Math.round(deckTop), zh = Math.round(deckBot - deckTop);
-    g.fillStyle = cabMix(col.a, "#000000", 0.82);
-    g.globalAlpha = 0.55; g.fillRect(zx + 1, zy + 1, zw - 2, zh - 2); g.globalAlpha = 1;
-    g.fillStyle = col.c;
-    for (let i = 3; i < zw - 3; i += 4) { g.fillRect(zx + i, zy, 2, 1); g.fillRect(zx + i, zy + zh - 1, 2, 1); }
-    for (let i = 3; i < zh - 3; i += 4) { g.fillRect(zx, zy + i, 1, 2); g.fillRect(zx + zw - 1, zy + i, 1, 2); }
-  }
-  for (const b of blocks) {
-    const bw = Math.max(...b.lines.map(l => cabTextW(l, b.sc)));
-    const lineH = (b.plate ? 6 : 7) * b.sc;
-    const bh = b.lines.length * lineH - b.sc;
-    const bx = Math.round(b.cx - bw / 2);
-    if (b.plate) {
-      const p = 3 + b.sc;
-      g.fillStyle = "#000000"; g.fillRect(bx - p, b.y - p, bw + 2 * p, bh + 2 * p);
-      g.fillStyle = col.a; g.fillRect(bx - p, b.y - p, bw + 2 * p, 1); g.fillRect(bx - p, b.y + bh + p - 1, bw + 2 * p, 1);
-      g.fillRect(bx - p, b.y - p, 1, bh + 2 * p); g.fillRect(bx + bw + p - 1, b.y - p, 1, bh + 2 * p);
-      keep.push({ x: bx - p - 2, y: b.y - p - 2, w: bw + 2 * p + 4, h: bh + 2 * p + 4 });
-    } else keep.push({ x: bx - 3, y: b.y - 3, w: bw + 6, h: bh + 6 });
-    b.lines.forEach((l, i) => {
-      const lx = Math.round(b.cx - cabTextW(l, b.sc) / 2), ly = b.y + i * lineH;
-      if (b.shadow && b.sc > 1) cabText(g, l, lx + Math.max(1, b.sc >> 1), ly + Math.max(1, b.sc >> 1), b.shadow, b.sc);
-      cabText(g, l, lx, ly, b.color, b.sc);
+  // title plate
+  {
+    const sc = title.sc, lineH = 6 * sc, bh = title.lines.length * lineH - sc;
+    const bw = Math.max(...title.lines.map(l => cabTextW(l, sc))), bx = Math.round(tcx - bw / 2);
+    const p = 3 + sc;
+    g.fillStyle = "#000000"; g.fillRect(bx - p, ty - p, bw + 2 * p, bh + 2 * p);
+    g.fillStyle = col.a;
+    g.fillRect(bx - p, ty - p, bw + 2 * p, 1); g.fillRect(bx - p, ty + bh + p - 1, bw + 2 * p, 1);
+    g.fillRect(bx - p, ty - p, 1, bh + 2 * p); g.fillRect(bx + bw + p - 1, ty - p, 1, bh + 2 * p);
+    keep.push({ x: bx - p - 2, y: ty - p - 2, w: bw + 2 * p + 4, h: bh + 2 * p + 4 });
+    title.lines.forEach((l, i) => {
+      const lx = Math.round(tcx - cabTextW(l, sc) / 2), ly = ty + i * lineH;
+      if (sc > 1) cabText(g, l, lx + Math.max(1, sc >> 1), ly + Math.max(1, sc >> 1), col.b, sc);
+      cabText(g, l, lx, ly, col.a, sc);
     });
   }
-  // FOLD switch (squarish portrait screens only)
-  if (G.squarish) {
-    const label = G.fold ? "FOLD: ON" : "FOLD: OFF", sc = 1;
-    const bw = cabTextW(label, sc) + 8, bh = 9;
-    const bx = lw - G.sR / u - bw - 7, by = deckBot - bh - 3;
-    g.fillStyle = "#000000"; g.fillRect(bx, by, bw, bh);
-    g.fillStyle = G.fold ? col.a : "#808080";
-    g.fillRect(bx, by, bw, 1); g.fillRect(bx, by + bh - 1, bw, 1); g.fillRect(bx, by, 1, bh); g.fillRect(bx + bw - 1, by, 1, bh);
-    cabText(g, label, bx + 4, by + 2, G.fold ? col.a : "#b0b0b0", sc);
-    keep.push({ x: bx - 2, y: by - 2, w: bw + 4, h: bh + 4 });
-    Object.assign(cabBtn.style, { display: "block", left: (bx - 3) * u + "px", top: (by - 3) * u + "px",
-      width: (bw + 6) * u + "px", height: (bh + 6) * u + "px" });
-  } else cabBtn.style.display = "none";
-  // half-folded hinge guide
-  if (G.fold) {
-    g.fillStyle = col.c; g.globalAlpha = 0.25;
-    for (let i = 0; i < lw; i += 3) g.fillRect(i, Math.round(lh / 2), 2, 1);
-    g.globalAlpha = 1;
-  }
 
-  // scatter the game's own sprites as side art
+  // the touchpad: solid panel, grip dots, bright chamfered edge, label tab, drag icon, hints
+  const hasPad = padR.w > 30 && padR.h > 24;
+  const inPad = [];              // things inside the pad the ghost art must avoid
+  if (hasPad) {
+    const { x: px, y: py, w: pw, h: ph } = padR;
+    g.fillStyle = cabMix(col.a, "#000000", 0.84); g.fillRect(px + 2, py + 2, pw - 4, ph - 4);
+    g.fillStyle = cabMix(col.c, "#000000", 0.62);
+    for (let yy = py + 5; yy < py + ph - 4; yy += 4)
+      for (let xx = px + 5 + ((yy - py) % 8 ? 2 : 0); xx < px + pw - 4; xx += 4) g.fillRect(xx, yy, 1, 1);
+    keep.push({ x: px - 3, y: py - 3, w: pw + 6, h: ph + 6 });
+  }
+  // art: bright outside the pad, faint inside it
   if (art.length) {
-    const tries = Math.round(lw * lh / 40);
-    let placed = 0, want = Math.max(5, Math.round(lw * lh / 4500));
+    const tries = Math.round(lw * lh / 30);
+    let placed = 0;
+    const want = Math.max(6, Math.round(lw * lh / 3800));
+    const ghosts = [];
     for (let i = 0; i < tries && placed < want; i++) {
       const spr = art[Math.floor(rnd() * art.length)];
       const k = CAB_ART_SCALE + (rnd() < 0.25 ? 1 : 0);
       const w = spr.width * k, h = spr.height * k;
       const r = { x: Math.floor(rnd() * (lw - w)), y: Math.floor(rnd() * (lh - h)), w, h };
-      if (r.x < G.sL / u || r.x + w > lw - G.sR / u || r.y < G.sT / u) continue;
-      if (hit({ x: r.x - 6, y: r.y - 6, w: w + 12, h: h + 12 })) continue;
-      g.fillStyle = "#000000"; g.globalAlpha = 0.6;
-      g.drawImage(spr, r.x + 1, r.y + 1, w, h);      // drop shadow
-      g.globalAlpha = 1;
-      g.drawImage(spr, r.x, r.y, w, h);
+      if (r.x < left - 3 || r.x + w > right + 3 || r.y < top - 3) continue;
+      const grow = { x: r.x - 6, y: r.y - 6, w: w + 12, h: h + 12 };
+      if (hasPad && r.x > padR.x + 3 && r.y > padR.y + 3 && r.x + w < padR.x + padR.w - 3 && r.y + h < padR.y + padR.h - 3) {
+        if (!hit(grow, ghosts)) ghosts.push({ ...r, spr });
+        continue;
+      }
+      if (hit(grow, keep)) continue;
+      g.globalAlpha = 0.6; g.drawImage(spr, r.x + 1, r.y + 1, w, h);   // drop shadow
+      g.globalAlpha = 1; g.drawImage(spr, r.x, r.y, w, h);
       keep.push(r); placed++;
     }
+    if (hasPad) { g.globalAlpha = CAB_GHOST; ghosts.forEach(r => g.drawImage(r.spr, r.x, r.y, r.w, r.h)); g.globalAlpha = 1; }
   }
+  if (hasPad) {
+    const { x: px, y: py, w: pw, h: ph } = padR;
+    // chamfered double edge
+    g.fillStyle = col.c;
+    g.fillRect(px + 3, py, pw - 6, 2); g.fillRect(px + 3, py + ph - 2, pw - 6, 2);
+    g.fillRect(px, py + 3, 2, ph - 6); g.fillRect(px + pw - 2, py + 3, 2, ph - 6);
+    g.fillRect(px + 2, py + 2, 1, 1); g.fillRect(px + pw - 3, py + 2, 1, 1);
+    g.fillRect(px + 2, py + ph - 3, 1, 1); g.fillRect(px + pw - 3, py + ph - 3, 1, 1);
+    g.fillStyle = "#000000";
+    g.fillRect(px + 3, py + 2, pw - 6, 1); g.fillRect(px + 3, py + ph - 3, pw - 6, 1);
+    g.fillRect(px + 2, py + 3, 1, ph - 6); g.fillRect(px + pw - 3, py + 3, 1, ph - 6);
+    // "TOUCHPAD" tab on the top edge
+    const tabSc = pw > 120 ? 2 : 1, tab = "TOUCHPAD";
+    const tw = cabTextW(tab, tabSc) + 6 * tabSc, th = 5 * tabSc + 4 * tabSc;
+    const tx = Math.round(px + (pw - tw) / 2), tyy = py - Math.floor(th / 2);
+    g.fillStyle = col.c; g.fillRect(tx, tyy, tw, th);
+    cabText(g, tab, tx + 3 * tabSc, tyy + 2 * tabSc, "#000000", tabSc);
+    // icon + hints, centred in the pad
+    const hint = cabFit(CAB.hint, pw - 12, Math.min(2, titleBig));
+    const hH = hint.lines.length * 7 * hint.sc - 2 * hint.sc;
+    const iconK = ph - th - hH > 70 ? 3 : 2;
+    const iconH = CAB_ICON.length * iconK;
+    const showIcon = ph - th / 2 - hH - 10 > iconH + 8;
+    const blockH = hH + (showIcon ? iconH + 6 * hint.sc : 0);
+    let cy = Math.round(py + th / 2 + (ph - th / 2 - blockH) / 2);
+    if (showIcon) {
+      const ix = Math.round(px + pw / 2 - (CAB_ICON[0].length * iconK) / 2);
+      CAB_ICON.forEach((row, ry) => [...row].forEach((ch, rx) => {
+        if (ch === ".") return;
+        g.fillStyle = ch === "O" ? col.a : "#ffffff";
+        g.fillRect(ix + rx * iconK, cy + ry * iconK, iconK, iconK);
+      }));
+      cy += iconH + 6 * hint.sc;
+    }
+    hint.lines.forEach((l, i) => {
+      const lx = Math.round(px + pw / 2 - cabTextW(l, hint.sc) / 2), ly = cy + i * 7 * hint.sc;
+      g.fillStyle = "#000000"; g.fillRect(lx - hint.sc, ly - hint.sc, cabTextW(l, hint.sc) + 2 * hint.sc, 7 * hint.sc);
+      cabText(g, l, lx, ly, "#ffffff", hint.sc);
+    });
+    Object.assign(cabGlow.style, { display: "block", left: px * u + "px", top: py * u + "px",
+      width: pw * u + "px", height: ph * u + "px", boxSizing: "border-box",
+      border: (2 * u) + "px solid " + col.c, boxShadow: "0 0 " + (6 * u) + "px " + col.c + ", inset 0 0 " + (8 * u) + "px " + col.c });
+  } else cabGlow.style.display = "none";
 
   // upscale the pixels, then the smooth bezel on top
   const B = cabBg.getContext("2d");
