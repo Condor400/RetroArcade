@@ -12,7 +12,7 @@ Go to dash.cloudflare.com and sign up. The free plan is enough; no card needed.
 
 ## 2. Create the database
 1. In the dashboard menu, open **Storage & Databases → D1 SQL database**.
-2. Tap **Create Database**, name it `arcade-scores`, tap **Create**.
+2. Tap **Create Database**, name it `arcade-board`, tap **Create**.
    (You don't need to type any SQL: the Worker makes its own table.)
 
 ## 3. Create the Worker
@@ -22,7 +22,7 @@ Go to dash.cloudflare.com and sign up. The free plan is enough; no card needed.
 ## 4. Connect the database to the Worker
 1. Open the `arcade-board` Worker → **Bindings** tab → **Add binding**.
 2. Pick **D1 database** → **Add binding**.
-3. **Variable name:** `DB` (capital letters, exactly). **Database:** `arcade-scores`.
+3. **Variable name:** `DB` (capital letters, exactly). **Database:** `arcade-board`.
 4. Tap **Add binding**.
 
 ## 5. Let GitHub deploy the code (no pasting)
@@ -64,7 +64,7 @@ for your initials, each game posts its score at game over, and each game's
 **WORLD** tab in the hub shows the top 10.
 
 ## Looking after the board
-- **Delete a fake score:** D1 → `arcade-scores` → **Console**, then run
+- **Delete a fake score:** D1 → `arcade-board` → **Console**, then run
   `SELECT id, game, name, score FROM scores ORDER BY score DESC LIMIT 20;`
   and `DELETE FROM scores WHERE id = 123;` with the bad row's id.
 - **Adding a new game:** add its id to `GAMES` at the top of the Worker, with a
@@ -94,7 +94,7 @@ old scores keep working.
   score and play time listed in `ACHIEVEMENTS`. At most 20 a day per player.
 - Arcade trophies and world-record relics are worked out here, never sent by the phone.
 
-**Remove a cheater completely** (D1 → `arcade-scores` → **Console**). Find the id:
+**Remove a cheater completely** (D1 → `arcade-board` → **Console**). Find the id:
 `SELECT id, name FROM players;` then, with their id in place of `abc123`:
 
 ```sql
