@@ -606,7 +606,7 @@ let profile = readJSON("arcade.profile", null);          // { id, key, name, cod
 if (!profile || !profile.id || !profile.key) profile = null;
 let myBoard = readJSON("arcade.profile.board", null);    // my public profile, as the board last sent it
 if (profile && /^[A-Z]{3}$/.test(profile.name || "")) setPlayer(profile.name);
-let profileIssue = "";       // "" | "taken" (initials belong to someone else) | "signedout" (key replaced)
+let profileIssue = "";       // "" | "taken" (initials belong to someone else) | "signedout" (key no longer accepted: link again with the code)
 let notice = "", noticeTimer = 0;
 function say(msg, secs = 3) { notice = msg; noticeTimer = secs; }
 function saveProfile() { writeJSON("arcade.profile", profile); }
@@ -671,7 +671,7 @@ async function renameProfile(name) {
   const r = await pushProfile({ name });
   if (r.status === 200) { profile.name = name; saveProfile(); setPlayer(name); say("YOU ARE NOW " + name); syncWorld(true); }
   else if (r.status === 409) say(name + " IS TAKEN. TRY OTHER INITIALS", 4);
-  else if (r.status === 403) { profileIssue = "signedout"; say("THIS PROFILE WAS RESTORED ELSEWHERE", 4); }
+  else if (r.status === 403) { profileIssue = "signedout"; say("LINK THIS DEVICE AGAIN WITH YOUR CODE", 4); }
   else say("GO ONLINE TO CHANGE YOUR INITIALS", 4);
 }
 function setLook(avatar, color) {
@@ -682,7 +682,9 @@ function setLook(avatar, color) {
 }
 async function restoreProfile() {
   if (!LEADERBOARD_URL) return;
-  if (profile && !window.confirm("Restoring signs " + profile.name + " out of this device. Make sure its recovery code is saved. Go on?")) return;
+  // the code links this device; the profile keeps working on every other device
+  if (profile && profileIssue !== "signedout" &&
+      !window.confirm("This device is " + profile.name + ". A code for another profile switches this device over (" + profile.name + " stays on its other devices). Make sure " + profile.name + "'s code is saved. Go on?")) return;
   const code = window.prompt("Type your recovery code (like ABCD-EFGH-JKMN):", "");
   if (!code) return;
   say("CHECKING YOUR CODE...", 8);
@@ -692,9 +694,9 @@ async function restoreProfile() {
     const c = code.toUpperCase().replace(/[^A-Z0-9]/g, "");
     profile = { id: r.body.id, key: r.body.key, name: r.body.name, code: c.slice(0, 4) + "-" + c.slice(4, 8) + "-" + c.slice(8, 12), avatar: r.body.avatar, color: r.body.color };
     saveProfile(); setPlayer(profile.name); profileIssue = ""; myBoard = null;
-    say("WELCOME BACK, " + profile.name + "!", 4);
+    say("LINKED! THIS DEVICE IS " + profile.name, 4);
     if (screen === "name") screen = nameBack === "name" ? "list" : nameBack;
-    syncWorld(true);
+    syncWorld(true);                             // scores waiting on this device go up now
   } else if (r.status === 404 || r.status === 400) say("THAT CODE ISN'T RIGHT. CHECK IT AND TRY AGAIN", 4);
   else say("COULDN'T REACH THE BOARD. TRY AGAIN ONLINE", 4);
 }
@@ -884,9 +886,9 @@ function drawMe(accent) {
     text(player ? "NO PROFILE ON THIS DEVICE YET" : "YOU HAVEN'T PICKED INITIALS YET", W / 2, P_TOP + 20, "#ffffff", 1, "center");
     if (profileIssue === "taken") text(player + " BELONGS TO ANOTHER PLAYER", W / 2, P_TOP + 32, "#ff4f4f", 1, "center");
     button(40, P_TOP + 50, 160, 16, player && profileIssue !== "taken" ? "MAKE MY PROFILE" : "PICK INITIALS", accent, false);
-    button(40, P_TOP + 74, 160, 16, "RESTORE WITH A CODE", "#cccccc", false);
-    text("A RECOVERY CODE BRINGS YOUR PROFILE", W / 2, P_TOP + 104, "#888888", 1, "center");
-    text("BACK ON A NEW IPHONE OR IPAD", W / 2, P_TOP + 112, "#888888", 1, "center");
+    button(40, P_TOP + 74, 160, 16, "LINK WITH MY CODE", "#cccccc", false);
+    text("ALREADY PLAY ON ANOTHER DEVICE? TYPE ITS", W / 2, P_TOP + 104, "#888888", 1, "center");
+    text("RECOVERY CODE TO USE THE SAME PROFILE HERE", W / 2, P_TOP + 112, "#888888", 1, "center");
     return;
   }
   text("AVATAR", 14, P_TOP + 3, "#ffd23f");
@@ -903,11 +905,16 @@ function drawMe(accent) {
   text("RECOVERY CODE", 14, CODE_Y, "#ffd23f");
   if (showCode) text(profile.code || "NOT ON THIS DEVICE", W / 2, CODE_Y + 11, "#ffffff", profile.code ? 2 : 1, "center");
   else text("TAP TO SHOW", W / 2, CODE_Y + 13, "#888888", 1, "center");
-  text("SAVE IT SOMEWHERE SAFE. IT BRINGS THIS", W / 2, CODE_Y + 26, "#888888", 1, "center");
-  text("PROFILE BACK ON A NEW IPHONE OR IPAD.", W / 2, CODE_Y + 34, "#888888", 1, "center");
+  if (profileIssue === "signedout") {
+    text("THIS DEVICE IS SIGNED OUT. TAP USE CODE", W / 2, CODE_Y + 26, "#ff4f4f", 1, "center");
+    text("AND TYPE YOUR CODE. WAITING SCORES GO UP.", W / 2, CODE_Y + 34, "#ff4f4f", 1, "center");
+  } else {
+    text("TYPE IT ON YOUR IPAD OR ANOTHER PHONE TO", W / 2, CODE_Y + 26, "#888888", 1, "center");
+    text("PLAY AS THIS PROFILE THERE TOO. KEEP IT SAFE.", W / 2, CODE_Y + 34, "#888888", 1, "center");
+  }
   button(14, CODE_Y + 44, 66, 12, "COPY CODE", accent, false);
   button(87, CODE_Y + 44, 66, 12, "INITIALS", accent, false);
-  button(160, CODE_Y + 44, 66, 12, "RESTORE", "#cccccc", false);
+  button(160, CODE_Y + 44, 66, 12, "USE CODE", profileIssue === "signedout" ? "#ff4f4f" : "#cccccc", false);
 }
 
 function profileTap(q) {
@@ -1222,7 +1229,7 @@ function drawName(p) {
   }
   text("TAP THE ARROWS OR DRAG A LETTER", W / 2, 172, "#cccccc", 1, "center");
   text("KEYBOARD: TYPE A-Z, ENTER TO SAVE", W / 2, 180, "#cccccc", 1, "center");
-  if (LEADERBOARD_URL && !profile) text("HAVE A RECOVERY CODE? TAP HERE", W / 2, 200, Math.floor(time * 2) % 2 ? p.b : "#ffffff", 1, "center");
+  if (LEADERBOARD_URL && !profile) text("PLAY ON ANOTHER DEVICE? TAP HERE", W / 2, 200, Math.floor(time * 2) % 2 ? p.b : "#ffffff", 1, "center");
   button(12, 222, 100, 20, "CANCEL", "#cccccc", false);
   button(128, 222, 100, 20, "SAVE", p.a, Math.floor(time * 2) % 2 === 0);
 }

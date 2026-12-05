@@ -10,7 +10,7 @@
    GET  /top?games=spore-storm,hive-heist     -> top scores per game
    POST /submit  {"game","name","scores":[{"s","secs","t","z","a":[ids]}],"pid","key"}
    POST /player  {"name","avatar","color"}     -> new profile {id,key,code}
-   POST /restore {"code"}                      -> {id,key,name,...} new key for an old profile
+   POST /restore {"code"}                      -> {id,key,name,...} links one more device to a profile
    POST /profile {"pid","key","name"?,"avatar"?,"color"?}
    GET  /player?id=...  or  ?name=ABC          -> public profile
    ========================================================= */
@@ -65,6 +65,7 @@ const MAX_PLAY_SECS = 4 * 3600; // longest believable game
 const UNLOCKS_PER_DAY = 20;     // achievements one player may earn per day
 const NEW_PROFILES_PER_DAY = 5; // profiles one device may make per day
 const AVATARS = 16, COLORS = 12;
+const MAX_DEVICES = 10;         // devices one profile can be linked on; the oldest unused drops off
 
 // ---------- helpers ----------
 let schemaReady = false;
@@ -99,6 +100,11 @@ async function ensureSchema(db) {
       pid TEXT NOT NULL, game TEXT NOT NULL,
       plays INTEGER NOT NULL, secs INTEGER NOT NULL, best INTEGER NOT NULL, last INTEGER NOT NULL,
       PRIMARY KEY (pid, game))`),
+    // one row per extra device linked with the recovery code (the first device's key is players.keyhash)
+    db.prepare(`CREATE TABLE IF NOT EXISTS devices (
+      pid TEXT NOT NULL, keyhash TEXT NOT NULL PRIMARY KEY,
+      created INTEGER NOT NULL, last INTEGER NOT NULL)`),
+    db.prepare("CREATE INDEX IF NOT EXISTS devices_pid ON devices (pid, last)"),
     db.prepare("CREATE TABLE IF NOT EXISTS days (pid TEXT NOT NULL, day INTEGER NOT NULL, PRIMARY KEY (pid, day))"),
     db.prepare(`CREATE TABLE IF NOT EXISTS relics (
       pid TEXT NOT NULL, game TEXT NOT NULL, first INTEGER NOT NULL,
@@ -159,7 +165,13 @@ async function signedPlayer(env, body) {
   const pid = String(body.pid || ""), key = String(body.key || "");
   if (!/^[a-z0-9]{8,40}$/.test(pid) || key.length < 20 || key.length > 80) return null;
   const p = await env.DB.prepare("SELECT * FROM players WHERE id = ?").bind(pid).first();
-  if (!p || p.keyhash !== await sha("key:" + key)) return null;
+  if (!p) return null;
+  const h = await sha("key:" + key);
+  if (p.keyhash === h) return p;
+  const d = await env.DB.prepare("SELECT last FROM devices WHERE keyhash = ? AND pid = ?").bind(h, pid).first();
+  if (!d) return null;
+  if (Date.now() - d.last > 3600000)                       // note when the device was last used, at most hourly
+    await env.DB.prepare("UPDATE devices SET last = ? WHERE keyhash = ?").bind(Date.now(), h).run();
   return p;
 }
 
@@ -319,7 +331,13 @@ async function restore(req, env) {
   const p = await env.DB.prepare("SELECT * FROM players WHERE codehash = ?").bind(await sha("code:" + code)).first();
   if (!p) return json(req, 404, { error: "code not found" });
   const key = randomText(40, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_");
-  await env.DB.prepare("UPDATE players SET keyhash = ? WHERE id = ?").bind(await sha("key:" + key), p.id).run();
+  // a new key for this device only: every device already linked keeps working
+  const now = Date.now();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO devices (pid, keyhash, created, last) VALUES (?, ?, ?, ?)").bind(p.id, await sha("key:" + key), now, now),
+    env.DB.prepare(`DELETE FROM devices WHERE pid = ? AND keyhash NOT IN
+      (SELECT keyhash FROM devices WHERE pid = ? ORDER BY last DESC LIMIT ?)`).bind(p.id, p.id, MAX_DEVICES - 1),
+  ]);
   return json(req, 200, { id: p.id, key, name: p.name, avatar: p.avatar, color: p.color });
 }
 

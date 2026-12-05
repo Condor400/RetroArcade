@@ -85,8 +85,9 @@ The Worker also keeps player profiles. Once the code is deployed, the
 old scores keep working.
 
 - A profile is made the first time a player sets initials in the hub. There is
-  no password: the phone keeps a secret key, and the **recovery code** shown on
-  the hub's PROFILE → ME tab brings the profile back on another device.
+  no password: each device keeps its own secret key. Typing the **recovery code**
+  (PROFILE → ME → USE CODE) on an iPad or another phone links that device too;
+  every linked device keeps working at the same time (up to 10 per profile).
 - Initials are unique. Scores posted with initials that belong to a profile must
   come from that profile.
 - Each upload carries the achievements earned in that game. The Worker only
@@ -102,6 +103,7 @@ DELETE FROM scores WHERE pid = 'abc123';
 DELETE FROM unlocks WHERE pid = 'abc123';
 DELETE FROM stats WHERE pid = 'abc123';
 DELETE FROM days WHERE pid = 'abc123';
+DELETE FROM devices WHERE pid = 'abc123';
 DELETE FROM relics WHERE pid = 'abc123';
 DELETE FROM players WHERE id = 'abc123';
 ```
@@ -109,3 +111,7 @@ DELETE FROM players WHERE id = 'abc123';
 **Someone lost their recovery code:** they can't restore, but you can free their
 initials so they can start again: `DELETE FROM players WHERE name = 'ABC';`
 (their old scores stay on the board under those initials).
+
+**Unlink a lost device:** `DELETE FROM devices WHERE pid = 'abc123';` signs out
+every device linked with the code (the first device stays). Each one can link
+again with the recovery code.
