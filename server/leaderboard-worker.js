@@ -27,6 +27,7 @@ const GAMES = {
   "prism-pounder": { max: 5000000, maxRate: 200, grace: 10000 },
   "vortex-vanguard": { max: 5000000, maxRate: 500, grace: 15000 },
   "meteor-mayhem": { max: 5000000, maxRate: 300, grace: 5000 },
+  "burrow-bound": { max: 5000000, maxRate: 200, grace: 5000 },
 };
 // Each game's achievements: id -> [least score, least seconds of play] the
 // game it was earned in must show. Must match the ids in each game file.
@@ -54,6 +55,10 @@ const ACHIEVEMENTS = {
   "vortex-vanguard": {
     bronze: [20000, 0], silver: [80000, 0], gold: [200000, 0],
     rescue: [1000, 30], wingmates: [2000, 60], perfect: [3000, 60], clean: [1000, 20], wave12: [20000, 400],
+  },
+  "burrow-bound": {
+    bronze: [5000, 0], silver: [20000, 0], gold: [50000, 0],
+    carrot: [400, 10], clean: [2000, 40], quick: [400, 4], clover: [150, 5], level6: [10000, 240],
   },
 };
 const TOP_N = 10;               // entries returned per game

@@ -12,6 +12,7 @@ games/                one self-contained .html file per game
   dusk-defender.html  Dusk Defender: hold the moon against a marching swarm, mini-bosses and the Gloam Mother
   vortex-vanguard.html Vortex Vanguard: break a diving swarm, dodge snare beams, win back wingmates
   meteor-mayhem.html  Meteor Mayhem: spin, thrust and shatter drifting meteors while dodging alien raiders
+  burrow-bound.html   Burrow Bound: hop a bunny across traffic and a river of logs and lily leaves into its burrows
 scriptable/           Scriptable launcher that opens the hub on iPhone/iPad
 server/               the shared world high-score board (Cloudflare Worker + D1)
   leaderboard-worker.js
