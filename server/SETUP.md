@@ -35,12 +35,13 @@ Cloudflare deploys it every time the code changes on `main`.
    on `Condor400/RetroArcade` (choosing only that repo is fine).
 3. Fill in:
    - **Repository:** `RetroArcade`, **branch:** `main`
-   - **Root directory:** `server`
+   - **Advanced settings → Path** (the root directory): `server`, with no `/*`
    - **Build command:** leave empty
    - **Deploy command:** `npx wrangler deploy` (the default)
-   - **Builds for non-production branches:** turn **off**
+   - **Enable Preview builds:** leave unchecked
+   - **API token:** leave empty (Cloudflare makes one)
 4. Tap **Connect** (or **Save**).
-5. Under **Build watch paths**, set **Include paths** to `server/*` so only
+5. Optional: back in **Settings → Builds**, under **Build watch paths**, set **Include paths** to `server/*` so only
    Worker changes trigger a deploy.
 6. To deploy right now, open the Worker's **Deployments** tab, or push any change
    to `server/`. A build takes about a minute; its log is under **Deployments → View build**.
