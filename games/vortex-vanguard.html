@@ -333,7 +333,8 @@ function queueForWorld(s) {
   try {
     let box = JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]");
     if (!Array.isArray(box)) box = [];
-    box.push({ s, secs: Math.max(1, Math.round((Date.now() - playStart) / 1000)), t: Date.now() });
+    box.push({ s, secs: Math.max(1, Math.round((Date.now() - playStart) / 1000)), t: Date.now(),
+      z: new Date().getTimezoneOffset(), a: earnedThisGame.slice(0, 12) });
     box.sort((a, b) => b.s - a.s);
     localStorage.setItem(OUTBOX_KEY, JSON.stringify(box.slice(0, OUTBOX_MAX)));
   } catch (e) {}
@@ -354,6 +355,13 @@ const BOARD_TIMEOUT = 8;            // seconds before giving up on the board
 let worldBusy = false, beatWorld = false;
 function readPlayer() {
   try { const v = localStorage.getItem("arcade.player") || ""; return /^[A-Z]{3}$/.test(v) ? v : ""; } catch (e) { return ""; }
+}
+// the hub's player profile (arcade.profile); its key signs uploads made with its initials
+function profileFor(name) {
+  try {
+    const p = JSON.parse(localStorage.getItem("arcade.profile") || "null");
+    return p && p.id && p.key && p.name === name ? { pid: p.id, key: p.key } : {};
+  } catch (e) { return {}; }
 }
 function readOutbox() {
   try {
@@ -384,8 +392,9 @@ async function syncWorld() {
       const send = box.slice(0, 5);
       // text/plain keeps this a "simple" request, so no CORS preflight is needed
       const r = await boardCall("/submit", { method: "POST", headers: { "Content-Type": "text/plain" },
-        body: JSON.stringify({ game: GAME_ID, name, scores: send.map(e => ({ s: Math.round(e.s), secs: Math.round(e.secs || 0) })) }) });
-      if (r.status > 0 && r.status < 500 && r.status !== 429) {        // accepted, or turned down for good
+        body: JSON.stringify(Object.assign({ game: GAME_ID, name, scores: send.map(e => ({ s: Math.round(e.s), secs: Math.round(e.secs || 0),
+          t: e.t, z: e.z, a: Array.isArray(e.a) ? e.a : [] })) }, profileFor(name))) });
+      if (r.status > 0 && r.status < 500 && r.status !== 429 && r.status !== 403) {   // accepted, or turned down for good (403: the hub sorts out the profile)
         const sent = new Set(send.map(e => e.t));
         try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(readOutbox().filter(e => !sent.has(e.t)))); } catch (e) {}
       }
@@ -401,6 +410,78 @@ async function syncWorld() {
   worldBusy = false;
 }
 syncWorld();
+
+// ---------- achievements ----------
+// The same block is in every game; only ACHIEVEMENTS changes. Unlocks are kept in
+// arcade.<game-id>.unlocks. Everything earned in a game rides along with its score
+// to the world board, which checks it against the score and play time and adds it
+// to the player's profile (made in the hub). Badges come from the score alone.
+const ACHIEVEMENTS = [
+  {id:"bronze", name:"SWARM SWATTER", score:20000},
+  {id:"silver", name:"VORTEX VETERAN", score:80000},
+  {id:"gold", name:"VANGUARD ACE", score:200000},
+  {id:"rescue", name:"NO PILOT LEFT"},
+  {id:"wingmates", name:"FULL FORMATION"},
+  {id:"perfect", name:"PERFECT RUN"},
+  {id:"clean", name:"UNTOUCHED"},
+  {id:"wave12", name:"EYE OF THE STORM"},
+];
+const UNLOCK_KEY = "arcade." + GAME_ID + ".unlocks";
+const ACH_TOAST_SECS = 2.8;
+let unlocked = {}, earnedThisGame = [], achStat = {}, achToasts = [];
+try {
+  const u = JSON.parse(localStorage.getItem(UNLOCK_KEY) || "{}");
+  if (u && typeof u === "object" && !Array.isArray(u)) unlocked = u;
+} catch (e) {}
+function resetAchievements() { earnedThisGame = []; achStat = {}; }
+function unlock(id) {
+  if (state === "title") return;                  // attract mode earns nothing
+  const a = ACHIEVEMENTS.find(x => x.id === id);
+  if (!a) return;
+  if (!earnedThisGame.includes(id)) earnedThisGame.push(id);
+  if (unlocked[id]) return;
+  unlocked[id] = Date.now();
+  try { localStorage.setItem(UNLOCK_KEY, JSON.stringify(unlocked)); } catch (e) {}
+  achToasts.push({ name: a.name, t: 0 });
+  achJingle();
+}
+// count something this game; unlock id once the count reaches goal
+function achCount(k, goal, id, n = 1) { achStat[k] = (achStat[k] || 0) + n; if (achStat[k] >= goal) unlock(id); }
+function checkBadges(s) { for (const a of ACHIEVEMENTS) if (a.score && s >= a.score) unlock(a.id); }
+function achJingle() {
+  if (!actx || muted) return;
+  try {
+    [784, 988, 1175, 1568].forEach((f, i) => {
+      const t = actx.currentTime + i * 0.07, o = actx.createOscillator(), g = actx.createGain();
+      o.type = "square"; o.frequency.setValueAtTime(f, t);
+      g.gain.setValueAtTime(0.05, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+      o.connect(g).connect(actx.destination); o.start(t); o.stop(t + 0.14);
+    });
+  } catch (e) {}
+}
+function updateAchToasts(dt) {
+  if (!achToasts.length) return;
+  achToasts[0].t += dt;
+  if (achToasts[0].t > ACH_TOAST_SECS) achToasts.shift();
+}
+const ACH_STAR = ["..#..", ".###.", "#####", ".###.", ".#.#."];
+function drawAchToast() {
+  const a = achToasts[0];
+  if (!a) return;
+  const slide = Math.min(1, a.t * 6, (ACH_TOAST_SECS - a.t) * 6);
+  const label = "ACHIEVEMENT!";
+  const w = Math.max(label.length, a.name.length) * 4 + 22, h = 17;
+  const x = Math.round((W - w) / 2), y = Math.round(9 - (1 - slide) * (h + 10));
+  ctx.fillStyle = "#000000"; ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = "#ffd23f";
+  ctx.fillRect(x, y, w, 1); ctx.fillRect(x, y + h - 1, w, 1); ctx.fillRect(x, y, 1, h); ctx.fillRect(x + w - 1, y, 1, h);
+  const glint = Math.floor(a.t * 8) % 2 ? "#ffffff" : "#ffd23f";
+  for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) if (ACH_STAR[r][c] === "#") {
+    ctx.fillStyle = glint; ctx.fillRect(x + 5 + c, y + 6 + r, 1, 1);
+  }
+  text(label, x + 14, y + 3, "#ffd23f");
+  text(a.name, x + 14, y + 10, "#ffffff");
+}
 
 
 // ---------- game state ----------
@@ -774,6 +855,7 @@ function hitEnemy(e) {
     if (attacking) {
       rescues.push({ x: e.x, y: cy, a: 0 });
       addScore(RESCUE_POINTS); popup(e.x, cy - 8, "RESCUE");
+      unlock("rescue");
       sfx.rescue();
     } else {
       explode(e.x, cy, "#ff5a5a", 16, 40); popup(e.x, cy - 8, "LOST"); sfx.lost();
@@ -783,6 +865,11 @@ function hitEnemy(e) {
   }
 }
 function addWingmate() {
+  const ok = joinWingmate();
+  if (wingCount() >= 2) unlock("wingmates");
+  return ok;
+}
+function joinWingmate() {
   if (!wing.L) { wing.L = true; ship.x = Math.max(ship.x, 11); return true; }
   if (!wing.R) { wing.R = true; ship.x = Math.min(ship.x, W - SHIP_W - 11); return true; }
   return false;
@@ -869,6 +956,7 @@ function updateParticles(dt) {
 function addScore(n) {
   score += n;
   if (score > hi) hi = score;
+  checkBadges(score);
   while (score >= nextLife) {
     nextLife += EXTRA_LIFE_EVERY;
     lives = Math.min(lives + 1, 6);
@@ -879,7 +967,7 @@ function addScore(n) {
 
 // ---------- game flow ----------
 function startGame() {
-  playStart = Date.now(); worldBest = loadWorldBest();
+  playStart = Date.now(); worldBest = loadWorldBest(); resetAchievements();
   score = 0; lives = START_LIVES; wave = 1; nextLife = EXTRA_LIFE_EVERY; isBest = false;
   ship = { x: W / 2 - 6, alive: true, inv: 0 }; wing = { L: false, R: false };
   bolts = []; cores = []; rescues = []; particles = []; popups = []; vortexFx = [];
@@ -894,6 +982,7 @@ function respawnShip() {
   bannerText = "READY"; bannerText2 = ""; bannerTimer = 1.4;
 }
 function shipLost() {
+  achStat.died = 1;
   lives--;
   if (lives <= 0) gameOver(); else respawnShip();
 }
@@ -966,15 +1055,16 @@ function update(dt) {
       clearing = true;
       if (isBonus) {
         const perfect = bonusHits >= bonusTotal;
+        if (perfect) unlock("perfect");
         const pts = perfect ? 10000 : bonusHits * 100;
         addScore(pts - bonusHits * 100);                    // hits already paid 100 each
         bannerText = perfect ? "PERFECT!" : "HITS " + bonusHits + " OF " + bonusTotal;
         bannerText2 = "BONUS " + pts; bannerTimer = 3;
         clearTimer = 3; sfx.bonus();
-      } else clearTimer = 1.2;
+      } else { clearTimer = 1.2; if (!achStat.died) unlock("clean"); }
     } else {
       clearTimer -= dt;
-      if (clearTimer <= 0) { wave++; spawnWave(); }
+      if (clearTimer <= 0) { wave++; achStat.died = 0; if (wave >= 12) unlock("wave12"); spawnWave(); }
     }
   }
 }
@@ -1191,7 +1281,9 @@ function frame(now) {
   if (!(dt > 0)) dt = 0;
   if (dt > 0.05) dt = 0.05;
   if (!paused) update(dt); else touchDX = 0;
+  if (!paused) updateAchToasts(dt);
   draw();
+  drawAchToast();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

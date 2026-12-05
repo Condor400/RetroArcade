@@ -1,8 +1,8 @@
 # World board setup (Cloudflare, from an iPhone or iPad)
 
 The shared high-score board runs on a free Cloudflare Worker with a D1 database.
-Only the hub (`index.html`) talks to it. The games stay offline and leave their
-finished scores in an outbox that the hub posts the next time it opens.
+The hub (`index.html`) and every game talk to it. Scores played offline wait in
+an outbox and are posted the next time a game or the hub is online.
 
 It's easier on an iPad, but everything works in Safari on an iPhone too.
 Takes about 15 minutes.
@@ -47,10 +47,43 @@ for your initials, each game posts its score at game over, and each game's
   `SELECT id, game, name, score FROM scores ORDER BY score DESC LIMIT 20;`
   and `DELETE FROM scores WHERE id = 123;` with the bad row's id.
 - **Adding a new game:** add its id to `GAMES` at the top of the Worker, with a
-  score cap, then paste and deploy again. Scores for unknown games are refused.
+  score cap, and its achievements to `ACHIEVEMENTS` (the same ids as the game's
+  `ACHIEVEMENTS` list and the hub's `awards`), then paste and deploy again.
+  Scores for unknown games are refused.
 - **Limits** (all in the Worker's settings at the top): scores must be believable
   for the time played, initials are 3 letters A–Z, and one device can post at most
   30 scores per 10 minutes. Nobody can fully stop a determined cheater in a browser
   game, so this is meant for a board shared with friends.
 - **Free plan:** 100,000 requests and 100,000 database writes a day — far more
   than a group of friends will use.
+
+## Player profiles, achievements and trophies
+The Worker also keeps player profiles. Paste the new code once and deploy: the
+`players`, `unlocks`, `stats`, `days` and `relics` tables make themselves, and
+old scores keep working.
+
+- A profile is made the first time a player sets initials in the hub. There is
+  no password: the phone keeps a secret key, and the **recovery code** shown on
+  the hub's PROFILE → ME tab brings the profile back on another device.
+- Initials are unique. Scores posted with initials that belong to a profile must
+  come from that profile.
+- Each upload carries the achievements earned in that game. The Worker only
+  accepts one if the game's score passes the usual check and reaches the least
+  score and play time listed in `ACHIEVEMENTS`. At most 20 a day per player.
+- Arcade trophies and world-record relics are worked out here, never sent by the phone.
+
+**Remove a cheater completely** (D1 → `arcade-scores` → **Console**). Find the id:
+`SELECT id, name FROM players;` then, with their id in place of `abc123`:
+
+```sql
+DELETE FROM scores WHERE pid = 'abc123';
+DELETE FROM unlocks WHERE pid = 'abc123';
+DELETE FROM stats WHERE pid = 'abc123';
+DELETE FROM days WHERE pid = 'abc123';
+DELETE FROM relics WHERE pid = 'abc123';
+DELETE FROM players WHERE id = 'abc123';
+```
+
+**Someone lost their recovery code:** they can't restore, but you can free their
+initials so they can start again: `DELETE FROM players WHERE name = 'ABC';`
+(their old scores stay on the board under those initials).
