@@ -34,7 +34,7 @@ Go to dash.cloudflare.com and sign up. The free plan is enough; no card needed.
 ## 6. Check it works
 Open the Worker's address in Safari. It looks like
 `https://arcade-board.<your-name>.workers.dev`. You should see
-`{"ok":true,"games":["spore-storm","hive-heist"]}`.
+`{"ok":true,"games":["spore-storm","hive-heist","dusk-defender"]}`.
 
 ## 7. Point the hub at it
 Put that address in `LEADERBOARD_URL` near the top of `index.html`

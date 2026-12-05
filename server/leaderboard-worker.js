@@ -5,7 +5,7 @@
    Cloudflare dashboard, and bind a D1 database named DB.
    The table is created automatically on the first request.
 
-   GET  /top?games=spore-storm,hive-heist   -> top scores per game
+   GET  /top?games=spore-storm,hive-heist,dusk-defender   -> top scores per game
    POST /submit  {"game","name","scores":[{"s","secs"}]}
    ========================================================= */
 
@@ -17,6 +17,7 @@ const ALLOWED_ORIGINS = ["https://condor400.github.io"];
 const GAMES = {
   "spore-storm": { max: 5000000, maxRate: 400, grace: 5000 },
   "hive-heist":  { max: 5000000, maxRate: 600, grace: 10000 },
+  "dusk-defender": { max: 5000000, maxRate: 300, grace: 5000 },
 };
 const TOP_N = 10;               // entries returned per game
 const KEEP_PER_GAME = 300;      // older low scores beyond this are trimmed

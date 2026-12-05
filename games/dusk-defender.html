@@ -1,0 +1,1034 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Dusk Defender">
+<meta name="theme-color" content="#000000">
+<meta name="arcade-id" content="dusk-defender">
+<meta name="arcade-title" content="Dusk Defender">
+<meta name="arcade-blurb" content="Hold the line against the descending swarm.">
+<title>Dusk Defender</title>
+<style>
+  html, body {
+    margin: 0; height: 100%; background: #000; overflow: hidden;
+    touch-action: none; -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+  }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+"use strict";
+/* =========================================================
+   DUSK DEFENDER — an original fixed shooter: hold the moon's
+   horizon against a marching alien swarm, mini-bosses and the Gloam Mother.
+   Single file: edit in Textastic, play in Safari.
+   Never goes online: the arcade hub posts scores to the world board.
+   ========================================================= */
+
+// ---------- tunable settings ----------
+const W = 240, H = 256;                       // logical pixels, 8px grid
+const GAME_ID = "dusk-defender";
+const SCORE_KEY = "arcade." + GAME_ID + ".scores";
+const SENS = 1.3;                             // touch drag sensitivity
+const KEY_SPEED = 130;                        // keyboard move speed, px/s
+const SHIP_Y = 230;                           // top of the player's ship
+const BOLT_SPEED = 300;                       // px per second
+const FIRE_GAP = 0.26, TWIN_FIRE_GAP = 0.2;   // seconds between shots while holding
+const MAX_BOLTS = 2, MAX_TWIN_BOLTS = 4;
+const TWIN_SECS = 10;                         // how long Twin shot lasts
+const START_LIVES = 3;
+const EXTRA_LIFE_EVERY = 5000;
+const COLS = 8, ROWS = 5, COL_GAP = 24, ROW_GAP = 14;
+const STEP_PX = 2, DROP_PX = 6;               // formation step and drop
+const ROCK_Y = 196;                           // top of the floating rocks
+const LAND_Y = 222;                           // an invader reaching this line costs a life
+const COMET_MIN = 14, COMET_MAX = 24;         // seconds between courier comets
+const BOSS_EVERY = 5;                         // boss on waves 5, 10, 15 ...
+const POINTS = { horn: 30, cyc: 20, visor: 10, shardlet: 25 };
+const COMET_POINTS = [50, 100, 150, 200, 300];
+
+// ---------- canvas ----------
+const cvs = document.getElementById("c");
+const ctx = cvs.getContext("2d");
+cvs.width = W; cvs.height = H;
+ctx.imageSmoothingEnabled = false;
+function resize() {
+  let s = Math.min(window.innerWidth / W, window.innerHeight / H) * 0.98;
+  if (s >= 2) s = Math.floor(s * 4) / 4;
+  cvs.style.width = Math.round(W * s) + "px";
+  cvs.style.height = Math.round(H * s) + "px";
+}
+window.addEventListener("resize", resize);
+resize();
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const rand = (a, b) => a + Math.random() * (b - a);
+const overlap = (ax, ay, aw, ah, bx, by, bw, bh) => ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+
+// ---------- palettes (one per wave; the invaders are one species in 3 shades) ----------
+const PALETTES = [
+  { name:"Nebula",  r1:"#e0388a", r2:"#ff5fa8", r3:"#ff8fc8", eye:"#ffe14f", eyeW:"#ffd0e6", acc:"#ff3c3c", eng:"#4f7dff", bg:"#0a0614", star:"#6a5a8a", jel:"#ff5fa2", jelHi:"#ffd0e6", shard:"#5ff2ff", shardHi:"#ffe14f", peep:"#ffd24f", peepHi:"#ff5fa2", swoop:"#b77dff", swoopHi:"#ffd24f", pl:"#ffffff", plHi:"#5ff2ff", flame:"#ffd24f", rock:"#3fc890", rockHi:"#a8ffd8", wisp:"#ffffff", wispHi:"#ffd24f", cap:"#ff5fa2", boss:"#7a3cff", bossHi:"#ff5fa2", hud:"#ffd24f", ground:"#3a2a5a" },
+  { name:"Aurora",  r1:"#2fbf5a", r2:"#5fe07a", r3:"#9cff9a", eye:"#ff2a5a", eyeW:"#e0ffe4", acc:"#ff3c3c", eng:"#4f7dff", bg:"#02100c", star:"#3a7a6a", jel:"#7dff8a", jelHi:"#e0ffe4", shard:"#c27dff", shardHi:"#ffe14f", peep:"#4fd8ff", peepHi:"#7dff8a", swoop:"#ff9a3c", swoopHi:"#ffffff", pl:"#ffffff", plHi:"#7dff8a", flame:"#4fd8ff", rock:"#6a8cff", rockHi:"#c8d4ff", wisp:"#e0ffe4", wispHi:"#4fd8ff", cap:"#c27dff", boss:"#1f8a6a", bossHi:"#c27dff", hud:"#7dff8a", ground:"#14463a" },
+  { name:"Ember",   r1:"#e0501f", r2:"#ff7a3c", r3:"#ffa860", eye:"#ffe14f", eyeW:"#ffe0c8", acc:"#ff3c3c", eng:"#4fd8ff", bg:"#140604", star:"#7a4a3a", jel:"#ff7a3c", jelHi:"#ffe0c8", shard:"#ffe14f", shardHi:"#ffe14f", peep:"#ff4f6a", peepHi:"#ffe14f", swoop:"#c27dff", swoopHi:"#ff4f6a", pl:"#ffe14f", plHi:"#ff7a3c", flame:"#ffffff", rock:"#4fa0c8", rockHi:"#b0e0ff", wisp:"#ffffff", wispHi:"#ff7a3c", cap:"#ffe14f", boss:"#8a1f1f", bossHi:"#ffe14f", hud:"#ff7a3c", ground:"#4a1a10" },
+  { name:"Glacier", r1:"#3a8cff", r2:"#4fc0ff", r3:"#8ee4ff", eye:"#ff2a5a", eyeW:"#d8f4ff", acc:"#ff3c3c", eng:"#4f7dff", bg:"#040a16", star:"#4a6a8a", jel:"#9ee7ff", jelHi:"#ffffff", shard:"#c8a0ff", shardHi:"#6a8cff", peep:"#6a8cff", peepHi:"#ff5fa2", swoop:"#ff5fa2", swoopHi:"#ffffff", pl:"#ff5fa2", plHi:"#ffffff", flame:"#9ee7ff", rock:"#9ee7ff", rockHi:"#ffffff", wisp:"#ffffff", wispHi:"#ff5fa2", cap:"#9ee7ff", boss:"#2a4a8a", bossHi:"#9ee7ff", hud:"#9ee7ff", ground:"#1a2a4a" },
+  { name:"Toxic",   r1:"#8ac81f", r2:"#b4f03c", r3:"#d8ff7a", eye:"#ff3cd8", eyeW:"#f4ffd0", acc:"#ff3c3c", eng:"#4f7dff", bg:"#080e02", star:"#4a6a2a", jel:"#c6ff3c", jelHi:"#f4ffd0", shard:"#ff4fd8", shardHi:"#ffe14f", peep:"#3cffd0", peepHi:"#ff4fd8", swoop:"#ffe14f", swoopHi:"#3cffd0", pl:"#3cffd0", plHi:"#ffffff", flame:"#c6ff3c", rock:"#8a5aff", rockHi:"#d8c8ff", wisp:"#f4ffd0", wispHi:"#ff4fd8", cap:"#3cffd0", boss:"#4a7a0a", bossHi:"#ff4fd8", hud:"#c6ff3c", ground:"#24380a" },
+  { name:"Solar",   r1:"#e0a01f", r2:"#ffc83c", r3:"#ffe07a", eye:"#ff3c3c", eyeW:"#fff4c8", acc:"#ff3c3c", eng:"#4f7dff", bg:"#0e0a02", star:"#7a6a3a", jel:"#ffd24f", jelHi:"#fff4c8", shard:"#ff5f5f", shardHi:"#ffe14f", peep:"#ff8fc8", peepHi:"#4fd8ff", swoop:"#4fd8ff", swoopHi:"#ffffff", pl:"#4fd8ff", plHi:"#ffffff", flame:"#ffd24f", rock:"#3fc8a0", rockHi:"#a8ffe0", wisp:"#ffffff", wispHi:"#ffd24f", cap:"#ff5f5f", boss:"#8a5a0a", bossHi:"#ff5f5f", hud:"#ffd24f", ground:"#3a2a0a" },
+];
+PALETTES.forEach((p, i) => p.id = i);
+
+// ---------- original pixel sprites ----------
+const mirror = half => half.map(r => r + r.split("").reverse().join(""));
+const SPR = {
+  fighter0: { rows:[".......W.......", "......WWW......", "......WCW......", ".....WWCWW.....", ".....WCCCW.....", "....WWWWWWW....", "...WWRWWWRWW...", "..WWRRWWWRRWW..", ".WWRRWWWWWRRWW.", "WWWWW.WWW.WWWWW", "WR....WWW....RW", ".....BB.BB.....", ".....F...F....."], colors:p => ({ W:"#ffffff", C:p.plHi, R:p.acc, B:p.eng, F:p.flame, Y:p.flame, M:"#ffffff" }) },
+  fighter1: { rows:[".......W.......", "......WWW......", "......WCW......", ".....WWCWW.....", ".....WCCCW.....", "....WWWWWWW....", "...WWRWWWRWW...", "..WWRRWWWRRWW..", ".WWRRWWWWWRRWW.", "WWWWW.WWW.WWWWW", "WR....WWW....RW", ".....BB.BB.....", "......F.F......"], colors:p => ({ W:"#ffffff", C:p.plHi, R:p.acc, B:p.eng, F:p.flame, Y:p.flame, M:"#ffffff" }) },
+  twin0: { rows:[".......W.......", "......WWW......", "......WCW......", ".....WWCWW.....", ".M...WCCCW...M.", ".Y..WWWWWWW..Y.", ".Y.WWRWWWRWW.Y.", ".YWWRRWWWRRWWY.", ".YWRRWWWWWRRWY.", "WWWWW.WWW.WWWWW", "WR....WWW....RW", ".....BB.BB.....", ".....F...F....."], colors:p => ({ W:"#ffffff", C:p.plHi, R:p.acc, B:p.eng, F:p.flame, Y:p.flame, M:"#ffffff" }) },
+  twin1: { rows:[".......W.......", "......WWW......", "......WCW......", ".....WWCWW.....", ".M...WCCCW...M.", ".Y..WWWWWWW..Y.", ".Y.WWRWWWRWW.Y.", ".YWWRRWWWRRWWY.", ".YWRRWWWWWRRWY.", "WWWWW.WWW.WWWWW", "WR....WWW....RW", ".....BB.BB.....", "......F.F......"], colors:p => ({ W:"#ffffff", C:p.plHi, R:p.acc, B:p.eng, F:p.flame, Y:p.flame, M:"#ffffff" }) },
+  visor0: { rows:["...AAAAAA...", ".AAAAAAAAAA.", "AAAEEEEEEAAA", "AAAAAAAAAAAA", ".A.A.AA.A.A.", ".AAAAAAAAAA.", "..A..AA..A..", ".A...AA...A."], colors:p => ({ A:p.r1, E:p.eye, W:p.eyeW }) },
+  visor1: { rows:["...AAAAAA...", ".AAAAAAAAAA.", "AAAEEEEEEAAA", "AAAAAAAAAAAA", ".A.A.AA.A.A.", ".AAAAAAAAAA.", "..A..AA..A..", "...A.AA.A..."], colors:p => ({ A:p.r1, E:p.eye, W:p.eyeW }) },
+  cyc0: { rows:["....AAAA....", "..AAAAAAAA..", ".AAAWWWWAAA.", "AAAAWEEWAAAA", "AAAAWEEWAAAA", ".AAAWWWWAAA.", "..AAAAAAAA..", ".A..A..A..A."], colors:p => ({ A:p.r2, E:p.eye, W:p.eyeW }) },
+  cyc1: { rows:["....AAAA....", "..AAAAAAAA..", ".AAAWWWWAAA.", "AAAAWWEEAAAA", "AAAAWWEEAAAA", ".AAAWWWWAAA.", "..AAAAAAAA..", "A..A....A..A"], colors:p => ({ A:p.r2, E:p.eye, W:p.eyeW }) },
+  horn0: { rows:["AA........AA", ".AA.AAAA.AA.", "..AAAAAAAA..", "..AEAAAAEA..", "...AAAAAA...", "..AA.AA.AA..", ".AA..AA..AA.", "AA........AA"], colors:p => ({ A:p.r3, E:p.eye, W:p.eyeW }) },
+  horn1: { rows:[".A........A.", ".AA.AAAA.AA.", "..AAAAAAAA..", "..AEAAAAEA..", "...AAAAAA...", "..AA.AA.AA..", "..A..AA..A..", "..A......A.."], colors:p => ({ A:p.r3, E:p.eye, W:p.eyeW }) },
+  tbolt: { rows:["WW", "WW", "YY", "YY", "YY", "YY"], colors:p => ({ W:"#ffffff", Y:p.flame }) },
+  jel0: { rows:["....AAAA....", "..AAAAAAAA..", ".AAWAAAAWAA.", ".AAAAAAAAAA.", "AAAAAAAAAAAA", "HHHHHHHHHHHH", ".T..T..T..T.", "T..T..T..T..", ".T..T..T..T."],
+          colors:p => ({ A:p.jel, H:p.jelHi, W:p.eyeW, T:p.jel }) },
+  jel1: { rows:["....AAAA....", "..AAAAAAAA..", ".AAWAAAAWAA.", ".AAAAAAAAAA.", "AAAAAAAAAAAA", "HHHHHHHHHHHH", ".T..T..T..T.", "..T..T..T..T", ".T..T..T..T."],
+          colors:p => ({ A:p.jel, H:p.jelHi, W:p.eyeW, T:p.jel }) },
+  shard0: { rows:[".....A.....", "....AAA....", "...AABAA...", "..AABWBAA..", ".AABWWWBAA.", "AAABWWWBAAA", ".AABWWWBAA.", "..AABWBAA..", "...AABAA...", "....AAA....", ".....A....."],
+            colors:p => ({ A:p.shard, B:p.shardHi, W:p.eyeW }) },
+  shard1: { rows:["W....A....W", "....AAA....", "...AAAAA...", "..AAABAAA..", ".AAABWBAAA.", "AAABWWWBAAA", ".AAABWBAAA.", "..AAABAAA..", "...AAAAA...", "....AAA....", "W....A....W"],
+            colors:p => ({ A:p.shard, B:p.shardHi, W:p.eyeW }) },
+  mini: { rows:["..A..", ".ABA.", "ABWBA", ".ABA.", "..A.."], colors:p => ({ A:p.shard, B:p.shardHi, W:p.eyeW }) },
+  peep0: { rows:[".S........S.", "..S.AAAA.S..", "...AAAAAA...", "..AAWWWWAA..", ".AAWWKKWWAA.", ".AAWWKKWWAA.", "..AAWWWWAA..", "...AAAAAA...", "..S.AAAA.S..", ".S........S."],
+           colors:p => ({ A:p.peep, S:p.peepHi, W:p.eyeW, K:"#000000" }) },
+  peep1: { rows:[".....SS.....", "....AAAA....", "...AAAAAA...", "..AAWWWWAA..", "SAAWWKKWWAAS", "SAAWWKKWWAAS", "..AAWWWWAA..", "...AAAAAA...", "....AAAA....", ".....SS....."],
+           colors:p => ({ A:p.peep, S:p.peepHi, W:p.eyeW, K:"#000000" }) },
+  peepBlink: { rows:[".S........S.", "..S.AAAA.S..", "...AAAAAA...", "..AAAAAAAA..", ".AAAAAAAAAA.", ".AASSSSSSAA.", "..AAAAAAAA..", "...AAAAAA...", "..S.AAAA.S..", ".S........S."],
+           colors:p => ({ A:p.peep, S:p.peepHi }) },
+  swoop0: { rows:["A............A", "AA....BB....AA", "AAA..BWWB..AAA", ".AAAABBBBAAAA.", "..AAAAAAAAAA..", "....AAAAAA....", ".....A..A.....", "....A....A...."],
+            colors:p => ({ A:p.swoop, B:p.swoopHi, W:p.eyeW }) },
+  swoop1: { rows:["......BB......", ".....BWWB.....", "..AAABBBBAAA..", ".AAAAAAAAAAAA.", "AAA.AAAAAA.AAA", "AA...AAAA...AA", "A.....AA.....A", "......AA......"],
+            colors:p => ({ A:p.swoop, B:p.swoopHi, W:p.eyeW }) },
+  wisp0: { rows:[".............AAA..", "..CCC....TTTAAAAA.", ".CPPPC.TT..AAWWAAA", ".CPPPCTTTTTAAWWAAA", ".CPPPC.TT..AAAAAA.", "..CCC....TTTAAAA..", ".............AA..."],
+           colors:p => ({ A:p.wisp, W:p.wispHi, T:p.wispHi, C:"#ffffff", P:p.cap }) },
+  wisp1: { rows:["............AAA...", "..CCC..TTTTAAAAA..", ".CWWWCT...AAAWWAAA", ".CWWWCTTTTTAAWWAAA", ".CWWWCT...AAAAAAA.", "..CCC..TTTTAAAAA..", "..............A..."],
+           colors:p => ({ A:p.wisp, W:p.wispHi, T:p.wispHi, C:"#ffffff", P:p.cap }) },
+  rock: { rows:["......AAAAA.........", "....AAABBAAAA.......", "..AAAABBBBAAAAAA....", ".AAAAAABBAAAAAAAAA..", "AAAAAAAAAAAAABBAAAA.", "AAABBAAAAAAABBBBAAAA", "AABBBBAAAAAAABBAAAAA", "AAABBAAAAAAAAAAAAAA.", ".AAAAAAAAAABBAAAAA..", "..AAAAAAAABBBBAAA...", "....AAAAAAABBAA.....", ".......AAAAA........"],
+          colors:p => ({ A:p.rock, B:p.rockHi }) },
+  boss: { rows: mirror(["..........AAAAAA", ".......AAAAAAAAA", ".....AAAAAAAABBB", "...AAABBBAAAABWW", "..AAABWWKBAAABWK", ".AAAABWKKBAAABWW", "AAAAAABBBAAAAABB", "AAAAAAAAAAAAAAAA", "AAHHAAHHAAHHAAHH", ".AAAAAAAAAAAAAAA", "..T.AA..T.AA..T.", "..T..T..T..T..T.", ".T..T..T..T..T..", ".T...T..T...T...", "T....T.T....T...", ".....T......T..."]),
+          colors:p => ({ A:p.boss, B:p.bossHi, H:p.bossHi, W:p.eyeW, K:"#000000", T:p.boss }) },
+  boom0: { rows:["W....W....W.", ".W...W...W..", "..W.....W...", ".....WW.....", "WWW.W..W.WWW", ".....WW.....", "..W.....W...", ".W...W...W..", "W....W....W."], colors:p => ({ W:p.hud }) },
+  boom1: { rows:["............", "...W..W.....", ".....W..W...", "..W.WWWW....", "...WW..WW.W.", ".W..WWWW....", "....W..W.W..", "..W....W....", "............"], colors:p => ({ W:"#ffffff" }) },
+  bolt: { rows:["W", "W", "A", "A", "A"], colors:p => ({ W:"#ffffff", A:p.plHi }) },
+  drip: { rows:[".W.", ".A.", "AAA", ".A."], colors:p => ({ W:p.eyeW, A:p.r3 }) },
+  zig: { rows:["A..", ".A.", "..A", ".A.", "A.."], colors:p => ({ A:p.r3 }) },
+  orb: { rows:[".A.", "AWA", ".A."], colors:p => ({ A:p.eye, W:p.eyeW }) },
+  capsule: { rows:["..CCCCC..", ".C.....C.", "C.......C", "C.......C", "C.......C", "C.......C", "C.......C", ".C.....C.", "..CCCCC.."], colors:p => ({ C:p.cap }) },
+  mini_life: { rows:["..W..", ".WCW.", "WWWWW", "R...R"], colors:p => ({ W:"#ffffff", C:p.plHi, R:p.acc }) },
+};
+
+const spriteCache = new Map();
+function sprite(name, p, flip) {
+  const k = name + "|" + p.id + "|" + (flip ? 1 : 0);
+  let c = spriteCache.get(k);
+  if (c) return c;
+  const def = SPR[name];
+  const w = Math.max(...def.rows.map(r => r.length));
+  const colors = def.colors(p);
+  c = document.createElement("canvas");
+  c.width = w; c.height = def.rows.length;
+  const g = c.getContext("2d");
+  def.rows.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      const col = colors[row[x]];
+      if (!col) continue;
+      g.fillStyle = col;
+      g.fillRect(flip ? w - 1 - x : x, y, 1, 1);
+    }
+  });
+  spriteCache.set(k, c);
+  return c;
+}
+const sprW = name => SPR[name].rows[0].length;
+const sprH = name => SPR[name].rows.length;
+
+// ---------- 3x5 pixel font ----------
+const FONT = {
+  "0":"111101101101111","1":"010110010010111","2":"111001111100111","3":"111001111001111",
+  "4":"101101111001001","5":"111100111001111","6":"111100111101111","7":"111001010010010",
+  "8":"111101111101111","9":"111101111001111",
+  "A":"010101111101101","B":"110101110101110","C":"011100100100011","D":"110101101101110",
+  "E":"111100110100111","F":"111100110100100","G":"011100101101011","H":"101101111101101",
+  "I":"111010010010111","J":"001001001101010","K":"101101110101101","L":"100100100100111",
+  "M":"101111111101101","N":"110101101101101","O":"010101101101010","P":"110101110100100",
+  "Q":"010101101110011","R":"110101110101101","S":"011100010001110","T":"111010010010010",
+  "U":"101101101101111","V":"101101101101010","W":"101101111111101","X":"101101010101101",
+  "Y":"101101010010010","Z":"111001010100111",
+  "-":"000000111000000",".":"000000000000010",":":"000010000010000","!":"010010010000010",
+  "+":"000010111010000","/":"001001010100100","'":"010010000000000","=":"000111000111000",
+};
+function text(str, x, y, color, sc = 1, align = "left") {
+  str = String(str).toUpperCase();
+  const w = str.length * 4 * sc - sc;
+  if (align === "center") x = Math.round(x - w / 2);
+  else if (align === "right") x = x - w;
+  ctx.fillStyle = color;
+  for (let i = 0; i < str.length; i++) {
+    const g = FONT[str[i]];
+    if (!g) continue;
+    for (let q = 0; q < 15; q++) if (g[q] === "1") ctx.fillRect(x + i * 4 * sc + (q % 3) * sc, y + Math.floor(q / 3) * sc, sc, sc);
+  }
+}
+
+// ---------- audio (Web Audio chiptune, made on the fly) ----------
+let actx = null, muted = false, noiseBuf = null;
+try { muted = localStorage.getItem("arcade.muted") === "1"; } catch (e) {}
+function unlockAudio() {
+  try {
+    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === "suspended") actx.resume();
+  } catch (e) {}
+}
+function tone(type, f0, f1, dur, vol = 0.1, delay = 0) {
+  if (!actx || muted) return;
+  try {
+    const t = actx.currentTime + delay, o = actx.createOscillator(), g = actx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(actx.destination);
+    o.start(t); o.stop(t + dur + 0.02);
+  } catch (e) {}
+}
+function hiss(dur, vol = 0.15, freq = 2000, delay = 0) {
+  if (!actx || muted) return;
+  try {
+    if (!noiseBuf) {
+      noiseBuf = actx.createBuffer(1, Math.floor(actx.sampleRate), actx.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    const t = actx.currentTime + delay;
+    const s = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
+    s.buffer = noiseBuf; f.type = "bandpass"; f.frequency.value = freq;
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f).connect(g).connect(actx.destination);
+    s.start(t); s.stop(t + dur);
+  } catch (e) {}
+}
+const PULSE_NOTES = [110, 131, 165];          // rising minor arpeggio
+const sfx = {
+  fire:   () => { tone("triangle", 700, 1800, 0.07, 0.12); tone("square", 1800, 900, 0.05, 0.025, 0.03); },
+  twin:   () => { tone("triangle", 600, 1500, 0.08, 0.12); tone("square", 1500, 750, 0.06, 0.03, 0.03); },
+  pop:    () => { hiss(0.12, 0.18, 1500); tone("square", 520, 110, 0.12, 0.06); },
+  split:  () => { tone("triangle", 1600, 1600, 0.05, 0.1); tone("triangle", 2100, 2100, 0.07, 0.1, 0.05); hiss(0.05, 0.08, 5000); },
+  pulse:  (n, len) => {                       // formation beat with bass
+    const f = PULSE_NOTES[n];
+    tone("square", f, f * 0.97, len * 0.6, 0.06);
+    tone("triangle", f / 2, f / 2 * 0.94, len, 0.28);
+    tone("square", f / 2, f / 2 * 0.94, len * 0.8, 0.04);
+    tone("sine", 90, 40, 0.08, 0.3);
+  },
+  twinkle: () => { const sc = [1319, 1568, 1760, 2093, 2349]; const f = sc[(Math.random() * 5) | 0]; tone("triangle", f, f, 0.06, 0.04); },
+  capsule: () => { hiss(0.08, 0.12, 3000); [523, 659, 784, 1047].forEach((f, i) => tone("square", f, f, 0.07, 0.06, i * 0.06)); },
+  power:  () => [784, 988, 1175, 1568, 1976].forEach((f, i) => tone("triangle", f, f * 1.01, 0.08, 0.11, i * 0.05)),
+  points: () => [880, 1320].forEach((f, i) => tone("square", f, f, 0.06, 0.05, i * 0.06)),
+  aim:    () => tone("sine", 300, 900, 0.18, 0.1),
+  tink:   () => tone("square", 1200, 1100, 0.03, 0.03),
+  hurt:   () => { tone("square", 300, 200, 0.06, 0.06); hiss(0.05, 0.08, 3000); },
+  rock:   () => hiss(0.05, 0.08, 900),
+  lost:   () => { hiss(0.6, 0.22, 800); tone("sawtooth", 440, 40, 0.8, 0.1); },
+  clear:  () => [392, 523, 659, 784, 659, 1047].forEach((f, i) => tone("square", f, f, i === 5 ? 0.3 : 0.09, 0.07, i * 0.1)),
+  roar:   () => {
+    if (!actx || muted) return;
+    try {
+      const t = actx.currentTime, o = actx.createOscillator(), l = actx.createOscillator(), lg = actx.createGain(), g = actx.createGain();
+      o.type = "square"; o.frequency.value = 70; l.frequency.value = 9; lg.gain.value = 18; l.connect(lg).connect(o.frequency);
+      g.gain.setValueAtTime(0.1, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.2);
+      o.connect(g).connect(actx.destination); o.start(t); l.start(t); o.stop(t + 1.25); l.stop(t + 1.25);
+    } catch (e) {}
+  },
+  big:    () => { hiss(0.5, 0.2, 1200); tone("sawtooth", 600, 60, 0.5, 0.08); },
+  life:   () => [523, 659, 784, 1047].forEach((f, i) => tone("square", f, f, 0.1, 0.05, i * 0.08)),
+  over:   () => [392, 330, 262, 196].forEach((f, i) => tone("triangle", f, f, 0.25, 0.08, i * 0.22)),
+};
+
+// ---------- back to the arcade hub ----------
+const ARCADE_HOME = "../index.html";
+const inArcade = /\/games\/[^\/]*$/.test(location.pathname);
+function goHome() {
+  window.arcadeWant = "index.html";             // the Scriptable launcher watches this and opens the hub
+  try { location.href = ARCADE_HOME; } catch (e) {}
+}
+
+// ---------- high scores ----------
+function loadScores() {
+  try {
+    const a = JSON.parse(localStorage.getItem(SCORE_KEY) || "[]");
+    return Array.isArray(a) ? a.filter(n => typeof n === "number").slice(0, 5) : [];
+  } catch (e) { return []; }
+}
+function saveScore(s) {
+  scores.push(s);
+  scores.sort((a, b) => b - a);
+  scores = scores.slice(0, 5);
+  try { localStorage.setItem(SCORE_KEY, JSON.stringify(scores)); } catch (e) {}
+}
+
+// ---------- shared world board (the arcade hub does the uploading) ----------
+// This game never goes online. Each finished game goes into an outbox in
+// localStorage; the arcade hub posts it to the shared board and leaves a copy
+// of the board here, so the world record shows even when offline.
+const OUTBOX_KEY = "arcade." + GAME_ID + ".outbox";
+const WORLD_KEY = "arcade." + GAME_ID + ".world";
+const OUTBOX_MAX = 20;
+let playStart = Date.now();
+function queueForWorld(s) {
+  if (!(s > 0)) return;
+  try {
+    let box = JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]");
+    if (!Array.isArray(box)) box = [];
+    box.push({ s, secs: Math.max(1, Math.round((Date.now() - playStart) / 1000)), t: Date.now() });
+    box.sort((a, b) => b.s - a.s);
+    localStorage.setItem(OUTBOX_KEY, JSON.stringify(box.slice(0, OUTBOX_MAX)));
+  } catch (e) {}
+}
+function loadWorldBest() {
+  try {
+    const a = JSON.parse(localStorage.getItem(WORLD_KEY) || "[]");
+    return Array.isArray(a) && a[0] && typeof a[0].s === "number" ? { n: String(a[0].n || "???").slice(0, 3), s: a[0].s } : null;
+  } catch (e) { return null; }
+}
+let worldBest = loadWorldBest();
+const worldLine = () => "WORLD RECORD " + worldBest.n + " " + String(worldBest.s).padStart(6, "0");
+
+// ---------- game state ----------
+let state = "title", paused = false, time = 0;
+let score = 0, lives = START_LIVES, wave = 1, nextLife = EXTRA_LIFE_EVERY;
+let scores = loadScores(), hi = scores[0] || 0, isBest = false;
+let ship = { x: W / 2 - 7, alive: true };
+let bolts = [], shots = [], shardlets = [], booms = [], particles = [], popups = [];
+let inv = [], fx = 0, fy = 0, fdir = 1, startFy = 40, stepTimer = 0, animFrame = 0;
+let mini = null, boss = null, comet = null, capsule = null;
+let rocks = [];
+let twinTime = 0, fireCooldown = 0, enemyFireTimer = 1, calmTimer = 0;
+let cometTimer = COMET_MIN, twinkleTimer = 0, pulseTimer = 0, pulseIdx = 0;
+let clearing = false, clearTimer = 0, bannerText = "", bannerText2 = "", bannerTimer = 0;
+let dieTimer = 0, goTimer = 0;
+let touchDX = 0, ptr = null;
+const keys = {};
+const stars = Array.from({ length: 60 }, (_, i) => ({ x: (i * 97 + 13) % W, y: 10 + (i * 53) % 234, b: i % 3 }));
+
+const pal = () => PALETTES[(wave - 1) % PALETTES.length];
+const isBossWave = w => w % BOSS_EVERY === 0;
+const hasMini = w => w % 2 === 0;
+
+// ---------- the formation ----------
+const ROW_TYPES = ["horn", "cyc", "cyc", "visor", "visor"];
+function buildFormation() {
+  inv = [];
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) inv.push({ r, c, type: ROW_TYPES[r], alive: true });
+  startFy = 40 + 6 * Math.min(5, Math.floor((wave - 1) / 2));
+  fx = (W - ((COLS - 1) * COL_GAP + 12)) / 2; fy = startFy; fdir = 1; stepTimer = 0;
+}
+const invX = e => fx + e.c * COL_GAP;
+const invY = e => fy + e.r * ROW_GAP;
+const aliveInv = () => inv.filter(e => e.alive);
+function stepInterval(n) {
+  const mul = Math.max(0.6, 1 - 0.04 * (wave - 1));
+  return Math.max(0.016, 0.02 + 0.5 * n / (ROWS * COLS)) * mul;
+}
+function stepFormation() {
+  const live = aliveInv();
+  if (!live.length) return;
+  let minX = 999, maxX = -999;
+  for (const e of live) { minX = Math.min(minX, invX(e)); maxX = Math.max(maxX, invX(e) + 12); }
+  if ((fdir > 0 && maxX + STEP_PX > W - 4) || (fdir < 0 && minX - STEP_PX < 4)) { fy += DROP_PX; fdir = -fdir; }
+  else fx += fdir * STEP_PX;
+  animFrame ^= 1;
+  // invaders crush any rock they pass through
+  for (const e of live) eraseRocks(invX(e), invY(e), 12, 8);
+}
+function updateFormation(dt) {
+  const live = aliveInv();
+  if (!live.length) return;
+  stepTimer += dt;
+  const iv = stepInterval(live.length);
+  let n = 0;
+  while (stepTimer >= iv && n++ < 4) { stepTimer -= iv; stepFormation(); }
+  if (stepTimer > iv) stepTimer = 0;
+  // the beat speeds up as the swarm thins out
+  pulseTimer -= dt;
+  if (pulseTimer <= 0) {
+    const gap = 0.15 + 0.55 * live.length / (ROWS * COLS);
+    pulseTimer = gap;
+    sfx.pulse(pulseIdx, Math.min(0.16, gap * 0.8));
+    pulseIdx = (pulseIdx + 1) % 3;
+  }
+  // landing
+  let bottom = 0;
+  for (const e of live) bottom = Math.max(bottom, invY(e) + 8);
+  if (bottom >= LAND_Y && ship.alive) { fy = startFy; killShip(); bannerText = "THEY LANDED!"; bannerText2 = ""; bannerTimer = 1.4; }
+}
+
+// ---------- rocks (destructible cover) ----------
+const ROCK_W = 20, ROCK_H = 12;
+function buildRocks() {
+  rocks = [];
+  const rows = SPR.rock.rows;
+  for (let i = 0; i < 4; i++) {
+    const px = new Uint8Array(ROCK_W * ROCK_H);
+    for (let y = 0; y < ROCK_H; y++) for (let x = 0; x < ROCK_W; x++) {
+      const ch = rows[y][x];
+      px[y * ROCK_W + x] = ch === "A" ? 1 : ch === "B" ? 2 : 0;
+    }
+    rocks.push({ x: 20 + i * 56, y: ROCK_Y + (i % 2) * 2, px });
+  }
+}
+function rockAt(x, y) {
+  x = Math.floor(x); y = Math.floor(y);
+  for (const r of rocks) {
+    const lx = x - r.x, ly = y - r.y;
+    if (lx >= 0 && lx < ROCK_W && ly >= 0 && ly < ROCK_H && r.px[ly * ROCK_W + lx]) return r;
+  }
+  return null;
+}
+function carve(r, x, y, radius) {
+  const cx = Math.floor(x) - r.x, cy = Math.floor(y) - r.y;
+  for (let dy = -radius; dy <= radius; dy++) for (let dx = -radius; dx <= radius; dx++) {
+    const lx = cx + dx, ly = cy + dy;
+    if (lx < 0 || lx >= ROCK_W || ly < 0 || ly >= ROCK_H) continue;
+    if (dx * dx + dy * dy <= radius * radius && (Math.abs(dx) + Math.abs(dy) < 2 || Math.random() < 0.6)) r.px[ly * ROCK_W + lx] = 0;
+  }
+}
+function eraseRocks(x, y, w, h) {
+  if (y + h < ROCK_Y) return;
+  for (const r of rocks) {
+    if (!overlap(x, y, w, h, r.x, r.y, ROCK_W, ROCK_H)) continue;
+    for (let ly = 0; ly < ROCK_H; ly++) for (let lx = 0; lx < ROCK_W; lx++)
+      if (overlap(x, y, w, h, r.x + lx, r.y + ly, 1, 1)) r.px[ly * ROCK_W + lx] = 0;
+  }
+}
+
+// ---------- mini-bosses ----------
+const MINIS = [
+  { name: "DRIFTJEL", frames: ["jel0", "jel1"], hp: 8,  pts: 150, speed: 30, gap: 2.4 },
+  { name: "PRISMITE", frames: ["shard0", "shard1"], hp: 10, pts: 200, speed: 45, gap: 1.8 },
+  { name: "GAZER",    frames: ["peep0", "peep1"], hp: 12, pts: 300, speed: 35, gap: 2.6 },
+  { name: "DUSKWING", frames: ["swoop0", "swoop1"], hp: 14, pts: 400, speed: 50, gap: 4.5 },
+];
+const miniKind = w => (w / 2 - 1) % MINIS.length;
+function spawnMini() {
+  const k = miniKind(wave), d = MINIS[k];
+  const w = sprW(d.frames[0]) * 2, h = sprH(d.frames[0]) * 2;
+  const hp = d.hp + 4 * Math.floor((wave - 1) / 10);
+  mini = { k, d, w, h, x: Math.random() < 0.5 ? 4 : W - w - 4, baseY: isBossWave(wave) ? 72 : 16, y: 0, vx: d.speed * (Math.random() < 0.5 ? 1 : -1),
+           hp, maxHp: hp, t: 2.5, mode: "patrol", modeT: 0, flash: 0, sx: 0, tx: 0 };
+  mini.y = mini.baseY;
+}
+function updateMini(dt) {
+  const m = mini;
+  if (!m) return;
+  m.flash = Math.max(0, m.flash - dt);
+  if (ship.alive && overlap(m.x + 3, m.y + 2, m.w - 6, m.h - 4, ship.x + 2, SHIP_Y + 2, 11, 10)) killShip();
+  if (m.mode === "swoop") {
+    m.modeT += dt;
+    const u = Math.min(1, m.modeT / 2.2);
+    m.y = m.baseY + Math.sin(Math.PI * u) * 150;
+    m.x = m.sx + (m.tx - m.sx) * u;
+    if (u >= 0.5 && !m.dropped) { m.dropped = true; addShot(m.x + m.w / 2, m.y + m.h, "drip"); }
+    if (u >= 1) { m.mode = "patrol"; m.y = m.baseY; m.t = m.d.gap; }
+    return;
+  }
+  m.x += m.vx * dt;
+  if (m.x < 4) { m.x = 4; m.vx = Math.abs(m.vx); }
+  if (m.x > W - m.w - 4) { m.x = W - m.w - 4; m.vx = -Math.abs(m.vx); }
+  if (m.mode === "blink") {
+    m.modeT -= dt;
+    if (m.modeT <= 0) {
+      m.mode = "patrol";
+      const cx = m.x + m.w / 2, cy = m.y + m.h;
+      for (const spread of [-0.28, 0, 0.28]) addAimed(cx, cy, spread);
+    }
+    return;
+  }
+  if (calmTimer > 0 || !ship.alive) return;
+  m.t -= dt;
+  if (m.t > 0) return;
+  m.t = m.d.gap * rand(0.85, 1.15);
+  const cx = m.x + m.w / 2, cy = m.y + m.h;
+  if (m.k === 0) { for (const o of [-9, 0, 9]) addShot(cx + o, cy, "drip"); }
+  else if (m.k === 1) addShot(cx, cy, "zag");
+  else if (m.k === 2) { m.mode = "blink"; m.modeT = 0.5; sfx.aim(); }
+  else if (m.k === 3) { m.mode = "swoop"; m.modeT = 0; m.dropped = false; m.sx = m.x; m.tx = clamp(ship.x + 7 - m.w / 2, 4, W - m.w - 4); }
+}
+function hitMini(dmg) {
+  const m = mini;
+  m.hp -= dmg; m.flash = 0.1;
+  if (m.hp > 0) { sfx.hurt(); return; }
+  const cx = m.x + m.w / 2, cy = m.y + m.h / 2;
+  addScore(m.d.pts); popup(cx, m.y, m.d.pts);
+  explode(cx, cy, colorOfMini(m.k), 30, 70); sfx.big();
+  if (m.k === 1) {                                    // Prismite bursts into Shardlets
+    for (let i = 0; i < 4; i++) shardlets.push({ x: cx - 2, y: cy, vx: (i < 2 ? -1 : 1) * rand(20, 40), vy: rand(30, 45), flip: rand(0.2, 0.5) });
+    sfx.split();
+  }
+  dropCapsule(cx - 4, cy);                            // every mini-boss drops Twin shot
+  mini = null;
+}
+const colorOfMini = k => { const p = pal(); return [p.jel, p.shard, p.peep, p.swoop][k]; };
+
+// ---------- the boss: the Gloam Mother ----------
+// eye boxes in sprite pixels (the boss is drawn at double size).
+// Shots aimed up an eye's column hurt it; shots elsewhere bounce off the hide.
+const EYES = [{ x: 5, y: 3, w: 5, h: 4 }, { x: 13, y: 2, w: 6, h: 5 }, { x: 22, y: 3, w: 5, h: 4 }];
+const BOSS_MASK = SPR.boss.rows.map(r => r.split("").map(ch => ch !== "."));
+function spawnBoss() {
+  const cyc = Math.floor((wave - 1) / BOSS_EVERY);
+  const eyeHp = 8 + cyc * 3;
+  boss = { x: W / 2 - 32, y: -34, vx: 30, eyes: EYES.map(() => ({ hp: eyeHp, max: eyeHp })), dripT: 2, eyeT: [1.5, 2.3, 3.1], flash: 0, entering: true };
+  sfx.roar();
+}
+function updateBoss(dt) {
+  const b = boss;
+  if (!b) return;
+  b.flash = Math.max(0, b.flash - dt);
+  if (b.entering) { b.y += 30 * dt; if (b.y >= 26) { b.y = 26; b.entering = false; } return; }
+  const dead = b.eyes.filter(e => e.hp <= 0).length;
+  b.x += Math.sign(b.vx) * (26 + dead * 14) * dt;
+  if (b.x < 4) { b.x = 4; b.vx = 1; }
+  if (b.x > W - 68) { b.x = W - 68; b.vx = -1; }
+  if (calmTimer > 0 || !ship.alive) return;
+  b.dripT -= dt;
+  if (b.dripT <= 0) { b.dripT = rand(0.7, 1.2); addShot(b.x + rand(6, 58), b.y + 30, "drip"); }
+  b.eyes.forEach((e, i) => {
+    if (e.hp <= 0) return;
+    b.eyeT[i] -= dt;
+    if (b.eyeT[i] <= 0) { b.eyeT[i] = rand(2.4, 3.2); const E = EYES[i]; addAimed(b.x + (E.x + E.w / 2) * 2, b.y + (E.y + E.h) * 2, 0); }
+  });
+}
+function hitBoss(x, y) {
+  const b = boss;
+  const sx = Math.floor((x - b.x) / 2), sy = Math.floor((y - b.y) / 2);
+  if (sy < 0 || sy >= BOSS_MASK.length || sx < 0 || sx >= 32 || !BOSS_MASK[sy][sx]) return false;
+  for (let i = 0; i < EYES.length; i++) {
+    const E = EYES[i], e = b.eyes[i];
+    // a bolt that reaches the hide right under a living eye hurts that eye
+    if (e.hp > 0 && sx >= E.x - 1 && sx <= E.x + E.w) {
+      e.hp--; b.flash = 0.08;
+      if (e.hp <= 0) {
+        addScore(500); popup(b.x + (E.x + 2) * 2, b.y, 500);
+        explode(b.x + (E.x + 2) * 2, b.y + (E.y + 2) * 2, pal().bossHi, 20, 60); sfx.big();
+        if (b.eyes.every(q => q.hp <= 0)) killBoss();
+      } else sfx.hurt();
+      return true;
+    }
+  }
+  sfx.tink();                                        // the hide shrugs off hits
+  return true;
+}
+function killBoss() {
+  const b = boss;
+  addScore(2000); popup(b.x + 32, b.y + 10, 2000);
+  for (let i = 0; i < 4; i++) explode(b.x + rand(8, 56), b.y + rand(4, 28), i % 2 ? pal().boss : pal().bossHi, 24, 80);
+  sfx.big(); sfx.roar();
+  dropCapsule(b.x + 28, b.y + 20);
+  boss = null;
+}
+
+// ---------- shots ----------
+function addShot(x, y, kind) {
+  const maxShots = Math.min(8, 3 + Math.floor(wave / 2));
+  if (shots.length >= maxShots) return;
+  const spd = Math.min(130, (kind === "drip" ? 70 : 85) + wave * 2);
+  shots.push({ x, y, vx: 0, vy: spd, kind, t: 0 });
+}
+function addAimed(x, y, spread) {
+  const spd = Math.min(140, 95 + wave * 2);
+  const a = Math.atan2(SHIP_Y + 6 - y, ship.x + 7 - x) + spread;
+  shots.push({ x, y, vx: Math.cos(a) * spd, vy: Math.max(30, Math.sin(a) * spd), kind: "orb", t: 0 });
+}
+function enemyFire(dt) {
+  if (calmTimer > 0 || !ship.alive) return;
+  const live = aliveInv();
+  if (!live.length) return;
+  enemyFireTimer -= dt;
+  if (enemyFireTimer > 0) return;
+  enemyFireTimer = Math.max(0.35, 1.2 - wave * 0.06) * rand(0.6, 1.4);
+  // bottom invader of a column shoots; often the column nearest the ship
+  const cols = [...new Set(live.map(e => e.c))];
+  let c = cols[(Math.random() * cols.length) | 0];
+  if (Math.random() < 0.4) c = cols.reduce((a, b) => Math.abs(fx + b * COL_GAP + 6 - (ship.x + 7)) < Math.abs(fx + a * COL_GAP + 6 - (ship.x + 7)) ? b : a);
+  const e = live.filter(q => q.c === c).reduce((a, b) => (b.r > a.r ? b : a));
+  const x = invX(e) + 6, y = invY(e) + 8;
+  if (e.type === "visor") addShot(x, y, "drip");
+  else if (e.type === "cyc") addShot(x, y, "zag");
+  else addAimed(x, y, 0);
+}
+function updateShots(dt) {
+  for (const s of shots) {
+    s.t += dt;
+    if (s.kind === "zag") s.x += (Math.floor(s.t / 0.15) % 2 ? 40 : -40) * dt;
+    s.x += s.vx * dt; s.y += s.vy * dt;
+    const r = rockAt(s.x, s.y + 3);
+    if (r) { carve(r, s.x, s.y + 3, 2); s.dead = true; continue; }
+    if (ship.alive && overlap(s.x - 1, s.y, 3, 4, ship.x + 2, SHIP_Y + 2, 11, 10)) { s.dead = true; killShip(); }
+    if (s.y > H - 12 || s.x < -4 || s.x > W + 4) s.dead = true;
+  }
+  shots = shots.filter(s => !s.dead);
+}
+
+// ---------- shardlets (what a Prismite breaks into) ----------
+function updateShardlets(dt) {
+  for (const s of shardlets) {
+    s.flip -= dt;
+    if (s.flip <= 0) { s.flip = rand(0.25, 0.5); s.vx = -s.vx; }
+    s.x += s.vx * dt; s.y += s.vy * dt;
+    s.x = clamp(s.x, 0, W - 5);
+    if (ship.alive && overlap(s.x, s.y, 5, 5, ship.x + 2, SHIP_Y + 2, 11, 10)) { s.dead = true; killShip(); }
+    if (s.y > H - 12) s.dead = true;
+  }
+  shardlets = shardlets.filter(s => !s.dead);
+}
+
+// ---------- courier comet & the Twin shot capsule ----------
+function updateComet(dt) {
+  if (!comet) {
+    if (aliveInv().length < 6 && !boss && !mini) return;
+    cometTimer -= dt;
+    if (cometTimer <= 0) {
+      cometTimer = rand(COMET_MIN, COMET_MAX);
+      const right = Math.random() < 0.5;
+      comet = { x: right ? -18 : W, vx: right ? 48 : -48 };
+    }
+    return;
+  }
+  comet.x += comet.vx * dt;
+  twinkleTimer -= dt;
+  if (twinkleTimer <= 0) { twinkleTimer = 0.08; sfx.twinkle(); }
+  if ((comet.vx > 0 && comet.x > W) || (comet.vx < 0 && comet.x < -18)) comet = null;
+}
+function hitComet(x) {
+  // sprite is 18 wide; head is the front 7 px, capsule the back 6 px
+  let col = Math.floor(x - comet.x);
+  if (comet.vx < 0) col = 17 - col;
+  const cx = comet.x + 9;
+  if (col <= 5) { dropCapsule(cx - 4, 14); sfx.capsule(); explode(cx, 14, pal().cap, 10, 40); }
+  else { const pts = COMET_POINTS[(Math.random() * COMET_POINTS.length) | 0] * (col >= 11 ? 1 : 0.5); addScore(pts); popup(cx, 12, pts); sfx.points(); explode(cx, 14, pal().wisp, 14, 50); }
+  comet = null;
+}
+function dropCapsule(x, y) { capsule = { x: clamp(x, 0, W - 9), y }; }
+function updateCapsule(dt) {
+  if (!capsule) return;
+  capsule.y += 42 * dt;
+  if (ship.alive && overlap(capsule.x, capsule.y, 9, 9, ship.x, SHIP_Y, 15, 13)) {
+    capsule = null; twinTime = TWIN_SECS; sfx.power();
+    bannerText = "TWIN SHOT!"; bannerText2 = ""; bannerTimer = 1;
+  } else if (capsule.y > H - 12) capsule = null;
+}
+
+// ---------- the player's ship & bolts ----------
+function updateShip(dt) {
+  let dx = touchDX; touchDX = 0;
+  const kx = ((keys.ArrowRight || keys.KeyD) ? 1 : 0) - ((keys.ArrowLeft || keys.KeyA) ? 1 : 0);
+  dx += kx * KEY_SPEED * dt;
+  ship.x = clamp(ship.x + dx, 0, W - 15);
+  if (twinTime > 0) twinTime = Math.max(0, twinTime - dt);
+  fireCooldown -= dt;
+  if ((ptr || keys.Space) && fireCooldown <= 0) {
+    if (twinTime > 0) {
+      if (bolts.length <= MAX_TWIN_BOLTS - 2) {
+        bolts.push({ x: ship.x + 1, y: SHIP_Y + 2, w: 2, twin: true }, { x: ship.x + 12, y: SHIP_Y + 2, w: 2, twin: true });
+        fireCooldown = TWIN_FIRE_GAP; sfx.twin();
+      }
+    } else if (bolts.length < MAX_BOLTS) {
+      bolts.push({ x: ship.x + 7, y: SHIP_Y - 4, w: 1, twin: false });
+      fireCooldown = FIRE_GAP; sfx.fire();
+    }
+  }
+}
+function boltHit(b) {
+  const x0 = b.x, x1 = b.x + b.w - 1, y = b.y;
+  // rocks
+  for (const x of [x0, x1]) { const r = rockAt(x, y); if (r) { carve(r, x, y, 2); sfx.rock(); return true; } }
+  // enemy shots
+  for (const s of shots) if (overlap(x0, y, b.w, 4, s.x - 1, s.y, 3, 4)) { s.dead = true; explode(s.x, s.y + 2, "#ffffff", 4, 20); return true; }
+  // formation
+  for (const e of inv) {
+    if (!e.alive) continue;
+    const ex = invX(e), ey = invY(e);
+    if (overlap(x0, y, b.w, 4, ex, ey, 12, 8)) {
+      e.alive = false;
+      addScore(POINTS[e.type]);
+      booms.push({ x: ex, y: ey, t: 0.18 });
+      explode(ex + 6, ey + 4, pal()[e.type === "horn" ? "r3" : e.type === "cyc" ? "r2" : "r1"], 8, 40);
+      sfx.pop();
+      return true;
+    }
+  }
+  // shardlets
+  for (const s of shardlets) if (overlap(x0, y, b.w, 4, s.x, s.y, 5, 5)) { s.dead = true; addScore(POINTS.shardlet); popup(s.x + 2, s.y, POINTS.shardlet); explode(s.x + 2, s.y + 2, pal().shard, 6, 30); sfx.split(); return true; }
+  // mini-boss
+  if (mini && overlap(x0, y, b.w, 4, mini.x + 2, mini.y, mini.w - 4, mini.h)) { hitMini(1); return true; }
+  // boss
+  if (boss && overlap(x0, y, b.w, 4, boss.x, boss.y, 64, 32)) { if (hitBoss(x0, y) || hitBoss(x1, y)) return true; }
+  // comet
+  if (comet && overlap(x0, y, b.w, 4, comet.x, 11, 18, 7)) { hitComet(x0); return true; }
+  return false;
+}
+function updateBolts(dt) {
+  for (const b of bolts) {
+    let rem = BOLT_SPEED * dt;
+    while (rem > 0 && !b.dead) {
+      const st = Math.min(3, rem); rem -= st; b.y -= st;
+      if (b.y < 9) { b.dead = true; break; }
+      if (boltHit(b)) b.dead = true;
+    }
+  }
+  bolts = bolts.filter(b => !b.dead);
+}
+
+// ---------- effects ----------
+function explode(x, y, color, n = 12, spd = 50) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, v = spd * (0.3 + Math.random());
+    particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.35 + Math.random() * 0.45, color });
+  }
+}
+function popup(x, y, txt) { popups.push({ x, y, text: String(txt), life: 1 }); }
+function updateEffects(dt) {
+  for (const p of particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; }
+  particles = particles.filter(p => p.life > 0);
+  for (const p of popups) { p.y -= 10 * dt; p.life -= dt; }
+  popups = popups.filter(p => p.life > 0);
+  for (const b of booms) b.t -= dt;
+  booms = booms.filter(b => b.t > 0);
+}
+function addScore(n) {
+  score += n;
+  if (score > hi) hi = score;
+  if (score >= nextLife) {
+    nextLife += EXTRA_LIFE_EVERY;
+    lives = Math.min(lives + 1, 6);
+    sfx.life();
+    bannerText = "EXTRA LIFE"; bannerText2 = ""; bannerTimer = 1.2;
+  }
+}
+
+// ---------- waves, life & death ----------
+function spawnWave() {
+  bolts = []; shots = []; shardlets = []; capsule = null; comet = null;
+  mini = null; boss = null; inv = [];
+  buildRocks();
+  if (isBossWave(wave)) {
+    spawnBoss();
+    bannerText = "WAVE " + wave; bannerText2 = hasMini(wave) ? "THE GLOAM MOTHER + " + MINIS[miniKind(wave)].name : "THE GLOAM MOTHER";
+  } else {
+    buildFormation();
+    bannerText = "WAVE " + wave; bannerText2 = hasMini(wave) ? "MINI-BOSS: " + MINIS[miniKind(wave)].name : "";
+  }
+  if (hasMini(wave)) spawnMini();
+  bannerTimer = 1.8; calmTimer = 1.8; enemyFireTimer = 1; cometTimer = rand(COMET_MIN, COMET_MAX);
+}
+function killShip() {
+  if (!ship.alive) return;
+  ship.alive = false; state = "dying"; dieTimer = 1.6;
+  explode(ship.x + 7, SHIP_Y + 6, "#ffffff", 30, 60);
+  explode(ship.x + 7, SHIP_Y + 6, pal().acc, 20, 40);
+  twinTime = 0; bolts = []; capsule = null;
+  sfx.lost();
+}
+function startGame() {
+  playStart = Date.now(); worldBest = loadWorldBest();
+  score = 0; lives = START_LIVES; wave = 1; nextLife = EXTRA_LIFE_EVERY; isBest = false;
+  particles = []; popups = []; booms = []; paused = false; clearing = false; twinTime = 0;
+  ship = { x: W / 2 - 7, alive: true };
+  spawnWave();
+  state = "play";
+}
+function gameOver() {
+  state = "gameover"; goTimer = 1.5;
+  isBest = score > 0 && score >= (scores[0] || 0);
+  saveScore(score);
+  queueForWorld(score);
+  worldBest = loadWorldBest();
+  sfx.over();
+}
+function waveDone() {
+  return !aliveInv().length && !mini && !boss;
+}
+
+// ---------- main update ----------
+function update(dt) {
+  time += dt;
+  updateEffects(dt);
+  if (bannerTimer > 0) bannerTimer -= dt;
+  if (state !== "play") touchDX = 0;
+
+  if (state === "title" || state === "gameover") {
+    if (state === "gameover") goTimer -= dt;
+    // attract mode: the swarm keeps marching
+    stepTimer += dt;
+    if (stepTimer > 0.35) { stepTimer = 0; animFrame ^= 1; fx += fdir * STEP_PX; if (fx < 4 || fx > W - 4 - (COLS - 1) * COL_GAP - 12) fdir = -fdir; }
+    return;
+  }
+  if (calmTimer > 0) calmTimer -= dt;
+  updateShots(dt);
+  updateShardlets(dt);
+  updateMini(dt);
+  updateBoss(dt);
+  updateComet(dt);
+  updateCapsule(dt);
+
+  if (state === "dying") {
+    dieTimer -= dt;
+    if (dieTimer <= 0) {
+      lives--;
+      if (lives <= 0) { gameOver(); return; }
+      ship = { x: W / 2 - 7, alive: true };
+      shots = []; shardlets = []; calmTimer = 1.2;
+      state = "play";
+    }
+    return;
+  }
+
+  // --- play ---
+  updateShip(dt);
+  updateBolts(dt);
+  updateFormation(dt);
+  enemyFire(dt);
+  if (state !== "play") return;
+
+  if (waveDone()) {
+    if (!clearing) { clearing = true; clearTimer = 1.6; sfx.clear(); shots = []; }
+    else { clearTimer -= dt; if (clearTimer <= 0) { clearing = false; wave++; spawnWave(); } }
+  }
+}
+
+// ---------- drawing ----------
+function panel(x, y, w, h) { ctx.fillStyle = "rgba(0,0,0,0.75)"; ctx.fillRect(x, y, w, h); }
+
+function drawHUD(p) {
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, 8);
+  const inGame = state === "play" || state === "dying";
+  ctx.fillStyle = p.hud;
+  if (inGame) { ctx.fillRect(2, 1, 2, 5); ctx.fillRect(5, 1, 2, 5); }      // pause button
+  else if (inArcade) { ctx.fillRect(2, 4, 1, 1); ctx.fillRect(3, 3, 1, 3); ctx.fillRect(4, 2, 1, 5); ctx.fillRect(5, 4, 3, 1); }   // back to arcade
+  text(String(score).padStart(6, "0"), 11, 1, p.hud);
+  text("HI " + String(hi).padStart(6, "0"), W / 2, 1, "#ffffff", 1, "center");
+  if (state !== "title") {
+    const spare = Math.max(0, lives - 1);
+    for (let i = 0; i < Math.min(spare, 5); i++) ctx.drawImage(sprite("mini_life", p), W - 26 - i * 7, 2);
+  }
+  // speaker / mute button
+  ctx.fillStyle = muted ? "#777777" : "#ffffff";
+  ctx.fillRect(231, 3, 2, 3); ctx.fillRect(233, 2, 1, 5); ctx.fillRect(234, 1, 1, 7);
+  if (muted) { ctx.fillRect(236, 2, 1, 1); ctx.fillRect(237, 3, 1, 1); ctx.fillRect(238, 4, 1, 1); ctx.fillRect(237, 5, 1, 1); ctx.fillRect(236, 6, 1, 1); ctx.fillRect(238, 2, 1, 1); ctx.fillRect(238, 6, 1, 1); }
+  else { ctx.fillRect(236, 3, 1, 3); ctx.fillRect(238, 2, 1, 5); }
+}
+
+function drawBoss(p) {
+  const b = boss;
+  if (b.flash > 0 && Math.floor(time * 40) % 2) return;
+  const img = sprite("boss", p);
+  ctx.drawImage(img, Math.round(b.x), Math.round(b.y), 64, 32);
+  b.eyes.forEach((e, i) => {
+    if (e.hp > 0) return;
+    const E = EYES[i];                                // a destroyed eye is shut tight
+    ctx.fillStyle = p.boss; ctx.fillRect(Math.round(b.x) + E.x * 2, Math.round(b.y) + E.y * 2, E.w * 2, E.h * 2);
+    ctx.fillStyle = p.bossHi; ctx.fillRect(Math.round(b.x) + E.x * 2, Math.round(b.y) + (E.y + E.h / 2) * 2 - 1, E.w * 2, 2);
+  });
+  // eye health pips
+  b.eyes.forEach((e, i) => {
+    const E = EYES[i], x = Math.round(b.x) + E.x * 2, y = Math.round(b.y) - 4;
+    ctx.fillStyle = "#333"; ctx.fillRect(x, y, E.w * 2, 2);
+    ctx.fillStyle = p.hud; ctx.fillRect(x, y, Math.ceil(E.w * 2 * Math.max(0, e.hp) / e.max), 2);
+  });
+}
+function drawMini(p) {
+  const m = mini;
+  if (m.flash > 0 && Math.floor(time * 40) % 2) return;
+  const name = m.mode === "blink" ? "peepBlink" : m.d.frames[Math.floor(time * 3) % 2];
+  ctx.drawImage(sprite(name, p), Math.round(m.x), Math.round(m.y), m.w, m.h);
+  if (m.mode !== "swoop") {
+    ctx.fillStyle = "#333"; ctx.fillRect(Math.round(m.x), Math.round(m.y + m.h + 2), m.w, 2);
+    ctx.fillStyle = p.hud; ctx.fillRect(Math.round(m.x), Math.round(m.y + m.h + 2), Math.ceil(m.w * m.hp / m.maxHp), 2);
+  }
+}
+
+function draw() {
+  const p = pal();
+  ctx.fillStyle = p.bg; ctx.fillRect(0, 0, W, H);
+  for (const s of stars) {
+    const y = (s.y + time * (4 + s.b * 4)) % 234 + 10;
+    ctx.fillStyle = s.b === 2 ? "#ffffff" : p.star; ctx.fillRect(s.x, Math.floor(y), 1, 1);
+  }
+  // moon horizon
+  ctx.fillStyle = p.ground; ctx.fillRect(0, 244, W, 12);
+  ctx.fillStyle = p.rock; for (let x = 0; x < W; x += 12) ctx.fillRect(x + (x % 7), 246 + (x % 3), 3, 1);
+  // rocks
+  for (const r of rocks) for (let y = 0; y < ROCK_H; y++) for (let x = 0; x < ROCK_W; x++) {
+    const v = r.px[y * ROCK_W + x];
+    if (!v) continue;
+    ctx.fillStyle = v === 2 ? p.rockHi : p.rock; ctx.fillRect(r.x + x, r.y + y, 1, 1);
+  }
+  // formation
+  for (const e of inv) if (e.alive) ctx.drawImage(sprite(e.type + animFrame, p), Math.round(invX(e)), Math.round(invY(e)));
+  for (const b of booms) ctx.drawImage(sprite(b.t > 0.09 ? "boom0" : "boom1", p), Math.round(b.x), Math.round(b.y));
+  if (boss) drawBoss(p);
+  if (mini) drawMini(p);
+  if (comet) ctx.drawImage(sprite("wisp" + (Math.floor(time * 6) % 2), p, comet.vx < 0), Math.round(comet.x), 11);
+  for (const s of shardlets) ctx.drawImage(sprite("mini", p), Math.round(s.x), Math.round(s.y));
+  if (capsule) { ctx.drawImage(sprite("capsule", p), Math.round(capsule.x), Math.round(capsule.y)); text("T", Math.round(capsule.x) + 3, Math.round(capsule.y) + 2, "#ffffff"); }
+  for (const s of shots) {
+    const name = s.kind === "drip" ? "drip" : s.kind === "zag" ? "zig" : "orb";
+    ctx.drawImage(sprite(name, p), Math.round(s.x - 1), Math.round(s.y));
+  }
+  for (const b of bolts) ctx.drawImage(sprite(b.twin ? "tbolt" : "bolt", p), Math.round(b.x), Math.round(b.y));
+  if (ship.alive && state !== "title" && state !== "gameover") {
+    const blink = calmTimer > 0 && state === "play" && Math.floor(time * 12) % 2 && !clearing && bannerTimer <= 0;
+    if (!blink) ctx.drawImage(sprite((twinTime > 0 ? "twin" : "fighter") + (Math.floor(time * 8) % 2), p), Math.round(ship.x), SHIP_Y);
+    if (twinTime > 0) { ctx.fillStyle = p.flame; ctx.fillRect(0, 254, Math.ceil(W * twinTime / TWIN_SECS), 2); }
+  }
+  for (const q of particles) { ctx.fillStyle = q.color; ctx.fillRect(Math.round(q.x), Math.round(q.y), 1, 1); }
+  for (const q of popups) text(q.text, q.x, Math.round(q.y), "#ffffff", 1, "center");
+
+  drawHUD(p);
+
+  if (state === "title") {
+    panel(16, 24, 208, 214);
+    text("DUSK", W / 2, 34, p.r2, 4, "center");
+    text("DEFENDER", W / 2, 58, p.hud, 3, "center");
+    text("HOLD THE MOON AGAINST THE SWARM", W / 2, 80, "#ffffff", 1, "center");
+    const legend = [["horn0", "= 30"], ["cyc0", "= 20"], ["visor0", "= 10"]];
+    legend.forEach(([s, t], i) => { ctx.drawImage(sprite(s, p), 64 + i * 40 - 6, 92); text(t, 64 + i * 40 + 8, 94, "#cccccc"); });
+    if (Math.floor(time * 2) % 2 === 0) text("TOUCH TO PLAY", W / 2, 110, p.hud, 2, "center");
+    text("DRAG ANYWHERE TO MOVE", W / 2, 130, "#cccccc", 1, "center");
+    text("HOLD A FINGER DOWN TO FIRE", W / 2, 138, "#cccccc", 1, "center");
+    text("SHOOT THE COMET'S CAPSULE FOR TWIN SHOT", W / 2, 146, "#cccccc", 1, "center");
+    text("TOP SCORES", W / 2, 164, p.r2, 1, "center");
+    for (let i = 0; i < 5; i++) {
+      const v = scores[i] != null ? String(scores[i]).padStart(6, "0") : "------";
+      text((i + 1) + ". " + v, W / 2, 174 + i * 8, "#ffffff", 1, "center");
+    }
+    if (worldBest) text(worldLine(), W / 2, 220, p.hud, 1, "center");
+  } else if (state === "gameover") {
+    panel(30, 80, 180, 96);
+    text("GAME OVER", W / 2, 92, p.r2, 3, "center");
+    text("SCORE " + score, W / 2, 118, "#ffffff", 2, "center");
+    text("REACHED WAVE " + wave, W / 2, 134, "#cccccc", 1, "center");
+    if (isBest && Math.floor(time * 3) % 2 === 0) text("NEW HIGH SCORE!", W / 2, 144, p.hud, 1, "center");
+    if (worldBest && score > worldBest.s) text("BEATS THE WORLD RECORD!", W / 2, 152, p.r2, 1, "center");
+    if (goTimer <= 0) text("TOUCH TO PLAY AGAIN", W / 2, 162, "#cccccc", 1, "center");
+  } else if (bannerTimer > 0 || clearing) {
+    if (clearing) text("WAVE CLEAR!", W / 2, 140, "#ffffff", 2, "center");
+    else {
+      text(bannerText, W / 2, 140, "#ffffff", 2, "center");
+      if (bannerText2) text(bannerText2, W / 2, 156, p.hud, 1, "center");
+    }
+  }
+  if (paused) {
+    panel(50, 100, 140, 50);
+    text("PAUSED", W / 2, 110, p.hud, 3, "center");
+    text("TAP TO RESUME", W / 2, 134, "#ffffff", 1, "center");
+  }
+}
+
+// ---------- input ----------
+function toggleMute() {
+  muted = !muted;
+  try { localStorage.setItem("arcade.muted", muted ? "1" : "0"); } catch (e) {}
+}
+function togglePause() {
+  if (state === "title" || state === "gameover") return;
+  paused = !paused;
+}
+function toLogical(cx, cy) {
+  const r = cvs.getBoundingClientRect();
+  return { x: (cx - r.left) * W / r.width, y: (cy - r.top) * H / r.height };
+}
+window.addEventListener("pointerdown", e => {
+  unlockAudio();
+  const lp = toLogical(e.clientX, e.clientY);
+  if (lp.y >= -12 && lp.y < 18) {
+    if (lp.x > W - 26) { toggleMute(); return; }
+    if (lp.x < 26 && inArcade && (state === "title" || (state === "gameover" && goTimer <= 0))) { goHome(); return; }
+    if (lp.x < 26 && (state === "play" || state === "dying")) { togglePause(); return; }
+  }
+  if (paused) { paused = false; return; }
+  if (state === "title" || (state === "gameover" && goTimer <= 0)) startGame();
+  ptr = { id: e.pointerId, x: e.clientX };
+}, { passive: false });
+window.addEventListener("pointermove", e => {
+  if (!ptr || e.pointerId !== ptr.id) return;
+  const r = cvs.getBoundingClientRect();
+  touchDX += (e.clientX - ptr.x) * W / r.width * SENS;
+  ptr.x = e.clientX;
+});
+const endPtr = e => { if (ptr && e.pointerId === ptr.id) ptr = null; unlockAudio(); };
+window.addEventListener("pointerup", endPtr);
+window.addEventListener("pointercancel", endPtr);
+window.addEventListener("touchend", unlockAudio);
+document.addEventListener("touchmove", e => e.preventDefault(), { passive: false });
+document.addEventListener("gesturestart", e => e.preventDefault());
+document.addEventListener("contextmenu", e => e.preventDefault());
+
+window.addEventListener("keydown", e => {
+  unlockAudio();
+  keys[e.code] = true;
+  if (e.code === "KeyM") toggleMute();
+  if (e.code === "Escape" && inArcade && (state === "title" || (state === "gameover" && goTimer <= 0))) { goHome(); return; }
+  if (e.code === "KeyP" || e.code === "Escape") togglePause();
+  if ((e.code === "Enter" || e.code === "Space") && (state === "title" || (state === "gameover" && goTimer <= 0))) startGame();
+  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
+});
+window.addEventListener("keyup", e => { keys[e.code] = false; });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && (state === "play" || state === "dying")) paused = true;
+});
+
+// ---------- Home Screen icon (generated from the sprites) ----------
+(function makeIcon() {
+  try {
+    const c = document.createElement("canvas");
+    c.width = c.height = 180;
+    const g = c.getContext("2d");
+    g.imageSmoothingEnabled = false;
+    g.fillStyle = PALETTES[0].bg; g.fillRect(0, 0, 180, 180);
+    g.drawImage(sprite("horn0", PALETTES[0]), 18, 16, 72, 48);
+    g.drawImage(sprite("cyc0", PALETTES[0]), 92, 40, 72, 48);
+    g.drawImage(sprite("fighter0", PALETTES[0]), 52, 96, 75, 65);
+    const l = document.createElement("link");
+    l.rel = "apple-touch-icon"; l.href = c.toDataURL("image/png");
+    document.head.appendChild(l);
+  } catch (e) {}
+})();
+
+// ---------- boot ----------
+buildFormation();      // attract-mode swarm on the title screen
+buildRocks();
+let last = performance.now();
+function frame(now) {
+  let dt = (now - last) / 1000;
+  last = now;
+  if (!(dt > 0)) dt = 0;
+  if (dt > 0.05) dt = 0.05;
+  if (!paused) update(dt); else touchDX = 0;
+  draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
