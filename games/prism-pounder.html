@@ -1,0 +1,1029 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Prism Pounder">
+<meta name="theme-color" content="#000000">
+<meta name="arcade-id" content="prism-pounder">
+<meta name="arcade-title" content="Prism Pounder">
+<meta name="arcade-blurb" content="Bounce a spark to shatter the crystal walls.">
+<title>Prism Pounder</title>
+<style>
+  html, body {
+    margin: 0; height: 100%; background: #000; overflow: hidden;
+    touch-action: none; -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+  }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+"use strict";
+/* =========================================================
+   PRISM POUNDER — bounce a spark off your deflector to shatter crystal walls
+   Single file: edit in Textastic, play in Safari.
+   Goes online only to post scores to the shared world board.
+   ========================================================= */
+
+// ---------- tunable settings ----------
+const W = 240, H = 256, CELL = 8;           // logical screen, 8px grid
+const SENS = 1.4;                            // touch drag sensitivity
+const KEY_SPEED = 210;                       // deflector speed with the keyboard, px/s
+const FIELD_L = 8, FIELD_R = 232, FIELD_T = 16;   // play area inside the side and top walls
+const COLS = 14, BRICK_W = 16, BRICK_H = 8;  // crystal grid
+const GRID_Y = 32;                           // top of the crystal wall
+const PAD_Y = 236, PAD_H = 5;                // deflector row
+const PAD_W = 32, PAD_W_WIDE = 48;           // normal and WIDE deflector
+const BALL = 3;                              // spark size in pixels
+const SPEED_START = 112;                     // spark speed on level 1, px/s
+const SPEED_PER_LEVEL = 8;                   // added each level
+const SPEED_LEVEL_CAP = 190;                 // highest base speed
+const SPEED_BOOST = 0.12;                    // each speed-up step (+12%)
+const SPEED_MAX = 290;                       // absolute cap
+const MAX_SPARKS = 6;
+const CAPSULE_CHANCE = 0.11;                 // chance a broken crystal drops a capsule
+const CAPSULE_FALL = 62;                     // px/s
+const WIDE_SECS = 15, SLOW_SECS = 10, PIERCE_SECS = 6, SLOW_FACTOR = 0.65;
+const CREEP_SECS = 14;                       // creeping wall drops a row this often (shorter later)
+const CREEP_LIMIT = 192;                     // the wall never comes lower than this
+const SERVE_DELAY = 0.45;                    // seconds before a held finger launches the spark
+const AUTO_SERVE = 3.5;                      // spark launches itself after this long
+const EXTRA_LIFE_EVERY = 10000;
+const GAME_ID = "prism-pounder";
+const SCORE_KEY = "arcade." + GAME_ID + ".scores";
+
+// ---------- canvas ----------
+const cvs = document.getElementById("c");
+const ctx = cvs.getContext("2d");
+cvs.width = W; cvs.height = H;
+ctx.imageSmoothingEnabled = false;
+
+function resize() {
+  let s = Math.min(window.innerWidth / W, window.innerHeight / H) * 0.98;
+  if (s >= 2) s = Math.floor(s * 4) / 4;
+  cvs.style.width = Math.round(W * s) + "px";
+  cvs.style.height = Math.round(H * s) + "px";
+}
+window.addEventListener("resize", resize);
+resize();
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const overlap = (ax, ay, aw, ah, bx, by, bw, bh) =>
+  ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+
+// ---------- palettes (change every level) ----------
+// t1..t4 = crystal tiers (low to high value), arm = armored, obs = obsidian, seed = seed crystal
+const PALETTES = [
+  { bg:"#07031a", dot:"#1c1440", wall:"#5a4fa0", wallHi:"#9a8cff", t1:"#4fd8ff", t2:"#7dff4f", t3:"#ffe14f", t4:"#ff4f9a", arm:"#b49cff", obs:"#3b3352", seed:"#ffffff", pad:"#4fd8ff", padHi:"#ff4f9a", hud:"#ffe14f" },
+  { bg:"#001414", dot:"#0a3330", wall:"#1f7f74", wallHi:"#5fffe0", t1:"#ff9a3c", t2:"#ff5f5f", t3:"#ff4fd8", t4:"#c27dff", arm:"#9fffe8", obs:"#2c4040", seed:"#ffe14f", pad:"#ffe14f", padHi:"#5fffe0", hud:"#5fffe0" },
+  { bg:"#160308", dot:"#3a0c18", wall:"#a0304f", wallHi:"#ff8aa8", t1:"#ffe14f", t2:"#ff9a3c", t3:"#4fd8ff", t4:"#7dff4f", arm:"#ffc4d4", obs:"#45262e", seed:"#4fd8ff", pad:"#7dff4f", padHi:"#ffe14f", hud:"#ff8aa8" },
+  { bg:"#030f03", dot:"#0f2a0f", wall:"#3f8f2f", wallHi:"#b8ff7a", t1:"#c27dff", t2:"#4fd8ff", t3:"#ffffff", t4:"#ffe14f", arm:"#d8ffb0", obs:"#2a3a26", seed:"#ff4f9a", pad:"#ff9a3c", padHi:"#c27dff", hud:"#b8ff7a" },
+  { bg:"#100a00", dot:"#2e2004", wall:"#a06a10", wallHi:"#ffd070", t1:"#7dff4f", t2:"#4fd8ff", t3:"#c27dff", t4:"#ff4f4f", arm:"#ffe8b0", obs:"#3a3020", seed:"#7dff4f", pad:"#c27dff", padHi:"#ffd070", hud:"#ffd070" },
+  { bg:"#000a18", dot:"#0a2040", wall:"#2f5fb0", wallHi:"#8ab8ff", t1:"#ff4f9a", t2:"#ffe14f", t3:"#ff9a3c", t4:"#ffffff", arm:"#a8c8ff", obs:"#232c40", seed:"#ff9a3c", pad:"#ff4f9a", padHi:"#8ab8ff", hud:"#8ab8ff" },
+];
+PALETTES.forEach((p, i) => p.id = i);
+
+// ---------- original pixel sprites ----------
+// Crystals are 16x8 with a 1px gap; a faceted sheen runs across each one.
+const SPR = {
+  crystal: {
+    rows: ["HHHHHHHHHHHHHHH.", "HAWWAAAAAAAAABS.", "HWWAAAAAAAAABAS.", "HAAAAAAAAAABAAS.",
+           "HAAAAAAAAABAAAS.", "HAAAAAAAABAAAAS.", "SSSSSSSSSSSSSSS.", "................"],
+    colors: (p, v) => { const a = p[v]; return { A:a, H:mix(a, "#ffffff", 0.45), S:mix(a, "#000000", 0.45), B:mix(a, "#ffffff", 0.2), W:"#ffffff" }; },
+  },
+  armored: {
+    rows: ["HHHHHHHHHHHHHHH.", "HDDDDDDDDDDDDDS.", "HDAWAAAAAAAABDS.", "HDWAAAAAAAABADS.",
+           "HDAAAAAAAABAADS.", "HDDDDDDDDDDDDDS.", "SSSSSSSSSSSSSSS.", "................"],
+    colors: p => ({ A:p.arm, H:"#ffffff", S:mix(p.arm, "#000000", 0.5), D:mix(p.arm, "#000000", 0.3), B:mix(p.arm, "#ffffff", 0.3), W:"#ffffff" }),
+  },
+  obsidian: {
+    rows: ["HHHHHHHHHHHHHHH.", "HAAAABAAAAAABAS.", "HAAABAAAAAABAAS.", "HAABAAAAAABAAAS.",
+           "HABAAAAAABAAAAS.", "HBAAAAAABAAAAAS.", "SSSSSSSSSSSSSSS.", "................"],
+    colors: p => ({ A:p.obs, H:mix(p.obs, "#ffffff", 0.35), S:"#000000", B:mix(p.obs, p.wallHi, 0.5) }),
+  },
+  seed: {
+    rows: ["HHHHHHHHHHHHHHH.", "HAAAAAAWAAAAAAS.", "HAAAAAWKWAAAAAS.", "HAAAAWKKKWAAAAS.",
+           "HAAAAAWKWAAAAAS.", "HAAAAAAWAAAAAAS.", "SSSSSSSSSSSSSSS.", "................"],
+    colors: p => ({ A:mix(p.seed, "#000000", 0.55), H:p.seed, S:mix(p.seed, "#000000", 0.75), W:p.seed, K:"#ffffff" }),
+  },
+  crack: {                                   // drawn over a damaged armored crystal
+    rows: ["................", "....K...........", ".....K.....K....", "....K.K...K.....",
+           "...K...K.K......", "........K.......", "................", "................"],
+    colors: () => ({ K:"#000000" }),
+  },
+  spark: { rows: [".W.", "WAW", ".W."], colors: (p, v) => ({ W:"#ffffff", A: v === "pierce" ? "#ff4f9a" : "#ffe14f" }) },
+  mini:  { rows: ["HAAAAH", "SSSSSS"], colors: p => ({ A:p.pad, H:p.padHi, S:mix(p.pad, "#000000", 0.5) }) },
+  wallTile: {
+    rows: ["HHHHHHH.", "HAAAAAS.", "HABAAAS.", "HAAAAAS.", "SSSSSSS.", "HHH.HHHH", "AAS.HAAA", "SSS.SSSS"],
+    colors: p => ({ A:p.wall, H:p.wallHi, S:mix(p.wall, "#000000", 0.5), B:"#ffffff" }),
+  },
+};
+function mix(a, b, t) {
+  const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
+  const ch = s => Math.round(((pa >> s) & 255) * (1 - t) + ((pb >> s) & 255) * t);
+  return "#" + ((1 << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).slice(1);
+}
+
+const spriteCache = new Map();
+function sprite(name, p, flip, variant) {
+  const k = name + "|" + p.id + "|" + (flip ? 1 : 0) + "|" + (variant || "");
+  let c = spriteCache.get(k);
+  if (c) return c;
+  const def = SPR[name];
+  const w = Math.max(...def.rows.map(r => r.length));
+  const colors = def.colors(p, variant);
+  c = document.createElement("canvas");
+  c.width = w; c.height = def.rows.length;
+  const g = c.getContext("2d");
+  def.rows.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      const col = colors[row[x]];
+      if (!col) continue;
+      g.fillStyle = col;
+      g.fillRect(flip ? w - 1 - x : x, y, 1, 1);
+    }
+  });
+  spriteCache.set(k, c);
+  return c;
+}
+
+// ---------- 3x5 pixel font ----------
+const FONT = {
+  "0":"111101101101111","1":"010110010010111","2":"111001111100111","3":"111001111001111",
+  "4":"101101111001001","5":"111100111001111","6":"111100111101111","7":"111001010010010",
+  "8":"111101111101111","9":"111101111001111",
+  "A":"010101111101101","B":"110101110101110","C":"011100100100011","D":"110101101101110",
+  "E":"111100110100111","F":"111100110100100","G":"011100101101011","H":"101101111101101",
+  "I":"111010010010111","J":"001001001101010","K":"101101110101101","L":"100100100100111",
+  "M":"101111111101101","N":"110101101101101","O":"010101101101010","P":"110101110100100",
+  "Q":"010101101110011","R":"110101110101101","S":"011100010001110","T":"111010010010010",
+  "U":"101101101101111","V":"101101101101010","W":"101101111111101","X":"101101010101101",
+  "Y":"101101010010010","Z":"111001010100111",
+  "-":"000000111000000",".":"000000000000010",":":"000010000010000","!":"010010010000010",
+  "+":"000010111010000","/":"001001010100100","'":"010010000000000",
+};
+function text(str, x, y, color, sc = 1, align = "left") {
+  str = String(str).toUpperCase();
+  const w = str.length * 4 * sc - sc;
+  if (align === "center") x = Math.round(x - w / 2);
+  else if (align === "right") x = x - w;
+  ctx.fillStyle = color;
+  for (let i = 0; i < str.length; i++) {
+    const g = FONT[str[i]];
+    if (!g) continue;
+    for (let p = 0; p < 15; p++) {
+      if (g[p] === "1") ctx.fillRect(x + i * 4 * sc + (p % 3) * sc, y + Math.floor(p / 3) * sc, sc, sc);
+    }
+  }
+}
+
+// ---------- audio (Web Audio chiptune blips) ----------
+let actx = null, muted = false, noiseBuf = null;
+try { muted = localStorage.getItem("arcade.muted") === "1"; } catch (e) {}
+function unlockAudio() {
+  try {
+    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === "suspended") actx.resume();
+  } catch (e) {}
+}
+function tone(freq, dur, type = "square", vol = 0.05, slideTo = null, delay = 0) {
+  if (!actx || muted) return;
+  const t = actx.currentTime + delay;
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(freq, t);
+  if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(actx.destination);
+  o.start(t); o.stop(t + dur + 0.02);
+}
+function noise(dur, vol = 0.12, freq = 2000) {
+  if (!actx || muted) return;
+  if (!noiseBuf) {
+    noiseBuf = actx.createBuffer(1, Math.floor(actx.sampleRate * 0.6), actx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const t = actx.currentTime;
+  const src = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
+  src.buffer = noiseBuf; f.type = "lowpass"; f.frequency.value = freq;
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(f).connect(g).connect(actx.destination);
+  src.start(t); src.stop(t + dur);
+}
+// Original sounds: glassy pings for crystals, a low "bonk" for the deflector.
+const TIER_NOTE = [0, 523, 659, 784, 1047];
+const sfx = {
+  paddle: () => { tone(196, 0.07, "square", 0.06, 150); tone(392, 0.05, "triangle", 0.05); },
+  wall:   () => tone(140, 0.03, "triangle", 0.06),
+  crystal: t => { const f = TIER_NOTE[t] || 600; tone(f, 0.09, "triangle", 0.07); tone(f * 2, 0.06, "sine", 0.03, null, 0.02); },
+  clank:  () => { tone(900, 0.04, "square", 0.03, 700); noise(0.04, 0.06, 4000); },
+  thud:   () => tone(90, 0.06, "square", 0.05, 70),
+  seed:   () => [880, 1175, 1568].forEach((f, i) => tone(f, 0.08, "sine", 0.05, null, i * 0.05)),
+  serve:  () => tone(330, 0.08, "square", 0.04, 660),
+  capsule: () => [440, 660, 990].forEach((f, i) => tone(f, 0.06, "square", 0.04, null, i * 0.05)),
+  lose:   () => { tone(400, 0.5, "sawtooth", 0.05, 60); noise(0.4, 0.12, 900); },
+  creep:  () => { noise(0.3, 0.12, 300); tone(60, 0.3, "square", 0.05, 45); },
+  speed:  () => tone(700, 0.12, "sine", 0.03, 1400),
+  life:   () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.1, "square", 0.04, null, i * 0.08)),
+  clear:  () => [523, 784, 659, 1047, 1319].forEach((f, i) => tone(f, 0.12, "triangle", 0.07, null, i * 0.09)),
+  blip:   () => tone(1200, 0.03, "square", 0.025),
+  over:   () => [523, 415, 349, 262].forEach((f, i) => tone(f, 0.28, "triangle", 0.07, null, i * 0.24)),
+};
+
+// ---------- back to the arcade hub ----------
+// When this file sits in a "games" folder next to the hub's index.html, a back
+// arrow appears top-left on the title and game-over screens.
+const ARCADE_HOME = "../index.html";
+const inArcade = /\/games\/[^\/]*$/.test(location.pathname);
+function goHome() {
+  window.arcadeWant = "index.html";             // the Scriptable launcher watches this and opens the hub
+  try { location.href = ARCADE_HOME; } catch (e) {}
+}
+
+// ---------- high scores ----------
+function loadScores() {
+  try {
+    const a = JSON.parse(localStorage.getItem(SCORE_KEY) || "[]");
+    return Array.isArray(a) ? a.filter(n => typeof n === "number").slice(0, 5) : [];
+  } catch (e) { return []; }
+}
+function saveScore(s) {
+  scores.push(s);
+  scores.sort((a, b) => b - a);
+  scores = scores.slice(0, 5);
+  try { localStorage.setItem(SCORE_KEY, JSON.stringify(scores)); } catch (e) {}
+}
+
+// ---------- shared world board ----------
+// Each finished game goes into an outbox in localStorage. At game over this
+// game posts it to the shared board right away and saves a copy of the top 10,
+// so the world record shows even when offline. Scores played offline wait in
+// the outbox; this game or the arcade hub posts them once back online.
+const OUTBOX_KEY = "arcade." + GAME_ID + ".outbox";
+const WORLD_KEY = "arcade." + GAME_ID + ".world";
+const OUTBOX_MAX = 20;
+let playStart = Date.now();
+function queueForWorld(s) {
+  if (!(s > 0)) return;
+  try {
+    let box = JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]");
+    if (!Array.isArray(box)) box = [];
+    box.push({ s, secs: Math.max(1, Math.round((Date.now() - playStart) / 1000)), t: Date.now() });
+    box.sort((a, b) => b.s - a.s);
+    localStorage.setItem(OUTBOX_KEY, JSON.stringify(box.slice(0, OUTBOX_MAX)));
+  } catch (e) {}
+}
+function loadWorldBest() {
+  try {
+    const a = JSON.parse(localStorage.getItem(WORLD_KEY) || "[]");
+    return Array.isArray(a) && a[0] && typeof a[0].s === "number" ? { n: String(a[0].n || "???").slice(0, 3), s: a[0].s } : null;
+  } catch (e) { return null; }
+}
+let worldBest = loadWorldBest();
+const worldLine = () => "WORLD RECORD " + worldBest.n + " " + String(worldBest.s).padStart(6, "0");
+
+// Address of the leaderboard Worker (the same as LEADERBOARD_URL in the hub,
+// see server/SETUP.md). Leave it "" to keep this game offline.
+const LEADERBOARD_URL = "https://arcade-board.ft8c8stpzf.workers.dev";
+const BOARD_TIMEOUT = 8;            // seconds before giving up on the board
+let worldBusy = false, beatWorld = false;
+function readPlayer() {
+  try { const v = localStorage.getItem("arcade.player") || ""; return /^[A-Z]{3}$/.test(v) ? v : ""; } catch (e) { return ""; }
+}
+function readOutbox() {
+  try {
+    const a = JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]");
+    return Array.isArray(a) ? a.filter(e => e && typeof e.s === "number" && e.s > 0) : [];
+  } catch (e) { return []; }
+}
+async function boardCall(path, opts) {
+  const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = setTimeout(() => { if (ctl) ctl.abort(); }, BOARD_TIMEOUT * 1000);
+  try {
+    const r = await fetch(LEADERBOARD_URL.replace(/\/+$/, "") + path,
+      Object.assign({ cache: "no-store", signal: ctl ? ctl.signal : undefined }, opts));
+    let body = null;
+    try { body = await r.json(); } catch (e) {}
+    return { status: r.status, body };
+  } finally { clearTimeout(timer); }
+}
+// Post this game's queued scores (needs initials, set in the hub), then fetch
+// the latest world top 10. Offline or failing: the outbox waits for next time.
+async function syncWorld() {
+  if (!LEADERBOARD_URL || worldBusy) return;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+  worldBusy = true;
+  try {
+    const name = readPlayer(), box = readOutbox().sort((a, b) => b.s - a.s);
+    if (name && box.length) {
+      const send = box.slice(0, 5);
+      // text/plain keeps this a "simple" request, so no CORS preflight is needed
+      const r = await boardCall("/submit", { method: "POST", headers: { "Content-Type": "text/plain" },
+        body: JSON.stringify({ game: GAME_ID, name, scores: send.map(e => ({ s: Math.round(e.s), secs: Math.round(e.secs || 0) })) }) });
+      if (r.status > 0 && r.status < 500 && r.status !== 429) {        // accepted, or turned down for good
+        const sent = new Set(send.map(e => e.t));
+        try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(readOutbox().filter(e => !sent.has(e.t)))); } catch (e) {}
+      }
+    }
+    const r = await boardCall("/top?games=" + GAME_ID, { method: "GET" });
+    const list = r.status === 200 && r.body && r.body.games && r.body.games[GAME_ID];
+    if (Array.isArray(list)) {
+      const clean = list.filter(e => e && typeof e.s === "number").map(e => ({ n: String(e.n || "???").slice(0, 3), s: e.s }));
+      try { localStorage.setItem(WORLD_KEY, JSON.stringify(clean)); } catch (e) {}
+      worldBest = loadWorldBest();
+    }
+  } catch (e) {}
+  worldBusy = false;
+}
+syncWorld();
+
+// ---------- levels ----------
+// 14 columns. 1-4 = crystal tiers (4 is worth most), A = armored (2 hits),
+// B = armored (3 hits), X = obsidian (unbreakable), S = seed crystal (frees a spark).
+// Modes: wall (plain), geode (seed crystals), twin (two sparks), creep (wall moves down).
+const LAYOUTS = [
+  { name:"FIRST LIGHT", mode:"wall", rows:[
+    "44444444444444", "44444444444444", "33333333333333", "33333333333333",
+    "22222222222222", "22222222222222", "11111111111111", "11111111111111"] },
+  { name:"GEODE", mode:"geode", rows:[
+    "....AAAAAA....", "..AA444444AA..", ".A3333S33333A.", "A222222222222A",
+    "A1111S11S1111A", ".A2222222222A.", "..AA111111AA..", "....AAAAAA...."] },
+  { name:"TWIN SPARK", mode:"twin", rows:[
+    "44.44.44.44.44", "33.33.33.33.33", "33.33.33.33.33", "..............",
+    "22222222222222", "2X2222222222X2", "11111111111111", "11111111111111"] },
+  { name:"CREEPING WALL", mode:"creep", rows:[
+    "4444XX44XX4444", "44444444444444", "33333333333333", "3BB33333333BB3",
+    "22222222222222", "11111111111111"] },
+  { name:"SPIRE", mode:"wall", rows:[
+    "......44......", ".....4444.....", "....333333....", "...33333333...",
+    "..2222222222..", ".222222222222.", "11111111111111", "XXXX..XX..XXXX"] },
+  { name:"DEEP GEODE", mode:"geode", rows:[
+    "AAAAAAAAAAAAAA", "4S4444444444S4", "33333333333333", "BBBB222222BBBB",
+    "2222S2222S2222", "11111111111111"] },
+  { name:"TWIN TOWERS", mode:"twin", rows:[
+    "X444444444444X", "X333333333333X", "X2AAAAAAAAAA2X", "X222222222222X",
+    "X111111111111X", "..............", "11111111111111"] },
+  { name:"GLACIER", mode:"creep", rows:[
+    "44444444444444", "4..4..44..4..4", "33333333333333", "3..3..33..3..3",
+    "22222222222222", "2..2..22..2..2", "11111111111111"] },
+];
+const MODE_LINE = {
+  wall: "SHATTER EVERY CRYSTAL",
+  geode: "BREAK SEEDS TO FREE SPARKS",
+  twin: "TWO SPARKS AT ONCE",
+  creep: "THE WALL IS CREEPING DOWN",
+};
+const TIER_POINTS = [0, 10, 20, 40, 70];
+const CAPSULES = {
+  W: { color:"#4fd8ff", name:"WIDE" },
+  S: { color:"#7dff4f", name:"SLOW" },
+  T: { color:"#ff9a3c", name:"TRIPLE" },
+  P: { color:"#ff4f9a", name:"PIERCE" },
+  L: { color:"#ffffff", name:"1UP" },
+};
+
+// ---------- game state ----------
+let state = "title", paused = false, time = 0;
+let score = 0, lives = 3, level = 1, nextLife = EXTRA_LIFE_EVERY;
+let scores = loadScores(), hi = scores[0] || 0, isBest = false;
+let grid = [], gridY = GRID_Y, layout = LAYOUTS[0];
+let balls = [], capsules = [], particles = [], popups = [];
+let pad = { x: W / 2 - PAD_W / 2, w: PAD_W };
+let serving = false, serveTimer = 0;
+let boostSteps = 0, paddleHits = 0, hitTop = false, hitCeiling = false;
+let wideTimer = 0, slowTimer = 0, pierceTimer = 0;
+let creepTimer = 0, dieTimer = 0, clearTimer = 0, goTimer = 0;
+let bannerText = "", bannerSub = "", bannerTimer = 0, sinceBreak = 0;
+let touchDX = 0, ptr = null;
+const keys = {};
+
+const pal = () => PALETTES[(level - 1) % PALETTES.length];
+const demo = () => state === "title";
+
+// ---------- crystal wall ----------
+function buildLevel() {
+  layout = LAYOUTS[(level - 1) % LAYOUTS.length];
+  const loop = Math.floor((level - 1) / LAYOUTS.length);
+  grid = layout.rows.map(row => {
+    const out = [];
+    for (let c = 0; c < COLS; c++) {
+      const ch = row[c] || ".";
+      let b = null;
+      if (ch >= "1" && ch <= "4") {
+        const tier = +ch;
+        b = { kind: "crystal", tier, hp: tier === 4 && loop > 0 ? 2 : 1 };
+      } else if (ch === "A") b = { kind: "armored", tier: 0, hp: 2 + (loop > 1 ? 1 : 0) };
+      else if (ch === "B") b = { kind: "armored", tier: 0, hp: 3 };
+      else if (ch === "X") b = { kind: "obsidian", tier: 0, hp: Infinity };
+      else if (ch === "S") b = { kind: "seed", tier: 0, hp: 1 };
+      if (b) { b.maxHp = b.hp; b.flash = 0; }
+      out.push(b);
+    }
+    return out;
+  });
+  gridY = GRID_Y;
+  creepTimer = creepSecs();
+}
+const creepSecs = () => Math.max(7, CREEP_SECS - Math.floor((level - 1) / LAYOUTS.length) * 3);
+function breakableLeft() {
+  let n = 0;
+  for (const row of grid) for (const b of row) if (b && b.kind !== "obsidian") n++;
+  return n;
+}
+function cellAt(px, py) {
+  const c = Math.floor((px - FIELD_L) / BRICK_W), r = Math.floor((py - gridY) / BRICK_H);
+  if (r < 0 || r >= grid.length || c < 0 || c >= COLS) return null;
+  return grid[r][c] ? { r, c, b: grid[r][c] } : null;
+}
+function bricksTouching(x, y) {
+  const out = [];
+  for (const [px, py] of [[x, y], [x + BALL - 1, y], [x, y + BALL - 1], [x + BALL - 1, y + BALL - 1]]) {
+    const h = cellAt(px, py);
+    if (h && !out.some(o => o.r === h.r && o.c === h.c)) out.push(h);
+  }
+  return out;
+}
+function lowestBrickBottom() {
+  for (let r = grid.length - 1; r >= 0; r--) if (grid[r].some(b => b)) return gridY + (r + 1) * BRICK_H;
+  return gridY;
+}
+
+// ---------- speed ----------
+function baseSpeed() { return Math.min(SPEED_START + (level - 1) * SPEED_PER_LEVEL, SPEED_LEVEL_CAP); }
+function curSpeed() {
+  let s = baseSpeed() * (1 + boostSteps * SPEED_BOOST);
+  if (slowTimer > 0) s *= SLOW_FACTOR;
+  return Math.min(s, SPEED_MAX);
+}
+function speedUp() {
+  if (boostSteps >= 4) return;
+  boostSteps++;
+  if (!demo()) sfx.speed();
+}
+// keep each spark at the current speed and never too flat or too steep
+function steer(b) {
+  const len = Math.hypot(b.vx, b.vy) || 1;
+  let nx = b.vx / len, ny = b.vy / len;
+  if (Math.abs(ny) < 0.34) { ny = (ny < 0 ? -1 : 1) * 0.34; nx = (nx < 0 ? -1 : 1) * Math.sqrt(1 - ny * ny); }
+  if (Math.abs(nx) < 0.1) { nx = (nx < 0 ? -1 : 1) * 0.1; ny = (ny < 0 ? -1 : 1) * Math.sqrt(1 - nx * nx); }
+  const s = curSpeed();
+  b.vx = nx * s; b.vy = ny * s;
+}
+function launchAt(b, deg) {
+  const a = deg * Math.PI / 180;
+  b.vx = Math.sin(a); b.vy = -Math.cos(a);
+  steer(b);
+}
+
+// ---------- effects ----------
+function explode(x, y, color, n = 12, spd = 50) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, v = spd * (0.3 + Math.random());
+    particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.35 + Math.random() * 0.45, color });
+  }
+}
+function shards(x, y, color) {                 // falling glass shards
+  for (let i = 0; i < 8; i++) {
+    particles.push({ x: x + Math.random() * 14, y: y + Math.random() * 6, vx: (Math.random() - 0.5) * 50,
+      vy: -20 - Math.random() * 30, g: 160, life: 0.5 + Math.random() * 0.4, color });
+  }
+}
+function popup(x, y, txt) {
+  while (popups.some(q => Math.abs(q.y - y) < 7 && Math.abs(q.x - x) < 40)) y -= 8;   // stack, don't overlap
+  popups.push({ x, y, text: String(txt), life: 1 });
+}
+function updateParticles(dt) {
+  for (const p of particles) { p.x += p.vx * dt; p.y += p.vy * dt; if (p.g) p.vy += p.g * dt; p.life -= dt; }
+  particles = particles.filter(p => p.life > 0);
+  for (const p of popups) { p.y -= 10 * dt; p.life -= dt; }
+  popups = popups.filter(p => p.life > 0);
+}
+
+function addScore(n) {
+  if (demo()) return;
+  score += n;
+  if (score > hi) hi = score;
+  if (score >= nextLife) {
+    nextLife += EXTRA_LIFE_EVERY;
+    lives = Math.min(lives + 1, 6);
+    sfx.life();
+    popup(pad.x + pad.w / 2, PAD_Y - 10, "EXTRA LIFE");
+  }
+}
+const multiplier = () => Math.min(balls.length, 3);
+
+// ---------- hitting crystals ----------
+function hitBrick(h, ball, full) {
+  const b = h.b, p = pal();
+  const bx = FIELD_L + h.c * BRICK_W, by = gridY + h.r * BRICK_H;
+  if (b.kind === "obsidian") { b.flash = 0.12; if (!demo()) sfx.thud(); return; }
+  b.hp -= full ? b.hp : 1;
+  if (b.hp > 0) { b.flash = 0.12; if (!demo()) sfx.clank(); return; }
+  grid[h.r][h.c] = null;
+  sinceBreak = 0;
+  const color = b.kind === "crystal" ? p["t" + b.tier] : b.kind === "armored" ? p.arm : p.seed;
+  shards(bx, by, color);
+  explode(bx + 8, by + 4, "#ffffff", 4, 30);
+  let pts = b.kind === "crystal" ? TIER_POINTS[b.tier] : b.kind === "armored" ? 30 * b.maxHp : 100;
+  pts *= multiplier();
+  addScore(pts);
+  if (b.kind === "seed") {
+    if (!demo()) { sfx.seed(); popup(bx + 8, by, pts); }
+    if (balls.length < MAX_SPARKS) {
+      const nb = { x: bx + 6, y: by + 2, vx: 0, vy: 0, trail: [] };
+      launchAt(nb, (Math.random() < 0.5 ? -1 : 1) * (20 + Math.random() * 30));
+      if (Math.random() < 0.5) nb.vy = -nb.vy;
+      balls.push(nb);
+    }
+  } else if (!demo()) sfx.crystal(b.kind === "crystal" ? b.tier : 2);
+  if (b.kind === "crystal" && b.tier === 4 && !hitTop) { hitTop = true; speedUp(); }
+  if (!demo() && b.kind !== "seed" && Math.random() < CAPSULE_CHANCE) dropCapsule(bx + 2, by + 1);
+}
+function dropCapsule(x, y) {
+  if (capsules.length >= 3) return;
+  const r = Math.random();
+  const type = r < 0.04 ? "L" : r < 0.3 ? "W" : r < 0.55 ? "S" : r < 0.8 ? "T" : "P";
+  capsules.push({ x, y, type });
+}
+
+// ---------- sparks ----------
+function moveBall(b, dt) {
+  const dx = b.vx * dt, dy = b.vy * dt;
+  const n = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 1.5));
+  const sx = dx / n, sy = dy / n;
+  const pierce = pierceTimer > 0;
+  for (let i = 0; i < n; i++) {
+    // --- horizontal ---
+    b.x += sx;
+    if (b.x < FIELD_L) { b.x = FIELD_L; b.vx = Math.abs(b.vx); if (!demo()) sfx.wall(); }
+    else if (b.x + BALL > FIELD_R) { b.x = FIELD_R - BALL; b.vx = -Math.abs(b.vx); if (!demo()) sfx.wall(); }
+    let hits = bricksTouching(b.x, b.y);
+    if (hits.length) {
+      if (pierce) {
+        let bounce = false;
+        for (const h of hits) { if (h.b.kind === "obsidian") bounce = true; hitBrick(h, b, true); }
+        if (bounce) { b.x -= sx; b.vx = -b.vx; }
+      } else { b.x -= sx; b.vx = -b.vx; hitBrick(hits[0], b, false); }
+      steer(b);
+      return;                                    // one hit per frame per spark keeps it tidy
+    }
+    // --- vertical ---
+    const prevBottom = b.y + BALL;
+    b.y += sy;
+    if (b.y < FIELD_T) {
+      b.y = FIELD_T; b.vy = Math.abs(b.vy); if (!demo()) sfx.wall();
+      if (!hitCeiling) { hitCeiling = true; speedUp(); }
+    }
+    hits = bricksTouching(b.x, b.y);
+    if (hits.length) {
+      if (pierce) {
+        let bounce = false;
+        for (const h of hits) { if (h.b.kind === "obsidian") bounce = true; hitBrick(h, b, true); }
+        if (bounce) { b.y -= sy; b.vy = -b.vy; }
+      } else { b.y -= sy; b.vy = -b.vy; hitBrick(hits[0], b, false); }
+      steer(b);
+      return;
+    }
+    // --- deflector ---
+    if (b.vy > 0 && b.y + BALL >= PAD_Y && prevBottom <= PAD_Y + 2 &&
+        b.x + BALL > pad.x - 1 && b.x < pad.x + pad.w + 1) {
+      b.y = PAD_Y - BALL;
+      const off = clamp((b.x + BALL / 2 - (pad.x + pad.w / 2)) / (pad.w / 2), -1, 1);
+      launchAt(b, off * 62);
+      paddleHits++;
+      if (paddleHits === 4 || paddleHits === 12) speedUp();
+      if (!demo()) sfx.paddle();
+      explode(b.x + 1, PAD_Y, pal().padHi, 3, 25);
+      return;
+    }
+  }
+}
+function updateBalls(dt) {
+  for (const b of balls) {
+    b.trail.unshift({ x: b.x, y: b.y });
+    if (b.trail.length > 3) b.trail.pop();
+    steer(b);
+    moveBall(b, dt);
+  }
+  balls = balls.filter(b => b.y < H + 4);
+}
+
+// ---------- deflector ----------
+function updatePad(dt) {
+  let dx = touchDX;
+  touchDX = 0;
+  const kx = ((keys.ArrowRight || keys.KeyD) ? 1 : 0) - ((keys.ArrowLeft || keys.KeyA) ? 1 : 0);
+  dx += kx * KEY_SPEED * dt;
+  const want = wideTimer > 0 ? PAD_W_WIDE : PAD_W;
+  if (pad.w !== want) {                          // grow or shrink around the middle
+    const mid = pad.x + pad.w / 2;
+    pad.w += Math.sign(want - pad.w) * Math.min(Math.abs(want - pad.w), 60 * dt);
+    pad.x = mid - pad.w / 2;
+  }
+  pad.x = clamp(pad.x + dx, FIELD_L, FIELD_R - pad.w);
+}
+function autoPad(dt) {                           // attract mode: follow the lowest spark
+  let target = null;
+  for (const b of balls) if (b.vy > 0 && (!target || b.y > target.y)) target = b;
+  if (!target) return;
+  const want = target.x + 1 - pad.w / 2 + Math.sin(time * 1.3) * 9;
+  pad.x = clamp(pad.x + clamp(want - pad.x, -170 * dt, 170 * dt), FIELD_L, FIELD_R - pad.w);
+}
+
+// ---------- serving ----------
+function startServe() {
+  serving = true; serveTimer = 0;
+  balls = [{ x: 0, y: PAD_Y - BALL, vx: 0, vy: 0, trail: [], stuck: true }];
+  boostSteps = 0; paddleHits = 0; hitTop = false; hitCeiling = false;
+  sinceBreak = 0;
+}
+function updateServe(dt) {
+  serveTimer += dt;
+  const b = balls[0];
+  b.x = pad.x + pad.w / 2 - 1; b.y = PAD_Y - BALL; b.trail = [];
+  const held = (ptr || keys.Space || keys.ArrowUp || keys.KeyW) && serveTimer > SERVE_DELAY;
+  if (held || serveTimer > AUTO_SERVE) {
+    serving = false; b.stuck = false;
+    const lean = (Math.random() < 0.5 ? -1 : 1) * (12 + Math.random() * 14);
+    launchAt(b, lean);
+    if (layout.mode === "twin") {
+      const b2 = { x: b.x, y: b.y, vx: 0, vy: 0, trail: [] };
+      launchAt(b2, -lean);
+      balls.push(b2);
+    }
+    sfx.serve();
+  }
+}
+
+// ---------- capsules ----------
+function updateCapsules(dt) {
+  for (const c of capsules) {
+    c.y += CAPSULE_FALL * dt;
+    if (overlap(c.x, c.y, 12, 6, pad.x, PAD_Y, pad.w, PAD_H)) { c.got = true; collect(c.type); }
+  }
+  capsules = capsules.filter(c => !c.got && c.y < H);
+}
+function collect(type) {
+  sfx.capsule();
+  addScore(50);
+  popup(pad.x + pad.w / 2, PAD_Y - 12, CAPSULES[type].name);
+  if (type === "W") wideTimer = WIDE_SECS;
+  else if (type === "S") slowTimer = SLOW_SECS;
+  else if (type === "P") pierceTimer = PIERCE_SECS;
+  else if (type === "L") { lives = Math.min(lives + 1, 6); sfx.life(); }
+  else if (type === "T") {
+    const extra = [];
+    for (const b of balls) {
+      if (balls.length + extra.length >= MAX_SPARKS) break;
+      for (const turn of [-25, 25]) {
+        if (balls.length + extra.length >= MAX_SPARKS) break;
+        const a = Math.atan2(b.vx, -b.vy) + turn * Math.PI / 180;
+        const nb = { x: b.x, y: b.y, vx: Math.sin(a), vy: -Math.cos(a), trail: [] };
+        steer(nb); extra.push(nb);
+      }
+    }
+    balls.push(...extra);
+  }
+}
+
+// ---------- flow ----------
+function showBanner(a, b, t = 2) { bannerText = a; bannerSub = b; bannerTimer = t; }
+function resetPowers() { wideTimer = slowTimer = pierceTimer = 0; capsules = []; }
+function startLevel() {
+  buildLevel(); resetPowers(); startServe();
+  showBanner("LEVEL " + level, layout.name + " - " + MODE_LINE[layout.mode], 2.4);
+  state = "play";
+}
+function startGame() {
+  playStart = Date.now(); worldBest = loadWorldBest();
+  score = 0; lives = 3; level = 1; nextLife = EXTRA_LIFE_EVERY; isBest = false;
+  particles = []; popups = []; paused = false;
+  pad = { x: W / 2 - PAD_W / 2, w: PAD_W };
+  startLevel();
+}
+function loseLife() {
+  state = "dying"; dieTimer = 1.3; resetPowers();
+  explode(pad.x + pad.w / 2, PAD_Y + 2, pal().pad, 30, 60);
+  explode(pad.x + pad.w / 2, PAD_Y + 2, "#ffffff", 12, 30);
+  sfx.lose();
+}
+function levelClear() {
+  state = "clear"; clearTimer = 2.2;
+  const bonus = 500 * Math.min(level, 10);
+  addScore(bonus);
+  showBanner("WALL SHATTERED!", "BONUS " + bonus, 2.2);
+  sfx.clear();
+}
+function gameOver() {
+  state = "gameover"; goTimer = 1.5;
+  isBest = score > 0 && score >= (scores[0] || 0);
+  saveScore(score);
+  worldBest = loadWorldBest();
+  beatWorld = !!(worldBest && score > worldBest.s);
+  queueForWorld(score);
+  syncWorld();
+  sfx.over();
+}
+function startAttract() {
+  level = 1; buildLevel(); resetPowers();
+  pad = { x: W / 2 - PAD_W / 2, w: PAD_W };
+  balls = [{ x: W / 2, y: 180, vx: 0, vy: 0, trail: [] }];
+  launchAt(balls[0], 30);
+  boostSteps = 0; paddleHits = 0; hitTop = hitCeiling = false;
+}
+
+// ---------- main update ----------
+function update(dt) {
+  time += dt;
+  updateParticles(dt);
+  if (bannerTimer > 0) bannerTimer -= dt;
+  for (const row of grid) for (const b of row) if (b && b.flash > 0) b.flash -= dt;
+  if (state !== "play") touchDX = 0;
+
+  if (state === "title" || state === "gameover") {
+    if (state === "gameover") goTimer -= dt;
+    if (state === "title") {
+      autoPad(dt);
+      updateBalls(dt);
+      if (!balls.length || breakableLeft() === 0) startAttract();
+    }
+    return;
+  }
+  if (state === "dying") {
+    dieTimer -= dt;
+    if (dieTimer <= 0) {
+      lives--;
+      if (lives <= 0) gameOver();
+      else { state = "play"; pad.w = PAD_W; pad.x = clamp(pad.x, FIELD_L, FIELD_R - pad.w); startServe(); }
+    }
+    return;
+  }
+  if (state === "clear") {
+    clearTimer -= dt;
+    updatePad(dt);
+    if (clearTimer <= 0) { level++; startLevel(); }
+    return;
+  }
+
+  // --- play ---
+  updatePad(dt);
+  if (wideTimer > 0) wideTimer -= dt;
+  if (slowTimer > 0) slowTimer -= dt;
+  if (pierceTimer > 0) pierceTimer -= dt;
+  if (serving) updateServe(dt);
+  else {
+    sinceBreak += dt;
+    updateBalls(dt);
+    if (sinceBreak > 15 && balls.length) {       // stuck in a loop? give the sparks a nudge
+      sinceBreak = 0;
+      for (const b of balls) { const a = Math.atan2(b.vx, -b.vy) + (Math.random() - 0.5) * 0.8; b.vx = Math.sin(a); b.vy = -Math.cos(a); steer(b); }
+    }
+  }
+  updateCapsules(dt);
+
+  if (layout.mode === "creep" && !serving) {
+    creepTimer -= dt;
+    if (creepTimer <= 0) {
+      creepTimer = creepSecs();
+      if (lowestBrickBottom() + BRICK_H <= CREEP_LIMIT) {
+        gridY += BRICK_H; sfx.creep();
+        for (const b of balls) if (bricksTouching(b.x, b.y).length) b.y = Math.min(b.y + BRICK_H, PAD_Y - BALL - 1);
+      }
+    }
+  }
+
+  if (breakableLeft() === 0) { balls = []; capsules = []; levelClear(); return; }
+  if (!serving && !balls.length) loseLife();
+}
+
+// ---------- drawing ----------
+function panel(x, y, w, h) { ctx.fillStyle = "rgba(0,0,0,0.78)"; ctx.fillRect(x, y, w, h); }
+
+function drawField(p) {
+  ctx.fillStyle = p.bg; ctx.fillRect(0, CELL, W, H - CELL);
+  ctx.fillStyle = p.dot;                         // faint dotted backdrop
+  for (let y = FIELD_T + 4; y < H; y += 12) for (let x = FIELD_L + 4 + ((y / 12) % 2) * 6; x < FIELD_R; x += 12) ctx.fillRect(x, y, 1, 1);
+  const tile = sprite("wallTile", p, false);
+  for (let y = CELL; y < H; y += CELL) { ctx.drawImage(tile, 0, y); ctx.drawImage(tile, FIELD_R, y); }
+  for (let x = CELL; x < FIELD_R; x += CELL) ctx.drawImage(tile, x, CELL);
+}
+function drawBricks(p) {
+  for (let r = 0; r < grid.length; r++) for (let c = 0; c < COLS; c++) {
+    const b = grid[r][c];
+    if (!b) continue;
+    const x = FIELD_L + c * BRICK_W, y = gridY + r * BRICK_H;
+    if (b.flash > 0) { ctx.fillStyle = "#ffffff"; ctx.fillRect(x, y, 15, 7); continue; }
+    if (b.kind === "crystal") {
+      ctx.drawImage(sprite("crystal", p, false, "t" + b.tier), x, y);
+      if (b.hp > 1) { ctx.fillStyle = "#ffffff"; ctx.fillRect(x + 7, y + 3, 1, 1); ctx.fillRect(x + 6, y + 2, 1, 1); ctx.fillRect(x + 8, y + 2, 1, 1); }
+    } else ctx.drawImage(sprite(b.kind, p, false), x, y);
+    if (b.kind === "armored" && b.hp < b.maxHp) ctx.drawImage(sprite("crack", p, b.hp === 1), x, y);
+    if (b.kind === "seed" && Math.floor(time * 4 + c) % 4 === 0) { ctx.fillStyle = "#ffffff"; ctx.fillRect(x + 7, y + 3, 1, 1); }
+  }
+}
+function drawPad(p) {
+  const x = Math.round(pad.x), w = Math.round(pad.w);
+  ctx.fillStyle = mix(p.pad, "#000000", 0.45); ctx.fillRect(x, PAD_Y + 1, w, PAD_H - 1);
+  ctx.fillStyle = p.pad; ctx.fillRect(x + 1, PAD_Y, w - 2, PAD_H - 1);
+  ctx.fillStyle = "#ffffff"; ctx.fillRect(x + 3, PAD_Y, w - 6, 1);
+  ctx.fillStyle = p.padHi;
+  ctx.fillRect(x, PAD_Y + 1, 3, PAD_H - 2); ctx.fillRect(x + w - 3, PAD_Y + 1, 3, PAD_H - 2);
+  for (let i = x + 6; i < x + w - 6; i += 4) ctx.fillRect(i, PAD_Y + 2, 2, 1);   // vents
+  if (pierceTimer > 0 && Math.floor(time * 8) % 2) { ctx.fillStyle = "#ff4f9a"; ctx.fillRect(x + w / 2 - 1, PAD_Y - 1, 2, 1); }
+}
+function drawCapsule(c) {
+  const k = CAPSULES[c.type], x = Math.round(c.x), y = Math.round(c.y);
+  ctx.fillStyle = k.color;
+  ctx.fillRect(x + 1, y, 10, 6); ctx.fillRect(x, y + 1, 12, 4);
+  ctx.fillStyle = "#ffffff"; ctx.fillRect(x + 2, y + 1, 2, 1);
+  const blink = Math.floor(time * 6) % 2;
+  text(c.type, x + 5, y + 1, blink ? "#000000" : "#333333");
+}
+
+function drawHUD(p) {
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, CELL);
+  const inGame = state === "play" || state === "dying" || state === "clear";
+  ctx.fillStyle = p.hud;
+  if (inGame) { ctx.fillRect(2, 1, 2, 5); ctx.fillRect(5, 1, 2, 5); }      // pause button
+  else if (inArcade) { ctx.fillRect(2, 4, 1, 1); ctx.fillRect(3, 3, 1, 3); ctx.fillRect(4, 2, 1, 5); ctx.fillRect(5, 4, 3, 1); }   // back to arcade
+  text(String(score).padStart(6, "0"), 11, 1, p.hud);
+  text("HI " + String(hi).padStart(6, "0"), W / 2, 1, "#ffffff", 1, "center");
+  if (state !== "title") {
+    const spare = Math.max(0, lives - 1);
+    for (let i = 0; i < Math.min(spare, 5); i++) ctx.drawImage(sprite("mini", p, false), W - 26 - i * 8, 3);
+  }
+  // speaker / mute button
+  ctx.fillStyle = muted ? "#777777" : "#ffffff";
+  ctx.fillRect(231, 3, 2, 3); ctx.fillRect(233, 2, 1, 5); ctx.fillRect(234, 1, 1, 7);
+  if (muted) { ctx.fillRect(236, 2, 1, 1); ctx.fillRect(237, 3, 1, 1); ctx.fillRect(238, 4, 1, 1); ctx.fillRect(237, 5, 1, 1); ctx.fillRect(236, 6, 1, 1); ctx.fillRect(238, 2, 1, 1); ctx.fillRect(238, 6, 1, 1); }
+  else { ctx.fillRect(236, 3, 1, 3); ctx.fillRect(238, 2, 1, 5); }
+}
+
+function draw() {
+  const p = pal();
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+  drawField(p);
+  drawBricks(p);
+  for (const c of capsules) drawCapsule(c);
+  if (state !== "dying" && state !== "gameover") drawPad(p);
+  const spr = sprite("spark", p, false, pierceTimer > 0 ? "pierce" : "");
+  for (const b of balls) {
+    ctx.globalAlpha = 0.35;
+    for (const t of b.trail) { ctx.fillStyle = pierceTimer > 0 ? "#ff4f9a" : "#ffe14f"; ctx.fillRect(Math.round(t.x) + 1, Math.round(t.y) + 1, 1, 1); }
+    ctx.globalAlpha = 1;
+    ctx.drawImage(spr, Math.round(b.x), Math.round(b.y));
+  }
+  for (const q of particles) { ctx.fillStyle = q.color; ctx.fillRect(Math.round(q.x), Math.round(q.y), 1, 1); }
+  for (const q of popups) text(q.text, q.x, Math.round(q.y), "#ffffff", 1, "center");
+
+  // power-up timers along the bottom edge
+  if (state === "play") {
+    let px = FIELD_L + 2;
+    for (const [t, k, max] of [[wideTimer, "W", WIDE_SECS], [slowTimer, "S", SLOW_SECS], [pierceTimer, "P", PIERCE_SECS]]) {
+      if (t <= 0) continue;
+      ctx.fillStyle = CAPSULES[k].color; ctx.fillRect(px, H - 3, Math.ceil(24 * t / max), 2);
+      px += 28;
+    }
+    if (multiplier() > 1) text("X" + multiplier(), FIELD_R - 3, H - 8, "#ffffff", 1, "right");
+  }
+
+  drawHUD(p);
+
+  if (state === "title") {
+    panel(16, 60, 208, 176);
+    text("PRISM", W / 2, 70, p.t4, 4, "center");
+    text("POUNDER", W / 2, 94, p.t1, 4, "center");
+    text("A CRYSTAL-SHATTERING ARCADE GAME", W / 2, 120, "#ffffff", 1, "center");
+    if (Math.floor(time * 2) % 2 === 0) text("TOUCH TO PLAY", W / 2, 134, p.hud, 2, "center");
+    text("DRAG ANYWHERE TO MOVE", W / 2, 154, "#cccccc", 1, "center");
+    text("HOLD A FINGER DOWN TO LAUNCH", W / 2, 162, "#cccccc", 1, "center");
+    text("KEYBOARD: ARROWS + SPACE", W / 2, 170, "#cccccc", 1, "center");
+    text("TOP SCORES", W / 2, 184, p.t3, 1, "center");
+    for (let i = 0; i < 5; i++) {
+      const v = scores[i] != null ? String(scores[i]).padStart(6, "0") : "------";
+      text((i + 1) + ". " + v, W / 2, 193 + i * 7, "#ffffff", 1, "center");
+    }
+    if (worldBest) text(worldLine(), W / 2, 230, p.hud, 1, "center");
+  } else if (state === "gameover") {
+    panel(30, 92, 180, 96);
+    text("GAME OVER", W / 2, 104, p.t4, 3, "center");
+    text("SCORE " + score, W / 2, 130, "#ffffff", 2, "center");
+    if (isBest && Math.floor(time * 3) % 2 === 0) text("NEW HIGH SCORE!", W / 2, 150, p.hud, 1, "center");
+    if (beatWorld) text("BEATS THE WORLD RECORD!", W / 2, 158, p.t4, 1, "center");
+    if (goTimer <= 0) text("TOUCH TO PLAY AGAIN", W / 2, 170, "#cccccc", 1, "center");
+  } else if (bannerTimer > 0 && (state === "play" || state === "clear")) {
+    const y = Math.max(lowestBrickBottom() + 12, 150);
+    panel(10, y - 4, 220, 28);
+    text(bannerText, W / 2, y, "#ffffff", 2, "center");
+    text(bannerSub, W / 2, y + 14, p.hud, 1, "center");
+  }
+  if (paused) {
+    panel(50, 110, 140, 50);
+    text("PAUSED", W / 2, 120, p.hud, 3, "center");
+    text("TAP TO RESUME", W / 2, 144, "#ffffff", 1, "center");
+  }
+}
+
+// ---------- input ----------
+function toggleMute() {
+  muted = !muted;
+  try { localStorage.setItem("arcade.muted", muted ? "1" : "0"); } catch (e) {}
+}
+function togglePause() {
+  if (state === "title" || state === "gameover") return;
+  paused = !paused;
+}
+function toLogical(cx, cy) {
+  const r = cvs.getBoundingClientRect();
+  return { x: (cx - r.left) * W / r.width, y: (cy - r.top) * H / r.height };
+}
+window.addEventListener("pointerdown", e => {
+  unlockAudio();
+  const lp = toLogical(e.clientX, e.clientY);
+  if (lp.y >= -12 && lp.y < 18) {
+    if (lp.x > W - 26) { toggleMute(); return; }
+    if (lp.x < 26 && inArcade && (state === "title" || (state === "gameover" && goTimer <= 0))) { goHome(); return; }
+    if (lp.x < 26 && (state === "play" || state === "dying" || state === "clear")) { togglePause(); return; }
+  }
+  if (paused) { paused = false; return; }
+  if (state === "title" || (state === "gameover" && goTimer <= 0)) { startGame(); serveTimer = -0.3; }
+  ptr = { id: e.pointerId, x: e.clientX, y: e.clientY };
+}, { passive: false });
+window.addEventListener("pointermove", e => {
+  if (!ptr || e.pointerId !== ptr.id) return;
+  const r = cvs.getBoundingClientRect();
+  touchDX += (e.clientX - ptr.x) * W / r.width * SENS;
+  ptr.x = e.clientX; ptr.y = e.clientY;
+});
+const endPtr = e => { if (ptr && e.pointerId === ptr.id) ptr = null; unlockAudio(); };
+window.addEventListener("pointerup", endPtr);
+window.addEventListener("pointercancel", endPtr);
+window.addEventListener("touchend", unlockAudio);
+document.addEventListener("touchmove", e => e.preventDefault(), { passive: false });
+document.addEventListener("gesturestart", e => e.preventDefault());
+document.addEventListener("contextmenu", e => e.preventDefault());
+
+window.addEventListener("keydown", e => {
+  unlockAudio();
+  keys[e.code] = true;
+  if (e.code === "KeyM") toggleMute();
+  if (e.code === "Escape" && inArcade && (state === "title" || (state === "gameover" && goTimer <= 0))) { goHome(); return; }
+  if (e.code === "KeyP" || e.code === "Escape") togglePause();
+  if ((e.code === "Enter" || e.code === "Space") && (state === "title" || (state === "gameover" && goTimer <= 0))) { startGame(); serveTimer = -0.3; }
+  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
+});
+window.addEventListener("keyup", e => { keys[e.code] = false; });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && (state === "play" || state === "dying" || state === "clear")) paused = true;
+});
+
+// ---------- Home Screen icon (generated from the crystal and spark sprites) ----------
+(function makeIcon() {
+  try {
+    const c = document.createElement("canvas");
+    c.width = c.height = 180;
+    const g = c.getContext("2d");
+    g.imageSmoothingEnabled = false;
+    const p = PALETTES[0];
+    g.fillStyle = p.bg; g.fillRect(0, 0, 180, 180);
+    const tiers = ["t4", "t3", "t2"];
+    for (let r = 0; r < 3; r++) for (let i = 0; i < 3; i++) {
+      if (r === 2 && i === 1) continue;
+      g.drawImage(sprite("crystal", p, false, tiers[r]), 6 + i * 56, 14 + r * 30, 64, 32);
+    }
+    g.drawImage(sprite("spark", p, false), 78, 112, 24, 24);
+    g.fillStyle = p.padHi; g.fillRect(44, 150, 92, 16);
+    g.fillStyle = p.pad; g.fillRect(56, 150, 68, 16);
+    g.fillStyle = "#ffffff"; g.fillRect(56, 150, 68, 4);
+    const l = document.createElement("link");
+    l.rel = "apple-touch-icon"; l.href = c.toDataURL("image/png");
+    document.head.appendChild(l);
+  } catch (e) {}
+})();
+
+// ---------- boot ----------
+startAttract();
+let last = performance.now();
+function frame(now) {
+  let dt = (now - last) / 1000;
+  last = now;
+  if (!(dt > 0)) dt = 0;
+  if (dt > 0.05) dt = 0.05;
+  if (!paused) update(dt); else touchDX = 0;
+  draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
