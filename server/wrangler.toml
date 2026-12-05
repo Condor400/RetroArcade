@@ -17,12 +17,6 @@ workers_dev = true
 binding = "DB"
 database_name = "arcade-board"
 
-# Temporary: the empty database the first automatic deploy used by mistake
-# (2026-12-05). The Worker copies its rows into DB once. Safe to delete later.
-[[d1_databases]]
-binding = "OLD_DB"
-database_name = "arcade-scores"
-
 # Keep the dashboard's Logs tab working.
 [observability]
 enabled = true
