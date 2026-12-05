@@ -10,6 +10,7 @@ games/                one self-contained .html file per game
   spore-storm.html    Spore Storm: shoot the crawling bug through a mushroom field
   hive-heist.html     Hive Heist: sip nectar in a hive maze while hornets give chase
   dusk-defender.html  Dusk Defender: hold the moon against a marching swarm, mini-bosses and the Gloam Mother
+  meteor-mayhem.html  Meteor Mayhem: spin, thrust and shatter drifting meteors while dodging alien raiders
 scriptable/           Scriptable launcher that opens the hub on iPhone/iPad
 server/               the shared world high-score board (Cloudflare Worker + D1)
   leaderboard-worker.js
