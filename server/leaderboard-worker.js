@@ -390,12 +390,18 @@ async function getPlayer(req, env, url) {
   if (id) p = await env.DB.prepare("SELECT * FROM players WHERE id = ?").bind(id).first();
   else if (name && validName(name)) p = await env.DB.prepare("SELECT * FROM players WHERE name = ?").bind(name).first();
   if (!p) return json(req, 404, { error: "no such player" });
-  const [u, s, d, r] = await env.DB.batch([
+  const [u, s, d, r, recent] = await env.DB.batch([
     env.DB.prepare("SELECT game, ach, created FROM unlocks WHERE pid = ?").bind(p.id),
     env.DB.prepare("SELECT game, plays, secs, best, last FROM stats WHERE pid = ?").bind(p.id),
     env.DB.prepare("SELECT COUNT(*) AS n FROM days WHERE pid = ?").bind(p.id),
     env.DB.prepare("SELECT game, first FROM relics WHERE pid = ?").bind(p.id),
+    env.DB.prepare("SELECT day FROM days WHERE pid = ? ORDER BY day DESC LIMIT 400").bind(p.id),
   ]);
+  // the run of consecutive days (on the player's own clock) ending at the last day played;
+  // the hub decides whether that run is still alive (last day is today or yesterday)
+  const dayList = (recent.results || []).map(x => x.day);
+  let streak = 0;
+  while (streak < dayList.length && dayList[streak] === dayList[0] - streak) streak++;
   const unlocks = u.results || [], stats = s.results || [];
   const relics = {};
   for (const row of r.results || []) {
@@ -406,6 +412,7 @@ async function getPlayer(req, env, url) {
   const out = {
     id: p.id, name: p.name, avatar: p.avatar, color: p.color, created: p.created,
     days: (d.results && d.results[0] && d.results[0].n) || 0,
+    streak, streakDay: dayList.length ? dayList[0] : null,
     stats: {}, unlocks: {}, relics,
     trophies: trophies(unlocks, stats, (d.results && d.results[0] && d.results[0].n) || 0, held),
   };
