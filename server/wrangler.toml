@@ -10,10 +10,17 @@ main = "leaderboard-worker.js"
 compatibility_date = "2025-09-01"
 workers_dev = true
 
-# The D1 database the Worker uses as env.DB. No database_id is needed:
-# wrangler finds the existing "arcade-scores" database by its name.
+# The D1 database the Worker uses as env.DB: "arcade-board", the one that has
+# held the scores since launch. wrangler finds it by name, so no ID is stored.
+# Never rename it or point DB at another database: that starts an empty board.
 [[d1_databases]]
 binding = "DB"
+database_name = "arcade-board"
+
+# Temporary: the empty database the first automatic deploy used by mistake
+# (2026-12-05). The Worker copies its rows into DB once. Safe to delete later.
+[[d1_databases]]
+binding = "OLD_DB"
 database_name = "arcade-scores"
 
 # Keep the dashboard's Logs tab working.

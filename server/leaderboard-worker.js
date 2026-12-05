@@ -109,6 +109,44 @@ async function ensureSchema(db) {
   schemaReady = true;
 }
 
+// ---------- one-time merge ----------
+// On 2026-12-05 the first automatic deploy pointed DB at a second, empty
+// database for a few hours. If that database is bound as OLD_DB, copy what was
+// saved there (new profiles, their awards and scores) into DB once, then never
+// again. Safe to leave bound; remove the OLD_DB binding later.
+let mergeDone = false;
+async function mergeOldDb(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)").run();
+  if (await env.DB.prepare("SELECT v FROM meta WHERE k = 'merged-old-db'").first()) { mergeDone = true; return; }
+  const rows = async (sql) => {
+    try { return (await env.OLD_DB.prepare(sql).all()).results || []; } catch (e) { return []; }
+  };
+  const ops = [];
+  for (const p of await rows("SELECT * FROM players"))
+    ops.push(env.DB.prepare("INSERT OR IGNORE INTO players (id, name, avatar, color, keyhash, codehash, created, who) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(p.id, p.name, p.avatar, p.color, p.keyhash, p.codehash, p.created, p.who));
+  for (const u of await rows("SELECT * FROM unlocks"))
+    ops.push(env.DB.prepare("INSERT OR IGNORE INTO unlocks (pid, game, ach, created, score, secs) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(u.pid, u.game, u.ach, u.created, u.score, u.secs));
+  for (const t of await rows("SELECT * FROM stats"))
+    ops.push(env.DB.prepare(`INSERT INTO stats (pid, game, plays, secs, best, last) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (pid, game) DO UPDATE SET plays = plays + excluded.plays, secs = secs + excluded.secs,
+      best = MAX(best, excluded.best), last = MAX(last, excluded.last)`)
+      .bind(t.pid, t.game, t.plays, t.secs, t.best, t.last));
+  for (const d of await rows("SELECT * FROM days"))
+    ops.push(env.DB.prepare("INSERT OR IGNORE INTO days (pid, day) VALUES (?, ?)").bind(d.pid, d.day));
+  for (const r of await rows("SELECT * FROM relics"))
+    ops.push(env.DB.prepare("INSERT OR IGNORE INTO relics (pid, game, first) VALUES (?, ?, ?)").bind(r.pid, r.game, r.first));
+  for (const c of await rows("SELECT * FROM scores"))
+    ops.push(env.DB.prepare(`INSERT INTO scores (game, name, score, secs, created, who, pid)
+      SELECT ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS
+      (SELECT 1 FROM scores WHERE game = ? AND name = ? AND score = ? AND created = ?)`)
+      .bind(c.game, c.name, c.score, c.secs, c.created, c.who, c.pid ?? null, c.game, c.name, c.score, c.created));
+  ops.push(env.DB.prepare("INSERT OR IGNORE INTO meta (k, v) VALUES ('merged-old-db', ?)").bind(String(Date.now())));
+  await env.DB.batch(ops);
+  mergeDone = true;
+}
+
 function corsHeaders(req) {
   const origin = req.headers.get("Origin") || "";
   const h = {
@@ -403,6 +441,7 @@ export default {
     const url = new URL(req.url);
     try {
       await ensureSchema(env.DB);
+      if (env.OLD_DB && !mergeDone) await mergeOldDb(env);
       if (req.method === "GET" && url.pathname === "/top") return await getTop(req, env, url);
       if (req.method === "POST" && url.pathname === "/submit") return await submit(req, env);
       if (req.method === "POST" && url.pathname === "/player") return await newPlayer(req, env);
