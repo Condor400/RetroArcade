@@ -25,11 +25,31 @@ Go to dash.cloudflare.com and sign up. The free plan is enough; no card needed.
 3. **Variable name:** `DB` (capital letters, exactly). **Database:** `arcade-scores`.
 4. Tap **Add binding**.
 
-## 5. Paste in the leaderboard code
-1. In GitHub (or Textastic), open `server/leaderboard-worker.js` and copy all of it.
-   On github.com: open the file, tap **Raw**, then select all and copy.
-2. Back on the Worker, tap **Edit code** (the `</>` icon).
-3. Select everything in `worker.js`, paste over it, then tap **Deploy**.
+## 5. Let GitHub deploy the code (no pasting)
+The Worker code lives in this repo (`server/leaderboard-worker.js`, with its
+settings in `server/wrangler.toml`). Connect the Worker to GitHub once, and
+Cloudflare deploys it every time the code changes on `main`.
+
+1. Open **Workers & Pages** → `arcade-board` → **Settings** → **Builds** → **Connect**.
+2. Pick **GitHub**. If asked, sign in to GitHub and install the Cloudflare app
+   on `Condor400/RetroArcade` (choosing only that repo is fine).
+3. Fill in:
+   - **Repository:** `RetroArcade`, **branch:** `main`
+   - **Root directory:** `server`
+   - **Build command:** leave empty
+   - **Deploy command:** `npx wrangler deploy` (the default)
+   - **Builds for non-production branches:** turn **off**
+4. Tap **Connect** (or **Save**).
+5. Under **Build watch paths**, set **Include paths** to `server/*` so only
+   Worker changes trigger a deploy.
+6. To deploy right now, open the Worker's **Deployments** tab, or push any change
+   to `server/`. A build takes about a minute; its log is under **Deployments → View build**.
+
+There is no API token or secret to copy: Cloudflare makes its own.
+
+**Stopgap without GitHub:** tap **Edit code**, tap inside the code, long-press,
+choose **Select All**, then paste and tap **Deploy**. Pasting replaces the
+selection in one go, so there's no need to delete the old code first.
 
 ## 6. Check it works
 Open the Worker's address in Safari. It looks like
@@ -48,7 +68,8 @@ for your initials, each game posts its score at game over, and each game's
   and `DELETE FROM scores WHERE id = 123;` with the bad row's id.
 - **Adding a new game:** add its id to `GAMES` at the top of the Worker, with a
   score cap, and its achievements to `ACHIEVEMENTS` (the same ids as the game's
-  `ACHIEVEMENTS` list and the hub's `awards`), then paste and deploy again.
+  `ACHIEVEMENTS` list and the hub's `awards`). Once that merges into `main`,
+  Cloudflare deploys it by itself.
   Scores for unknown games are refused.
 - **Limits** (all in the Worker's settings at the top): scores must be believable
   for the time played, initials are 3 letters A–Z, and one device can post at most
@@ -58,7 +79,7 @@ for your initials, each game posts its score at game over, and each game's
   than a group of friends will use.
 
 ## Player profiles, achievements and trophies
-The Worker also keeps player profiles. Paste the new code once and deploy: the
+The Worker also keeps player profiles. Once the code is deployed, the
 `players`, `unlocks`, `stats`, `days` and `relics` tables make themselves, and
 old scores keep working.
 

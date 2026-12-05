@@ -1,0 +1,20 @@
+# Cloudflare deploy settings for the arcade's leaderboard Worker.
+# Cloudflare Workers Builds reads this file (root directory: server) and runs
+# `npx wrangler deploy` whenever a change to server/ lands on main.
+# Nobody needs to paste the Worker code into the dashboard any more.
+
+# Must match the Worker's name in the Cloudflare dashboard.
+name = "arcade-board"
+main = "leaderboard-worker.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+
+# The D1 database the Worker uses as env.DB. No database_id is needed:
+# wrangler finds the existing "arcade-scores" database by its name.
+[[d1_databases]]
+binding = "DB"
+database_name = "arcade-scores"
+
+# Keep the dashboard's Logs tab working.
+[observability]
+enabled = true

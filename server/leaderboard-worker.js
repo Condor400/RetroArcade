@@ -2,8 +2,9 @@
    RETRO ARCADE LEADERBOARD — a Cloudflare Worker
    Stores the shared high-score boards, player profiles,
    achievements, trophies and world-record relics for the arcade.
-   Paste this whole file into the Worker's code editor in the
-   Cloudflare dashboard, and bind a D1 database named DB.
+   Deployed automatically by Cloudflare Workers Builds when this
+   file changes on main (see wrangler.toml and SETUP.md); it uses
+   the D1 database "arcade-scores", bound as DB.
    Tables are created (and old ones upgraded) automatically.
 
    GET  /top?games=spore-storm,hive-heist     -> top scores per game
