@@ -741,7 +741,7 @@ function shownProfile() {
     const d = viewing.data;
     if (!d) return null;
     return {
-      name: d.name, avatar: d.avatar, color: d.color, stats: d.stats || {}, days: d.days || 0,
+      name: d.name, avatar: d.avatar, color: d.color, stats: d.stats || {}, streak: liveStreak(d),
       unlocks: g => (d.unlocks || {})[g.id] || {},
       trophies: new Set(d.trophies || []),
       relic: g => (d.relics || {})[g.id] || "",
@@ -749,13 +749,25 @@ function shownProfile() {
   }
   return {
     name: player || "???", avatar: profile ? profile.avatar : 0, color: profile ? profile.color : 0,
-    stats: (myBoard && myBoard.stats) || {}, days: (myBoard && myBoard.days) || 0,
+    stats: (myBoard && myBoard.stats) || {}, streak: liveStreak(myBoard),
     unlocks: myUnlocks, trophies: myTrophies(), relic: myRelic,
   };
 }
-function timeText(secs) {
-  const m = Math.floor(secs / 60), h = Math.floor(m / 60);
-  return h ? h + "H " + (m % 60) + "M" : m + "M";
+// days in a row played: the board sends the run ending at the last day played,
+// which still counts if that day was today or yesterday on this device's clock
+function liveStreak(b) {
+  if (!b || !b.streak || b.streakDay == null) return 0;
+  const today = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 86400000);
+  return b.streakDay >= today - 1 ? b.streak : 0;
+}
+// a little pixel flame beside the streak: two flicker frames, and a grey one for no streak
+const FLAME = [
+  ["...R....", "..RR..R.", "..RYR.R.", ".RRYRRR.", ".RYYYRR.", "RRYWYYRR", "RYYWWYYR", ".RYWWYR.", "..RRRR.."],
+  [".R......", ".RR.R...", "..RRYR..", ".RRYYRR.", ".RYYYYR.", "RRYWWYRR", "RYYWWYYR", ".RYWWYR.", "..RRRR.."],
+];
+function flameSprite(frame) {
+  if (frame === 2) return makeSprite("flame-out", FLAME[0], flatColors(FLAME[0], "#44445a"));
+  return makeSprite("flame" + frame, FLAME[frame], { R: "#ff4f1f", Y: "#ffb02e", W: "#fff2b0" });
 }
 function awardsHeight() { return GAMES.length * AWARD_BLOCK; }
 const AWARD_ROW = 15, AWARD_BLOCK = 14 + 8 * 15 + 6;
@@ -775,10 +787,14 @@ function drawProfile(p) {
   panel(12, 13, 36, 36, "#000"); frameRect(12, 13, 36, 36, accent);
   drawSprite(avatarSprite(pr.avatar, pr.color), 14, 15, 4);
   text(pr.name, 56, 14, accent, 3);
-  let plays = 0, secs = 0, got = 0;
-  for (const g of GAMES) { const s = pr.stats[g.id]; if (s) { plays += s.plays; secs += s.secs; } got += Object.keys(pr.unlocks(g)).filter(id => g.awards.some(a => a.id === id)).length; }
+  let plays = 0, got = 0;
+  for (const g of GAMES) { const s = pr.stats[g.id]; if (s) plays += s.plays; got += Object.keys(pr.unlocks(g)).filter(id => g.awards.some(a => a.id === id)).length; }
   const relics = GAMES.filter(g => pr.relic(g) === "held").length;
-  text("GAMES " + plays + "   PLAYED " + timeText(secs) + (pr.days ? "   DAYS " + pr.days : ""), 56, 33, "#cccccc");
+  const gamesLabel = "GAMES " + plays + "   STREAK ";
+  text(gamesLabel, 56, 33, "#cccccc");
+  const fx = 56 + textWidth(gamesLabel) + 1;
+  drawSprite(flameSprite(pr.streak > 0 ? Math.floor(time * 6) % 2 : 2), fx, 30);
+  text(String(pr.streak), fx + 9, 33, pr.streak > 0 ? "#ffb02e" : "#666677");
   text("AWARDS " + got + "/" + totalAwards() + "   TROPHIES " + pr.trophies.size + "/" + TROPHIES.length + (relics ? "   RELICS " + relics : ""), 56, 41, "#ffffff");
 
   const tabs = pTabs(), tw = Math.floor((W - 24 - (tabs.length - 1) * 4) / tabs.length);
