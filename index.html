@@ -38,9 +38,11 @@
    ========================================================= */
 
 // ---------- tunable settings ----------
-const CARD_H = 40;               // height of one game card in the list (px)
-const CARD_GAP = 4;              // space between cards (px)
-const LIST_TOP = 68;             // where the game list starts (px)
+const GRID_COLS = 3;             // game tiles per row on the home screen
+const GRID_X = 10;               // left/right margin of the game grid (px)
+const TILE_H = 82;               // height of one game tile (px)
+const TILE_GAP = 5;              // space between tiles, across and down (px)
+const LIST_TOP = 68;             // where the game grid starts (px)
 const PALETTE_SECONDS = 6;       // the logo/background palette changes this often
 const TAP_SLOP = 5;              // a touch that moves less than this (logical px) is a tap
 const LAUNCH_DELAY = 0.45;       // seconds of "loading" jingle before a game opens
@@ -1018,14 +1020,16 @@ for (let i = 0; i < STAR_COUNT; i++) stars.push({ x: Math.random() * W, y: 8 + M
 
 const pal = () => PALETTES[Math.floor(time / PALETTE_SECONDS) % PALETTES.length];
 const listViewH = () => H - LIST_TOP - 14;
-const maxListScroll = () => Math.max(0, GAMES.length * (CARD_H + CARD_GAP) - CARD_GAP - listViewH());
+const TILE_W = Math.floor((W - 2 * GRID_X - (GRID_COLS - 1) * TILE_GAP) / GRID_COLS);
+const gridRows = () => Math.ceil(GAMES.length / GRID_COLS);
+const maxListScroll = () => Math.max(0, gridRows() * (TILE_H + TILE_GAP) - TILE_GAP - listViewH());
 
 function selectGame(i) {
   sel = clamp(i, 0, GAMES.length - 1);
-  // keep the selected card on screen
-  const top = sel * (CARD_H + CARD_GAP);
+  // keep the selected tile's row on screen
+  const top = Math.floor(sel / GRID_COLS) * (TILE_H + TILE_GAP);
   if (top < scrollTarget) scrollTarget = top;
-  if (top + CARD_H > scrollTarget + listViewH()) scrollTarget = top + CARD_H - listViewH();
+  if (top + TILE_H > scrollTarget + listViewH()) scrollTarget = top + TILE_H - listViewH();
   scrollTarget = clamp(scrollTarget, 0, maxListScroll());
 }
 function openInfo(i) { selectGame(i); screen = "info"; tab = 0; infoScroll = 0; refreshScores(); sfx.open(); }
@@ -1143,7 +1147,58 @@ function drawStars(p) {
   }
 }
 
-function cardY(i) { return LIST_TOP + i * (CARD_H + CARD_GAP) - Math.round(scrollY); }
+// top-left corner of game tile i in the grid (scrolls with the list)
+function tileX(i) { return GRID_X + (i % GRID_COLS) * (TILE_W + TILE_GAP); }
+function tileY(i) { return LIST_TOP + Math.floor(i / GRID_COLS) * (TILE_H + TILE_GAP) - Math.round(scrollY); }
+
+// achievements earned per game, re-read from saves about once a second
+let awardBook = {}, awardStamp = -1;
+function awardsGot(g) {
+  if (Math.floor(time) !== awardStamp) {
+    awardStamp = Math.floor(time); awardBook = {};
+    for (const gm of GAMES) { const u = myUnlocks(gm); awardBook[gm.id] = gm.awards.filter(a => u[a.id]).length; }
+  }
+  return awardBook[g.id] || 0;
+}
+
+function drawTile(g, i, p) {
+  const x = tileX(i), y = tileY(i), w = TILE_W, cx = x + Math.floor(w / 2);
+  const lit = i === sel;
+  panel(x, y, w, TILE_H);
+  frameRect(x, y, w, TILE_H, lit && Math.floor(time * 4) % 2 === 0 ? "#ffffff" : g.color);
+  if (lit) frameRect(x + 1, y + 1, w - 2, TILE_H - 2, g.color);
+  // icon at 4x, bobbing gently on the selected tile
+  const bob = lit ? Math.round(Math.sin(time * 5)) : 0;
+  ctx.drawImage(iconSprite(g), cx - 16, y + 5 + bob, 32, 32);
+  // world-record holder: a little gold crown in the corner
+  if (myRelic(g) === "held") {
+    ctx.fillStyle = "#ffd23f";
+    ctx.fillRect(x + w - 10, y + 4, 7, 3); ctx.fillRect(x + w - 10, y + 2, 1, 2); ctx.fillRect(x + w - 7, y + 2, 1, 2); ctx.fillRect(x + w - 4, y + 2, 1, 2);
+  }
+  // title: one line if it fits, else one word per line
+  const lines = textWidth(g.title) <= w - 6 ? [g.title] : wrap(g.title, Math.floor((w - 5) / 4));
+  const ty = lines.length > 1 ? y + 42 : y + 46;
+  lines.slice(0, 2).forEach((l, k) => text(l, cx, ty + k * 7, g.color, 1, "center"));
+  const best = (scoreBook[g.id] || [])[0];
+  text("HI " + (best != null ? String(best).padStart(6, "0") : "------"), cx, y + 60, g.color2, 1, "center");
+  // achievement pips: one per award, lit when earned
+  const n = g.awards.length, got = awardsGot(g), pw = n * 4 - 1;
+  for (let k = 0; k < n; k++) {
+    ctx.fillStyle = k < got ? g.color2 : "#333333";
+    ctx.fillRect(cx - Math.floor(pw / 2) + k * 4, y + 71, 3, 3);
+  }
+}
+
+// empty slots at the end of the last row
+function drawSoonTile(i, p) {
+  const x = tileX(i), y = tileY(i), w = TILE_W, cx = x + Math.floor(w / 2);
+  ctx.fillStyle = "#333333";
+  for (let k = 0; k < w; k += 4) { ctx.fillRect(x + k, y, 2, 1); ctx.fillRect(x + k, y + TILE_H - 1, 2, 1); }
+  for (let k = 0; k < TILE_H; k += 4) { ctx.fillRect(x, y + k, 1, 2); ctx.fillRect(x + w - 1, y + k, 1, 2); }
+  text("?", cx, y + 20, Math.floor(time * 1.5 + i) % 2 ? "#444444" : "#666666", 3, "center");
+  text("COMING", cx, y + 50, "#555555", 1, "center");
+  text("SOON", cx, y + 57, "#555555", 1, "center");
+}
 
 function drawList(p) {
   // logo
@@ -1154,20 +1209,12 @@ function drawList(p) {
 
   ctx.save();
   ctx.beginPath(); ctx.rect(0, LIST_TOP - 2, W, listViewH() + 4); ctx.clip();
-  GAMES.forEach((g, i) => {
-    const y = cardY(i), x = 12, w = W - 24;
-    if (y > H || y + CARD_H < LIST_TOP - 2) return;
-    const lit = i === sel;
-    panel(x, y, w, CARD_H);
-    frameRect(x, y, w, CARD_H, lit && Math.floor(time * 4) % 2 === 0 ? "#ffffff" : g.color);
-    // icon at 3x
-    ctx.drawImage(iconSprite(g), x + 5, y + 8, 24, 24);
-    text(g.title, x + 36, y + 5, g.color, 2);
-    const lines = wrap(g.blurb, 43);
-    lines.slice(0, 2).forEach((l, k) => text(l, x + 36, y + 18 + k * 7, "#cccccc"));
-    const best = (scoreBook[g.id] || [])[0];
-    text("HI " + (best != null ? String(best).padStart(6, "0") : "------"), x + w - 4, y + CARD_H - 8, g.color2, 1, "right");
-  });
+  const slots = gridRows() * GRID_COLS;
+  for (let i = 0; i < slots; i++) {
+    const y = tileY(i);
+    if (y > H || y + TILE_H < LIST_TOP - 2) continue;
+    if (i < GAMES.length) drawTile(GAMES[i], i, p); else drawSoonTile(i, p);
+  }
   ctx.restore();
 
   // scroll hints
@@ -1356,10 +1403,9 @@ function handleTap(q) {
   if (screen === "profile") { profileTap(q); return; }
   if (screen === "list") {
     if (LEADERBOARD_URL && q.y >= H - 13) { if (player) openProfile(); else openName(); return; }
-    for (let i = 0; i < GAMES.length; i++) {
-      const y = cardY(i);
-      if (q.y >= LIST_TOP - 2 && inBox(q, 12, y, W - 24, CARD_H)) { openInfo(i); return; }
-    }
+    if (q.y >= LIST_TOP - 2 && q.y < LIST_TOP + listViewH() + 2)
+      for (let i = 0; i < GAMES.length; i++)
+        if (inBox(q, tileX(i), tileY(i), TILE_W, TILE_H)) { openInfo(i); return; }
   } else if (screen === "info") {
     if ((q.y < 18 && q.x < 26) || inBox(q, 8, 226, 80, 30)) { backToList(); return; }
     if (inBox(q, 88, 226, 152, 30)) { launch(); return; }
@@ -1446,8 +1492,12 @@ window.addEventListener("keydown", e => {
   if (screen === "list") {
     if (c === "KeyN" && LEADERBOARD_URL) { openName(); return; }
     if (c === "KeyY" && LEADERBOARD_URL) { if (player) openProfile(); else openName(); return; }
-    if (c === "ArrowUp" || c === "KeyW") { if (sel > 0) { selectGame(sel - 1); sfx.move(); } }
-    else if (c === "ArrowDown" || c === "KeyS") { if (sel < GAMES.length - 1) { selectGame(sel + 1); sfx.move(); } }
+    const step = { ArrowUp: -GRID_COLS, KeyW: -GRID_COLS, ArrowDown: GRID_COLS, KeyS: GRID_COLS, ArrowLeft: -1, KeyA: -1, ArrowRight: 1, KeyD: 1 }[c];
+    if (step) {
+      let to = sel + step;
+      if (step === GRID_COLS && to >= GAMES.length && Math.floor(sel / GRID_COLS) < gridRows() - 1) to = GAMES.length - 1;   // down onto a short last row
+      if (to >= 0 && to < GAMES.length) { selectGame(to); sfx.move(); }
+    }
     else if (c === "Enter" || c === "Space") openInfo(sel);
   } else if (screen === "info") {
     if (c === "Escape" || c === "Backspace" || c === "KeyP") backToList();
