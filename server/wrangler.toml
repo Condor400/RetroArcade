@@ -2,6 +2,7 @@
 # Cloudflare Workers Builds reads this file (root directory: server) and runs
 # `npx wrangler deploy` whenever a change to server/ lands on main.
 # Nobody needs to paste the Worker code into the dashboard any more.
+# Build log: Worker → Deployments → View build.
 
 # Must match the Worker's name in the Cloudflare dashboard.
 name = "arcade-board"
