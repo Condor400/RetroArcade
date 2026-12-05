@@ -30,7 +30,7 @@
    DUSK DEFENDER — an original fixed shooter: hold the moon's
    horizon against a marching alien swarm, mini-bosses and the Gloam Mother.
    Single file: edit in Textastic, play in Safari.
-   Never goes online: the arcade hub posts scores to the world board.
+   Goes online only to post scores to the shared world board.
    ========================================================= */
 
 // ---------- tunable settings ----------
@@ -286,10 +286,11 @@ function saveScore(s) {
   try { localStorage.setItem(SCORE_KEY, JSON.stringify(scores)); } catch (e) {}
 }
 
-// ---------- shared world board (the arcade hub does the uploading) ----------
-// This game never goes online. Each finished game goes into an outbox in
-// localStorage; the arcade hub posts it to the shared board and leaves a copy
-// of the board here, so the world record shows even when offline.
+// ---------- shared world board ----------
+// Each finished game goes into an outbox in localStorage. At game over this
+// game posts it to the shared board right away and saves a copy of the top 10,
+// so the world record shows even when offline. Scores played offline wait in
+// the outbox; this game or the arcade hub posts them once back online.
 const OUTBOX_KEY = "arcade." + GAME_ID + ".outbox";
 const WORLD_KEY = "arcade." + GAME_ID + ".world";
 const OUTBOX_MAX = 20;
@@ -312,6 +313,61 @@ function loadWorldBest() {
 }
 let worldBest = loadWorldBest();
 const worldLine = () => "WORLD RECORD " + worldBest.n + " " + String(worldBest.s).padStart(6, "0");
+
+// Address of the leaderboard Worker (the same as LEADERBOARD_URL in the hub,
+// see server/SETUP.md). Leave it "" to keep this game offline.
+const LEADERBOARD_URL = "";
+const BOARD_TIMEOUT = 8;            // seconds before giving up on the board
+let worldBusy = false, beatWorld = false;
+function readPlayer() {
+  try { const v = localStorage.getItem("arcade.player") || ""; return /^[A-Z]{3}$/.test(v) ? v : ""; } catch (e) { return ""; }
+}
+function readOutbox() {
+  try {
+    const a = JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]");
+    return Array.isArray(a) ? a.filter(e => e && typeof e.s === "number" && e.s > 0) : [];
+  } catch (e) { return []; }
+}
+async function boardCall(path, opts) {
+  const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = setTimeout(() => { if (ctl) ctl.abort(); }, BOARD_TIMEOUT * 1000);
+  try {
+    const r = await fetch(LEADERBOARD_URL.replace(/\/+$/, "") + path,
+      Object.assign({ cache: "no-store", signal: ctl ? ctl.signal : undefined }, opts));
+    let body = null;
+    try { body = await r.json(); } catch (e) {}
+    return { status: r.status, body };
+  } finally { clearTimeout(timer); }
+}
+// Post this game's queued scores (needs initials, set in the hub), then fetch
+// the latest world top 10. Offline or failing: the outbox waits for next time.
+async function syncWorld() {
+  if (!LEADERBOARD_URL || worldBusy) return;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+  worldBusy = true;
+  try {
+    const name = readPlayer(), box = readOutbox().sort((a, b) => b.s - a.s);
+    if (name && box.length) {
+      const send = box.slice(0, 5);
+      // text/plain keeps this a "simple" request, so no CORS preflight is needed
+      const r = await boardCall("/submit", { method: "POST", headers: { "Content-Type": "text/plain" },
+        body: JSON.stringify({ game: GAME_ID, name, scores: send.map(e => ({ s: Math.round(e.s), secs: Math.round(e.secs || 0) })) }) });
+      if (r.status > 0 && r.status < 500 && r.status !== 429) {        // accepted, or turned down for good
+        const sent = new Set(send.map(e => e.t));
+        try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(readOutbox().filter(e => !sent.has(e.t)))); } catch (e) {}
+      }
+    }
+    const r = await boardCall("/top?games=" + GAME_ID, { method: "GET" });
+    const list = r.status === 200 && r.body && r.body.games && r.body.games[GAME_ID];
+    if (Array.isArray(list)) {
+      const clean = list.filter(e => e && typeof e.s === "number").map(e => ({ n: String(e.n || "???").slice(0, 3), s: e.s }));
+      try { localStorage.setItem(WORLD_KEY, JSON.stringify(clean)); } catch (e) {}
+      worldBest = loadWorldBest();
+    }
+  } catch (e) {}
+  worldBusy = false;
+}
+syncWorld();
 
 // ---------- game state ----------
 let state = "title", paused = false, time = 0;
@@ -761,8 +817,10 @@ function gameOver() {
   state = "gameover"; goTimer = 1.5;
   isBest = score > 0 && score >= (scores[0] || 0);
   saveScore(score);
-  queueForWorld(score);
   worldBest = loadWorldBest();
+  beatWorld = !!(worldBest && score > worldBest.s);
+  queueForWorld(score);
+  syncWorld();
   sfx.over();
 }
 function waveDone() {
@@ -929,7 +987,7 @@ function draw() {
     text("SCORE " + score, W / 2, 118, "#ffffff", 2, "center");
     text("REACHED WAVE " + wave, W / 2, 134, "#cccccc", 1, "center");
     if (isBest && Math.floor(time * 3) % 2 === 0) text("NEW HIGH SCORE!", W / 2, 144, p.hud, 1, "center");
-    if (worldBest && score > worldBest.s) text("BEATS THE WORLD RECORD!", W / 2, 152, p.r2, 1, "center");
+    if (beatWorld) text("BEATS THE WORLD RECORD!", W / 2, 152, p.r2, 1, "center");
     if (goTimer <= 0) text("TOUCH TO PLAY AGAIN", W / 2, 162, "#cccccc", 1, "center");
   } else if (bannerTimer > 0 || clearing) {
     if (clearing) text("WAVE CLEAR!", W / 2, 140, "#ffffff", 2, "center");

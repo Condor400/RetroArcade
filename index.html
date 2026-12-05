@@ -29,9 +29,9 @@
 /* =========================================================
    RETRO ARCADE — the home screen for the whole collection
    Pick a game, read how to play it, and see its top 5 scores.
-   This is the only page of the arcade that goes online: it posts
-   the scores each game leaves in its outbox to the shared world
-   board and saves a copy of the board for the games to show.
+   It also syncs the shared world board: it posts any scores the
+   games couldn't post themselves (played offline, or before you set
+   your initials) and shows each game's world top 10.
    Single file: edit in Textastic, play in Safari.
    ========================================================= */
 
@@ -46,7 +46,8 @@ const STAR_COUNT = 60;
 const LAUNCH_TIMEOUT = 5;        // seconds to wait for a game to open before showing an error
 
 // ---------- world board ----------
-// Address of the leaderboard Worker (see server/SETUP.md). Leave it "" to keep
+// Address of the leaderboard Worker (see server/SETUP.md); each game has the same
+// LEADERBOARD_URL setting in its "shared world board" section. Leave it "" to keep
 // the arcade fully offline: the WORLD tab then says the board isn't set up.
 const LEADERBOARD_URL = "";
 const SYNC_TIMEOUT = 8;          // seconds before giving up on the board
@@ -283,9 +284,10 @@ function refreshScores() {
 }
 window.arcadeRefresh = refreshScores;           // the Scriptable launcher calls this after restoring saves
 
-// ---------- world board (the only part of the arcade that goes online) ----------
-// Each game appends finished games to localStorage "arcade.<id>.outbox".
-// syncWorld() posts the best of them with the player's initials, then fetches
+// ---------- world board ----------
+// Each game appends finished games to localStorage "arcade.<id>.outbox" and
+// tries to post them itself. syncWorld() posts whatever is left with the
+// player's initials (arcade.player, set here), then fetches
 // the top 10 per game into "arcade.<id>.world", which the games read offline.
 function readJSON(key, fallback) {
   try { const v = JSON.parse(localStorage.getItem(key) || "null"); return v == null ? fallback : v; } catch (e) { return fallback; }

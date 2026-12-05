@@ -36,10 +36,11 @@ Open the Worker's address in Safari. It looks like
 `https://arcade-board.<your-name>.workers.dev`. You should see
 `{"ok":true,"games":["spore-storm","hive-heist","dusk-defender"]}`.
 
-## 7. Point the hub at it
-Put that address in `LEADERBOARD_URL` near the top of `index.html`
-(or send it to Claude, who will do it). Once GitHub Pages updates, the hub's
-footer asks for your initials, and each game's **WORLD** tab shows the top 10.
+## 7. Point the arcade at it
+Send that address to Claude, who will put it in `LEADERBOARD_URL` in the hub
+(`index.html`) and in each game. Once GitHub Pages updates, the hub's footer asks
+for your initials, each game posts its score at game over, and each game's
+**WORLD** tab in the hub shows the top 10.
 
 ## Looking after the board
 - **Delete a fake score:** D1 → `arcade-scores` → **Console**, then run
