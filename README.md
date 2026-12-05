@@ -37,8 +37,9 @@ Also add the game's id to `GAMES` in `server/leaderboard-worker.js` so the world
 
 ## World board
 
-Games never go online. When a game ends it adds the score to `arcade.<game-id>.outbox`.
-The hub is the only page that talks to the network: it posts the outbox with the
-player's initials (`arcade.player`), downloads the top 10 per game, and keeps a copy
-in `arcade.<game-id>.world`, so each game can show the world record even offline.
+When a game ends it adds the score to `arcade.<game-id>.outbox`, posts it to the board
+with the player's initials (`arcade.player`, set in the hub) and saves the top 10 in
+`arcade.<game-id>.world`, so the world record shows even offline. Scores that couldn't be
+posted (offline, or no initials yet) wait in the outbox; the hub or the game posts them later.
+The board's address goes in `LEADERBOARD_URL` at the top of `index.html` and of each game.
 See `server/SETUP.md` to set the board up.
