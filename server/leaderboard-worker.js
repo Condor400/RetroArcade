@@ -18,6 +18,7 @@ const GAMES = {
   "spore-storm": { max: 5000000, maxRate: 400, grace: 5000 },
   "hive-heist":  { max: 5000000, maxRate: 600, grace: 10000 },
   "dusk-defender": { max: 5000000, maxRate: 300, grace: 5000 },
+  "prism-pounder": { max: 5000000, maxRate: 200, grace: 10000 },
   "meteor-mayhem": { max: 5000000, maxRate: 300, grace: 5000 },
 };
 const TOP_N = 10;               // entries returned per game
