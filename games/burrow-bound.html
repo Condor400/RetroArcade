@@ -1,0 +1,1558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Burrow Bound">
+<meta name="theme-color" content="#000000">
+<meta name="arcade-id" content="burrow-bound">
+<meta name="arcade-title" content="Burrow Bound">
+<meta name="arcade-blurb" content="Hop a bunny across traffic and river to its burrows.">
+<title>Burrow Bound</title>
+<style>
+  html, body {
+    margin: 0; height: 100%; background: #000; overflow: hidden;
+    touch-action: none; -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+  }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+"use strict";
+/* =========================================================
+   BURROW BOUND — a lane-crossing hop home
+   Hop a bunny across six lanes of traffic, ride the drifting logs
+   and lily leaves over the river, and fill all five burrows.
+   Single file: edit in Textastic, play in Safari.
+   Goes online only to post scores to the shared world board.
+   ========================================================= */
+
+// ---------- tunable settings ----------
+const GAME_ID = "burrow-bound";
+const HOP_TIME = 0.11;             // seconds one hop takes
+const TIME_LIMIT = 40;             // seconds to reach a burrow
+const SPEEDUP_PER_LEVEL = 0.11;    // traffic and river +11% per level...
+const MAX_SPEEDUP = 1.9;           // ...up to this much
+const SENS = 1.25;                 // touch drag sensitivity
+const HOP_DRAG = 9;                // logical px of drag for one hop
+const TAP_SECS = 0.3;              // a touch shorter than this (and still) hops forward
+const START_LIVES = 4;
+const EXTRA_LIFE_EVERY = 10000;
+const STEP_POINTS = 10;            // each new row reached
+const HOME_POINTS = 100;           // each bunny home
+const TIME_POINTS = 10;            // per second left on the clock
+const CARROT_POINTS = 200, CLOVER_POINTS = 150, LEVEL_POINTS = 1000;
+const LEAF_FLOAT = 3.2, LEAF_DIP = 0.7, LEAF_UNDER = 1.3;   // sinking lily-leaf cycle (seconds)
+const WEASEL_FROM = 2;             // the weasel prowls the middle verge from this level
+const FOX_FROM = 3;                // a fox lurks in empty burrows from this level
+
+// ---------- grid ----------
+const TILE = 16, COLS = 15, ROWS = 15;
+const W = 240, H = 256;                      // logical pixels
+const TOP = 8;                               // lanes start under the 8px HUD row
+const START_ROW = 14, VERGE_ROW = 7, BANK_ROW = 0;
+const isRiver = r => r >= 1 && r <= 6;
+const isRoad = r => r >= 8 && r <= 13;
+const rowY = r => TOP + r * TILE;
+const BURROW_X = [16, 64, 112, 160, 208];    // left edge of each burrow on the bank
+
+// ---------- canvas ----------
+const cvs = document.getElementById("c");
+const ctx = cvs.getContext("2d");
+cvs.width = W; cvs.height = H;
+ctx.imageSmoothingEnabled = false;
+
+window.addEventListener("resize", resize);   // resize() is in the cabinet frame section
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const rand = (a, b) => a + Math.random() * (b - a);
+
+// ---------- palettes (change every level) ----------
+const PALETTES = [
+  { grass:"#2f7a2a", grassHi:"#57b83c", hedge:"#1d4d1a", flower:"#ffe14f", road:"#2b2b38", line:"#e8e070",
+    water:"#123c8c", waterHi:"#3f7fe0", log:"#7a4a22", logHi:"#b07838", ring:"#e0b070", leaf:"#3cc06a", leafHi:"#a0ff9a",
+    cars:["#ff4f4f", "#ffb030", "#ff4fd0", "#4fd8ff", "#c27dff", "#7dff4f"], hud:"#ffe14f", accent:"#ff9a3c" },
+  { grass:"#6a7a1a", grassHi:"#b0c040", hedge:"#3a420c", flower:"#ff6ab0", road:"#3a2a2a", line:"#ffffff",
+    water:"#0c5a5a", waterHi:"#3cc0b0", log:"#5a3a1a", logHi:"#9a6a30", ring:"#d8b080", leaf:"#7ad03c", leafHi:"#e0ff7a",
+    cars:["#4fd8ff", "#ffe14f", "#ff4f4f", "#ffffff", "#ff9a3c", "#c27dff"], hud:"#b0c040", accent:"#4fd8ff" },
+  { grass:"#1a6a5a", grassHi:"#3cc0a0", hedge:"#0c3a30", flower:"#ff9a3c", road:"#26263a", line:"#ffb030",
+    water:"#2a1a6a", waterHi:"#7a5ae0", log:"#6a4020", logHi:"#a87040", ring:"#f0c080", leaf:"#3cd0a0", leafHi:"#b0ffe0",
+    cars:["#ffe14f", "#ff4f9a", "#7dff4f", "#ff9a3c", "#4fd8ff", "#ffffff"], hud:"#3cc0a0", accent:"#ff4f9a" },
+  { grass:"#7a5a1a", grassHi:"#d0a040", hedge:"#4a320c", flower:"#ffffff", road:"#2a2a2a", line:"#ffe14f",
+    water:"#3a1a4a", waterHi:"#a05ad0", log:"#4a2a12", logHi:"#8a5a2a", ring:"#e0a060", leaf:"#c0a030", leafHi:"#ffe08a",
+    cars:["#4fd8ff", "#7dff4f", "#ff4f4f", "#c27dff", "#ffe14f", "#ff9ad5"], hud:"#ffb030", accent:"#7dff4f" },
+  { grass:"#3a1a5a", grassHi:"#7a4ab0", hedge:"#20103a", flower:"#7dff4f", road:"#1a1a26", line:"#4fd8ff",
+    water:"#0a2a3a", waterHi:"#2a8ab0", log:"#5a3020", logHi:"#9a5a3a", ring:"#ffb0a0", leaf:"#d04fa0", leafHi:"#ffa0e0",
+    cars:["#ffe14f", "#ff9a3c", "#4fffe0", "#ff4f4f", "#ffffff", "#7dff4f"], hud:"#c27dff", accent:"#ffe14f" },
+  { grass:"#1a4a7a", grassHi:"#4a90d0", hedge:"#0c2a4a", flower:"#ff4f4f", road:"#30202a", line:"#ff9ad5",
+    water:"#06304a", waterHi:"#40b0e0", log:"#6a4a2a", logHi:"#b08a50", ring:"#ffe0a0", leaf:"#40c0e0", leafHi:"#c0f8ff",
+    cars:["#ff4f4f", "#ffe14f", "#7dff4f", "#ff9a3c", "#ff4fd0", "#ffffff"], hud:"#4fd8ff", accent:"#ff9a3c" },
+];
+PALETTES.forEach((p, i) => p.id = i);
+
+// ---------- original pixel sprites ----------
+// rows of letters; each letter maps to a colour; "." is see-through.
+const furColors = () => ({ W:"#f6eedc", S:"#c8b89a", P:"#ff9ab8", K:"#1a1020", T:"#ffffff" });
+const carColors = (p, v) => ({ A:p.cars[v || 0], B:"#a8e8ff", K:"#101010", Y:"#fff6a0", R:"#ff3030", C:"#e8e8e8", D:p.cars[(v + 2) % 6] || "#888", S:"#202020" });
+const SPR = {
+  // the bunny, seen from above, facing up
+  bun0: { rows: [
+    "...W......W...",
+    "..WPW....WPW..",
+    "..WPW....WPW..",
+    "..WPW....WPW..",
+    "...WW....WW...",
+    "...WWWWWWWW...",
+    "..WKWWWWWWKW..",
+    "..WWWWPPWWWW..",
+    "...WWWWWWWW...",
+    "..SWWWWWWWWS..",
+    ".SWWWWWWWWWWS.",
+    ".SWWWWWWWWWWS.",
+    "..SWWWTTWWWS..",
+    "..SS..TT..SS..",
+  ], colors: furColors },
+  // mid-hop: ears swept back, legs stretched
+  bun1: { rows: [
+    "....W....W....",
+    "...WPW..WPW...",
+    "...WPW..WPW...",
+    "....WW..WW....",
+    "...WWWWWWWW...",
+    "..WKWWWWWWKW..",
+    "..WWWWPPWWWW..",
+    "S..WWWWWWWW..S",
+    "SWWWWWWWWWWWWS",
+    "..WWWWWWWWWW..",
+    "..WWWWWWWWWW..",
+    "...WWWTTWWW...",
+    "..S...TT...S..",
+    ".SS........SS.",
+  ], colors: furColors },
+  mini: { rows: [".W..W.", "WPW.WP", ".WWWW.", "WKWWKW", ".WWWW."], colors: furColors },
+  car: { rows: [
+    "...KK.....KK....",
+    "..AAAAAAAAAAAA..",
+    ".AABBBAAAABBBAA.",
+    ".AABBBAAAABBBAAY",
+    ".AABBBAAAABBBAA.",
+    ".AABBBAAAABBBAAY",
+    ".AABBBAAAABBBAA.",
+    "..AAAAAAAAAAAA..",
+    "...KK.....KK....",
+  ], colors: carColors },
+  tractor: { rows: [
+    "KKKKK...........",
+    "KKKKK......KK...",
+    "KKKKKAAAAAAAAA..",
+    "..AAAACCAAAAAAA.",
+    "..AAAACCAAAAAAAY",
+    "..AAAACCAAAAAAA.",
+    "KKKKKAAAAAAAAA..",
+    "KKKKK......KK...",
+    "KKKKK...........",
+  ], colors: carColors },
+  racer: { rows: [
+    "SS.KKK.....KKK..",
+    "SSAAAAAAAAAAAA..",
+    "SSAAAAABBBAAAAAA",
+    ".AAAAAABBBAAAAAY",
+    "SSAAAAABBBAAAAAA",
+    "SSAAAAAAAAAAAA..",
+    "SS.KKK.....KKK..",
+  ], colors: carColors },
+  van: { rows: [
+    "...KK..........KK.......",
+    "..AAAAAAAAAAAAAAAAAAA...",
+    ".AAAAAAAAAAAAAAAAABBAA..",
+    ".ADDDDDDDDDDDDDDAABBAAY.",
+    ".ADDDDDDDDDDDDDDAABBAAA.",
+    ".ADDDDDDDDDDDDDDAABBAAY.",
+    ".AAAAAAAAAAAAAAAAABBAA..",
+    "..AAAAAAAAAAAAAAAAAAA...",
+    "...KK..........KK.......",
+  ], colors: carColors },
+  truck: { rows: [
+    "..KK..KK...........KK.....KK....",
+    "CCCCCCCCCCCCCCCCCCCCC..AAAAAA...",
+    "CDDDDDDDDDDDDDDDDDDDC.AAABBAAA..",
+    "CDDDDDDDDDDDDDDDDDDDCSAAABBAAAY.",
+    "CDDDDDDDDDDDDDDDDDDDCSAAABBAAAA.",
+    "CDDDDDDDDDDDDDDDDDDDCSAAABBAAAY.",
+    "CDDDDDDDDDDDDDDDDDDDC.AAABBAAA..",
+    "CCCCCCCCCCCCCCCCCCCCC..AAAAAA...",
+    "..KK..KK...........KK.....KK....",
+  ], colors: carColors },
+  leaf: { rows: [
+    "....AAAAAA....",
+    "..AAAAAAAAAA..",
+    ".AAAAABAAAAAA.",
+    ".AAAAAABAAAAA.",
+    "AAAAAAABAAAAAA",
+    "AABBBBBBBBBB..",
+    "AAAAAAABAAAAAA",
+    ".AAAAAABAAAAA.",
+    ".AAAAABAAAAAA.",
+    "..AAAAAAAAAA..",
+    "....AAAAAA....",
+  ], colors: p => ({ A:p.leaf, B:p.leafHi }) },
+  leafDip: { rows: [
+    "....AAAAAA....",
+    "..AA......AA..",
+    ".A..........A.",
+    "A............A",
+    "A............A",
+    ".A..........A.",
+    "..AA......AA..",
+    "....AAAAAA....",
+  ], colors: p => ({ A:p.leaf }) },
+  carrot: { rows: [
+    "..G.G...",
+    "...GG.G.",
+    "..GGGG..",
+    "..OOOO..",
+    "..OOOO..",
+    "..OLOO..",
+    "...OOO..",
+    "...OLO..",
+    "...OO...",
+    "....O...",
+  ], colors: () => ({ G:"#3cff5a", O:"#ff8a1c", L:"#c05a00" }) },
+  clover: { rows: [".GG.GG.", "GHGGHGG", "GGGGGGG", ".GGGGG.", "GGHGHGG", "GGG.GGG", "...S...", "....S.."],
+    colors: () => ({ G:"#3cff5a", H:"#b0ffb0", S:"#1a8a2a" }) },
+  fox: { rows: [
+    "A..........A",
+    "AA........AA",
+    "ABA......ABA",
+    "AAAAAAAAAAAA",
+    "AAKAAAAAAKAA",
+    "AAAAAAAAAAAA",
+    ".WWAAAAAAWW.",
+    "..WWWKKWWW..",
+    "...WWWWWW...",
+  ], colors: () => ({ A:"#ff7a1c", B:"#401000", K:"#100000", W:"#fff0e0" }) },
+  foxEars: { rows: ["A..........A", "AA........AA", "ABA......ABA"], colors: () => ({ A:"#ff7a1c", B:"#401000" }) },
+  weasel0: { rows: [
+    "................",
+    "............AA..",
+    "..........AAAKA.",
+    "AA.AAAAAAAAAAAAN",
+    ".AAAAAAAAAAAWW..",
+    "..AAAAAAAAAAW...",
+    "...A..A..A..A...",
+  ], colors: () => ({ A:"#8a5a3a", K:"#000000", N:"#ff6a8a", W:"#f0e0c0" }) },
+  weasel1: { rows: [
+    "................",
+    "............AA..",
+    "..........AAAKA.",
+    ".AAAAAAAAAAAAAAN",
+    "A.AAAAAAAAAAWW..",
+    "..AAAAAAAAAAW...",
+    "..A..A..A..A....",
+  ], colors: () => ({ A:"#8a5a3a", K:"#000000", N:"#ff6a8a", W:"#f0e0c0" }) },
+  splash0: { rows: ["..B..B..", ".B.BB.B.", "B..BB..B", ".BBBBBB.", "B.BWWB.B", ".BBBBBB."], colors: p => ({ B:p.waterHi, W:"#ffffff" }) },
+  splash1: { rows: ["B......B", "..B..B..", ".B....B.", "B......B", ".B....B.", "..BBBB.."], colors: p => ({ B:p.waterHi }) },
+  squash: { rows: [
+    "..W.....W.....",
+    "...W...W..Y...",
+    ".WWWWWWWWW....",
+    "WWKWWWWWWKWW..",
+    "WWWWWPPWWWWWW.",
+    ".WWWWWWWWWWW..",
+    "Y...W..W...Y..",
+  ], colors: () => ({ W:"#f6eedc", P:"#ff9ab8", K:"#1a1020", Y:"#ffe14f" }) },
+};
+const spriteCache = new Map();
+function rotRows(rows, turns) {                    // turn a sprite clockwise 90 degrees, n times
+  for (let n = 0; n < turns; n++) {
+    const h = rows.length, w = Math.max(...rows.map(r => r.length)), out = [];
+    for (let x = 0; x < w; x++) { let s = ""; for (let y = h - 1; y >= 0; y--) s += rows[y][x] || "."; out.push(s); }
+    rows = out;
+  }
+  return rows;
+}
+// name, palette, flip left-right, variant (colour index), turns clockwise
+function sprite(name, p, flip, variant, turns = 0) {
+  const k = name + "|" + p.id + "|" + (flip ? 1 : 0) + "|" + (variant == null ? "" : variant) + "|" + turns;
+  let c = spriteCache.get(k);
+  if (c) return c;
+  const def = SPR[name];
+  const rows = rotRows(def.rows, turns);
+  const w = Math.max(...rows.map(r => r.length));
+  const colors = def.colors(p, variant);
+  c = document.createElement("canvas");
+  c.width = w; c.height = rows.length;
+  const g = c.getContext("2d");
+  rows.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      const col = colors[row[x]];
+      if (!col) continue;
+      g.fillStyle = col;
+      g.fillRect(flip ? w - 1 - x : x, y, 1, 1);
+    }
+  });
+  spriteCache.set(k, c);
+  return c;
+}
+
+// ---------- 3x5 pixel font ----------
+const FONT = {
+  "0":"111101101101111","1":"010110010010111","2":"111001111100111","3":"111001111001111",
+  "4":"101101111001001","5":"111100111001111","6":"111100111101111","7":"111001010010010",
+  "8":"111101111101111","9":"111101111001111",
+  "A":"010101111101101","B":"110101110101110","C":"011100100100011","D":"110101101101110",
+  "E":"111100110100111","F":"111100110100100","G":"011100101101011","H":"101101111101101",
+  "I":"111010010010111","J":"001001001101010","K":"101101110101101","L":"100100100100111",
+  "M":"101111111101101","N":"110101101101101","O":"010101101101010","P":"110101110100100",
+  "Q":"010101101110011","R":"110101110101101","S":"011100010001110","T":"111010010010010",
+  "U":"101101101101111","V":"101101101101010","W":"101101111111101","X":"101101010101101",
+  "Y":"101101010010010","Z":"111001010100111",
+  "-":"000000111000000",".":"000000000000010",":":"000010000010000","!":"010010010000010",
+  "+":"000010111010000","/":"001001010100100","'":"010010000000000",
+};
+function text(str, x, y, color, sc = 1, align = "left") {
+  str = String(str).toUpperCase();
+  const w = str.length * 4 * sc - sc;
+  if (align === "center") x = Math.round(x - w / 2);
+  else if (align === "right") x = x - w;
+  ctx.fillStyle = color;
+  for (let i = 0; i < str.length; i++) {
+    const g = FONT[str[i]];
+    if (!g) continue;
+    for (let p = 0; p < 15; p++) {
+      if (g[p] === "1") ctx.fillRect(x + i * 4 * sc + (p % 3) * sc, y + Math.floor(p / 3) * sc, sc, sc);
+    }
+  }
+}
+
+// ---------- audio (Web Audio chiptune blips) ----------
+let actx = null, muted = false, noiseBuf = null;
+try { muted = localStorage.getItem("arcade.muted") === "1"; } catch (e) {}
+function unlockAudio() {
+  try {
+    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === "suspended") actx.resume();
+  } catch (e) {}
+}
+function tone(freq, dur, type = "square", vol = 0.05, slideTo = null, delay = 0) {
+  if (!actx || muted) return;
+  try {
+    const t = actx.currentTime + delay;
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(actx.destination);
+    o.start(t); o.stop(t + dur + 0.02);
+  } catch (e) {}
+}
+function noise(dur, vol = 0.12, freq = 2000) {
+  if (!actx || muted) return;
+  try {
+    if (!noiseBuf) {
+      noiseBuf = actx.createBuffer(1, Math.floor(actx.sampleRate * 0.6), actx.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    const t = actx.currentTime;
+    const src = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
+    src.buffer = noiseBuf; f.type = "lowpass"; f.frequency.value = freq;
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f).connect(g).connect(actx.destination);
+    src.start(t); src.stop(t + dur);
+  } catch (e) {}
+}
+// an original bouncy "off we hop" tune: [note in semitones from A4, beats]
+const START_TUNE = [[-5,1],[0,1],[4,1],[7,1],[4,1],[0,1],[2,2],[5,1],[9,1],[7,1],[5,1],[4,2],[0,1],[7,3]];
+let hopFlip = false;
+const sfx = {
+  hop:    () => { hopFlip = !hopFlip; tone(hopFlip ? 520 : 600, 0.06, "square", 0.035, hopFlip ? 780 : 900); },
+  splash: () => { noise(0.6, 0.14, 1400); tone(700, 0.5, "triangle", 0.05, 90); },
+  squash: () => { noise(0.35, 0.2, 600); tone(180, 0.4, "sawtooth", 0.05, 40); tone(90, 0.5, "square", 0.04, 30); },
+  home:   () => [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.09, "triangle", 0.06, null, i * 0.06)),
+  carrot: () => [1319, 1568, 2093].forEach((f, i) => tone(f, 0.08, "square", 0.04, null, i * 0.05)),
+  clover: () => { tone(880, 0.25, "sine", 0.05, 1760); tone(1320, 0.2, "triangle", 0.03, 2640, 0.05); },
+  tick:   () => tone(1600, 0.03, "square", 0.03),
+  life:   () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.1, "square", 0.04, null, i * 0.08)),
+  clear:  () => [392, 523, 659, 784, 659, 784, 1047].forEach((f, i) => tone(f, 0.11, "square", 0.045, null, i * 0.09)),
+  over:   () => [392, 330, 262, 196].forEach((f, i) => tone(f, 0.28, "triangle", 0.07, null, i * 0.24)),
+  tune:   () => {
+    let t = 0;
+    for (const [n, b] of START_TUNE) {
+      const f = 440 * Math.pow(2, n / 12), d = b * 0.12;
+      tone(f, d * 0.85, "square", 0.035, null, t);
+      tone(f / 2, d * 0.85, "triangle", 0.06, null, t);
+      t += d;
+    }
+  },
+};
+
+// ---------- back to the arcade hub ----------
+// When this file sits in a "games" folder next to the hub's index.html, a back
+// arrow appears top-left on the title and game-over screens.
+const ARCADE_HOME = "../index.html";
+const inArcade = /\/games\/[^\/]*$/.test(location.pathname);
+function goHome() {
+  try { location.href = ARCADE_HOME; } catch (e) {}
+}
+
+// ---------- high scores ----------
+const SCORE_KEY = "arcade." + GAME_ID + ".scores";
+function loadScores() {
+  try {
+    const a = JSON.parse(localStorage.getItem(SCORE_KEY) || "[]");
+    return Array.isArray(a) ? a.filter(n => typeof n === "number").slice(0, 5) : [];
+  } catch (e) { return []; }
+}
+function saveScore(s) {
+  scores.push(s);
+  scores.sort((a, b) => b - a);
+  scores = scores.slice(0, 5);
+  try { localStorage.setItem(SCORE_KEY, JSON.stringify(scores)); } catch (e) {}
+}
+
+// ---------- shared world board ----------
+// Each finished game goes into an outbox in localStorage. At game over this
+// game posts it to the shared board right away and saves a copy of the top 10,
+// so the world record shows even when offline. Scores played offline wait in
+// the outbox; this game or the arcade hub posts them once back online.
+const OUTBOX_KEY = "arcade." + GAME_ID + ".outbox";
+const WORLD_KEY = "arcade." + GAME_ID + ".world";
+const OUTBOX_MAX = 20;
+let playStart = Date.now();
+function queueForWorld(s) {
+  if (!(s > 0)) return;
+  try {
+    let box = JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]");
+    if (!Array.isArray(box)) box = [];
+    box.push({ s, secs: Math.max(1, Math.round((Date.now() - playStart) / 1000)), t: Date.now(),
+      z: new Date().getTimezoneOffset(), a: earnedThisGame.slice(0, 12) });
+    box.sort((a, b) => b.s - a.s);
+    localStorage.setItem(OUTBOX_KEY, JSON.stringify(box.slice(0, OUTBOX_MAX)));
+  } catch (e) {}
+}
+function loadWorldBest() {
+  try {
+    const a = JSON.parse(localStorage.getItem(WORLD_KEY) || "[]");
+    return Array.isArray(a) && a[0] && typeof a[0].s === "number" ? { n: String(a[0].n || "???").slice(0, 3), s: a[0].s } : null;
+  } catch (e) { return null; }
+}
+let worldBest = loadWorldBest();
+const worldLine = () => "WORLD RECORD " + worldBest.n + " " + String(worldBest.s).padStart(6, "0");
+
+// Address of the leaderboard Worker (the same as LEADERBOARD_URL in the hub,
+// see server/SETUP.md). Leave it "" to keep this game offline.
+const LEADERBOARD_URL = "https://arcade-board.ft8c8stpzf.workers.dev";
+const BOARD_TIMEOUT = 8;            // seconds before giving up on the board
+let worldBusy = false, beatWorld = false;
+function readPlayer() {
+  try { const v = localStorage.getItem("arcade.player") || ""; return /^[A-Z]{3}$/.test(v) ? v : ""; } catch (e) { return ""; }
+}
+// the hub's player profile (arcade.profile); its key signs uploads made with its initials
+function profileFor(name) {
+  try {
+    const p = JSON.parse(localStorage.getItem("arcade.profile") || "null");
+    return p && p.id && p.key && p.name === name ? { pid: p.id, key: p.key } : {};
+  } catch (e) { return {}; }
+}
+function readOutbox() {
+  try {
+    const a = JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]");
+    return Array.isArray(a) ? a.filter(e => e && typeof e.s === "number" && e.s > 0) : [];
+  } catch (e) { return []; }
+}
+async function boardCall(path, opts) {
+  const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = setTimeout(() => { if (ctl) ctl.abort(); }, BOARD_TIMEOUT * 1000);
+  try {
+    const r = await fetch(LEADERBOARD_URL.replace(/\/+$/, "") + path,
+      Object.assign({ cache: "no-store", signal: ctl ? ctl.signal : undefined }, opts));
+    let body = null;
+    try { body = await r.json(); } catch (e) {}
+    return { status: r.status, body };
+  } finally { clearTimeout(timer); }
+}
+// Post this game's queued scores (needs initials, set in the hub), then fetch
+// the latest world top 10. Offline or failing: the outbox waits for next time.
+async function syncWorld() {
+  if (!LEADERBOARD_URL || worldBusy) return;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+  worldBusy = true;
+  try {
+    const name = readPlayer(), box = readOutbox().sort((a, b) => b.s - a.s);
+    if (name && box.length) {
+      const send = box.slice(0, 5);
+      // text/plain keeps this a "simple" request, so no CORS preflight is needed
+      const r = await boardCall("/submit", { method: "POST", headers: { "Content-Type": "text/plain" },
+        body: JSON.stringify(Object.assign({ game: GAME_ID, name, scores: send.map(e => ({ s: Math.round(e.s), secs: Math.round(e.secs || 0),
+          t: e.t, z: e.z, a: Array.isArray(e.a) ? e.a : [] })) }, profileFor(name))) });
+      if (r.status > 0 && r.status < 500 && r.status !== 429 && r.status !== 403) {   // accepted, or turned down for good (403: the hub sorts out the profile)
+        const sent = new Set(send.map(e => e.t));
+        try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(readOutbox().filter(e => !sent.has(e.t)))); } catch (e) {}
+      }
+    }
+    const r = await boardCall("/top?games=" + GAME_ID, { method: "GET" });
+    const list = r.status === 200 && r.body && r.body.games && r.body.games[GAME_ID];
+    if (Array.isArray(list)) {
+      const clean = list.filter(e => e && typeof e.s === "number").map(e => ({ n: String(e.n || "???").slice(0, 3), s: e.s }));
+      try { localStorage.setItem(WORLD_KEY, JSON.stringify(clean)); } catch (e) {}
+      worldBest = loadWorldBest();
+    }
+  } catch (e) {}
+  worldBusy = false;
+}
+syncWorld();
+
+// ---------- achievements ----------
+// The same block is in every game; only ACHIEVEMENTS changes. Unlocks are kept in
+// arcade.<game-id>.unlocks. Everything earned in a game rides along with its score
+// to the world board, which checks it against the score and play time and adds it
+// to the player's profile (made in the hub). Badges come from the score alone.
+const ACHIEVEMENTS = [
+  {id:"bronze", name:"CURB HOPPER", score:5000},
+  {id:"silver", name:"RIVER RIDER", score:20000},
+  {id:"gold", name:"BURROW BARON", score:50000},
+  {id:"carrot", name:"CARROT CATCHER"},
+  {id:"clean", name:"NOT A SCRATCH"},
+  {id:"quick", name:"QUICK PAWS"},
+  {id:"clover", name:"LUCKY CLOVER"},
+  {id:"level6", name:"FAR FIELDS"},
+];
+const UNLOCK_KEY = "arcade." + GAME_ID + ".unlocks";
+const ACH_TOAST_SECS = 2.8;
+let unlocked = {}, earnedThisGame = [], achStat = {}, achToasts = [];
+try {
+  const u = JSON.parse(localStorage.getItem(UNLOCK_KEY) || "{}");
+  if (u && typeof u === "object" && !Array.isArray(u)) unlocked = u;
+} catch (e) {}
+function resetAchievements() { earnedThisGame = []; achStat = {}; }
+function unlock(id) {
+  if (state === "title") return;                  // attract mode earns nothing
+  const a = ACHIEVEMENTS.find(x => x.id === id);
+  if (!a) return;
+  if (!earnedThisGame.includes(id)) earnedThisGame.push(id);
+  if (unlocked[id]) return;
+  unlocked[id] = Date.now();
+  try { localStorage.setItem(UNLOCK_KEY, JSON.stringify(unlocked)); } catch (e) {}
+  achToasts.push({ name: a.name, t: 0 });
+  achJingle();
+}
+// count something this game; unlock id once the count reaches goal
+function achCount(k, goal, id, n = 1) { achStat[k] = (achStat[k] || 0) + n; if (achStat[k] >= goal) unlock(id); }
+function checkBadges(s) { for (const a of ACHIEVEMENTS) if (a.score && s >= a.score) unlock(a.id); }
+function achJingle() {
+  if (!actx || muted) return;
+  try {
+    [784, 988, 1175, 1568].forEach((f, i) => {
+      const t = actx.currentTime + i * 0.07, o = actx.createOscillator(), g = actx.createGain();
+      o.type = "square"; o.frequency.setValueAtTime(f, t);
+      g.gain.setValueAtTime(0.05, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+      o.connect(g).connect(actx.destination); o.start(t); o.stop(t + 0.14);
+    });
+  } catch (e) {}
+}
+function updateAchToasts(dt) {
+  if (!achToasts.length) return;
+  achToasts[0].t += dt;
+  if (achToasts[0].t > ACH_TOAST_SECS) achToasts.shift();
+}
+const ACH_STAR = ["..#..", ".###.", "#####", ".###.", ".#.#."];
+function drawAchToast() {
+  const a = achToasts[0];
+  if (!a) return;
+  const slide = Math.min(1, a.t * 6, (ACH_TOAST_SECS - a.t) * 6);
+  const label = "ACHIEVEMENT!";
+  const w = Math.max(label.length, a.name.length) * 4 + 22, h = 17;
+  const x = Math.round((W - w) / 2), y = Math.round(9 - (1 - slide) * (h + 10));
+  ctx.fillStyle = "#000000"; ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = "#ffd23f";
+  ctx.fillRect(x, y, w, 1); ctx.fillRect(x, y + h - 1, w, 1); ctx.fillRect(x, y, 1, h); ctx.fillRect(x + w - 1, y, 1, h);
+  const glint = Math.floor(a.t * 8) % 2 ? "#ffffff" : "#ffd23f";
+  for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) if (ACH_STAR[r][c] === "#") {
+    ctx.fillStyle = glint; ctx.fillRect(x + 5 + c, y + 6 + r, 1, 1);
+  }
+  text(label, x + 14, y + 3, "#ffd23f");
+  text(a.name, x + 14, y + 10, "#ffffff");
+}
+
+// ---------- game state ----------
+let state = "title", paused = false, time = 0;
+let score = 0, lives = START_LIVES, level = 1, nextLife = EXTRA_LIFE_EVERY;
+let scores = loadScores(), hi = scores[0] || 0, isBest = false;
+let lanes = [], burrows = [], player = null, clock = TIME_LIMIT, lastTick = 0;
+let weasel = null, fox = null, foxWait = 0, carrot = null, carrotWait = 0, clover = null, cloverWait = 0;
+let stateTimer = 0, goTimer = 0, death = null, homeFlash = 0;
+let particles = [], popups = [];
+let ptr = null, accX = 0, accY = 0;
+
+const pal = () => PALETTES[(level - 1) % PALETTES.length];
+const speedMul = () => Math.min(MAX_SPEEDUP, 1 + (level - 1) * SPEEDUP_PER_LEVEL);
+
+// ---------- lanes ----------
+// kind, direction, speed (px/s at level 1), how many, length in px, colour variant.
+// River lanes carry logs and lily leaves; leaves in a "sink" lane dip under now and then.
+const LANE_DEFS = {
+  13: { kind:"car", dir:-1, speed:24, count:3, len:16, v:0 },
+  12: { kind:"tractor", dir:1, speed:17, count:3, len:16, v:1 },
+  11: { kind:"racer", dir:-1, speed:58, count:1, len:16, v:2, extraAt:4 },
+  10: { kind:"van", dir:1, speed:30, count:3, len:24, v:3 },
+  9:  { kind:"truck", dir:-1, speed:26, count:2, len:32, v:4 },
+  8:  { kind:"car", dir:1, speed:40, count:3, len:16, v:5, extraAt:6 },
+  6:  { kind:"leaves", dir:-1, speed:22, count:3, len:48, sink:true },
+  5:  { kind:"log", dir:1, speed:16, count:3, len:48 },
+  4:  { kind:"log", dir:1, speed:36, count:2, len:96 },
+  3:  { kind:"leaves", dir:-1, speed:26, count:4, len:32, sink:true },
+  2:  { kind:"log", dir:1, speed:24, count:3, len:64 },
+  1:  { kind:"log", dir:-1, speed:30, count:3, len:48 },
+};
+function setupLanes() {
+  lanes = [];
+  const lv = level;
+  for (const key of Object.keys(LANE_DEFS)) {
+    const row = +key, d = LANE_DEFS[key];
+    let count = d.count;
+    if (d.extraAt && lv >= d.extraAt) count++;
+    if (isRiver(row) && lv >= 5 && d.kind === "log" && d.len > 48) count = Math.max(2, count);
+    const len = isRiver(row) && d.kind === "log" && lv >= 7 ? Math.max(32, d.len - 16) : d.len;
+    const period = Math.max(288, W + len + 24, count * (len + 32));
+    const objs = [];
+    const jitter = Math.random() * period;
+    for (let i = 0; i < count; i++) {
+      const o = { x: (jitter + i * period / count) % period - len, len, sinks: false, phase: 0 };
+      objs.push(o);
+    }
+    if (d.sink) {                                 // how many leaf groups dip under
+      const n = Math.min(count, 1 + Math.floor((lv - 1) / 2));
+      for (let i = 0; i < n; i++) { objs[i].sinks = true; objs[i].phase = Math.random() * 3; }
+    }
+    lanes[row] = { row, kind: d.kind, dir: d.dir, speed: d.speed, v: d.v || 0, len, period, objs };
+  }
+}
+const laneSpeed = L => L.dir * L.speed * speedMul();
+function leafState(o) {                          // "up", "dip" (still safe) or "under"
+  if (!o.sinks) return "up";
+  const cyc = LEAF_FLOAT + LEAF_DIP + LEAF_UNDER + LEAF_DIP;
+  const t = ((o.phase % cyc) + cyc) % cyc;
+  if (t < LEAF_FLOAT) return "up";
+  if (t < LEAF_FLOAT + LEAF_DIP) return "dip";
+  if (t < LEAF_FLOAT + LEAF_DIP + LEAF_UNDER) return "under";
+  return "dip";
+}
+function updateLanes(dt) {
+  for (const L of lanes) {
+    if (!L) continue;
+    const v = laneSpeed(L);
+    for (const o of L.objs) {
+      o.x += v * dt;
+      if (v > 0 && o.x > W) o.x -= L.period;
+      if (v < 0 && o.x + o.len < 0) o.x += L.period;
+      if (o.sinks) o.phase += dt;
+    }
+  }
+}
+// the log or leaf group under a point on a river row (null = water)
+function supportAt(row, cx) {
+  const L = lanes[row];
+  if (!L) return null;
+  for (const o of L.objs) {
+    if (cx >= o.x + 2 && cx <= o.x + o.len - 2) {
+      if (L.kind === "leaves") {
+        // only the leaves themselves hold you, not the gaps between them
+        if (leafState(o) === "under") return null;
+      }
+      return o;
+    }
+  }
+  return null;
+}
+
+// ---------- effects ----------
+function explode(x, y, color, n = 14, spd = 40) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, s = rand(spd * 0.3, spd);
+    particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, t: rand(0.4, 0.9), color });
+  }
+}
+function popup(str, x, y) { popups.push({ text: String(str), x, y, t: 1.1 }); }
+function updateParticles(dt) {
+  for (const q of particles) { q.x += q.vx * dt; q.y += q.vy * dt; q.vy += 40 * dt; q.t -= dt; }
+  particles = particles.filter(q => q.t > 0);
+  for (const q of popups) { q.y -= 10 * dt; q.t -= dt; }
+  popups = popups.filter(q => q.t > 0);
+}
+function addScore(n) {
+  score += n;
+  if (score > hi) hi = score;
+  checkBadges(score);
+  if (score >= nextLife) {
+    nextLife += EXTRA_LIFE_EVERY;
+    lives = Math.min(lives + 1, 7);
+    sfx.life();
+  }
+}
+
+// ---------- the bunny ----------
+// x is the bunny's left edge in px (it drifts freely on logs), row is the lane.
+const DIRV = [[0, -1], [1, 0], [0, 1], [-1, 0]];   // up, right, down, left (= sprite turns)
+function resetPlayer() {
+  player = { x: 7 * TILE, row: START_ROW, face: 0, hop: null, best: START_ROW, ride: null, queued: -1 };
+  clock = TIME_LIMIT; lastTick = 0;
+}
+function hop(dir) {
+  if (state !== "play" || paused || !player) return;
+  if (player.hop) { if (player.hop.t > 0.45) player.queued = dir; return; }
+  const [dx, dy] = DIRV[dir];
+  let toRow = player.row + dy, toX = player.x + dx * TILE;
+  player.face = dir;
+  if (toRow < BANK_ROW || toRow > START_ROW) return;
+  if (!isRiver(toRow) && toRow !== BANK_ROW) toX = clamp(toX, 0, W - TILE);
+  else toX = clamp(toX, -6, W - TILE + 6);
+  player.hop = { fx: player.x, fr: player.row, tx: toX, tr: toRow, t: 0 };
+  player.ride = null;
+  sfx.hop();
+}
+// row the bunny counts as standing in (mid-hop it switches halfway)
+const effRow = () => player.hop ? (player.hop.t < 0.5 ? player.hop.fr : player.hop.tr) : player.row;
+function updatePlayer(dt) {
+  const P = player;
+  if (P.hop) {
+    P.hop.t += dt / HOP_TIME;
+    const k = Math.min(1, P.hop.t);
+    P.x = P.hop.fx + (P.hop.tx - P.hop.fx) * k;
+    if (P.hop.t >= 1) {
+      P.row = P.hop.tr; P.x = P.hop.tx; P.hop = null;
+      land();
+      if (state !== "play") return;
+      if (P.queued >= 0) { const q = P.queued; P.queued = -1; hop(q); }
+    }
+    return;
+  }
+  if (isRiver(P.row)) {
+    // carried along by whatever it is sitting on
+    const L = lanes[P.row];
+    const o = supportAt(P.row, P.x + TILE / 2);
+    if (!o) { die("splash"); return; }
+    P.x += laneSpeed(L) * dt;
+    if (P.x < -8 || P.x > W - TILE + 8) { die("splash"); return; }
+    if (clover && clover.obj === o && Math.abs(o.x + clover.off - (P.x + TILE / 2)) < 9) takeClover();
+  }
+}
+function land() {
+  const P = player;
+  if (P.row < P.best) { addScore(STEP_POINTS * (P.best - P.row)); P.best = P.row; }
+  if (P.row === BANK_ROW) { reachBank(); return; }
+  if (isRiver(P.row)) {
+    const o = supportAt(P.row, P.x + TILE / 2);
+    if (!o) { die("splash"); return; }
+    if (clover && clover.obj === o && Math.abs(o.x + clover.off - (P.x + TILE / 2)) < 9) takeClover();
+  } else {
+    // snap to the 8px grid on solid ground so lining up with burrows stays easy
+    P.x = clamp(Math.round(P.x / 8) * 8, 0, W - TILE);
+  }
+}
+function reachBank() {
+  const cx = player.x + TILE / 2;
+  const i = BURROW_X.findIndex(bx => Math.abs(bx + 8 - cx) <= 9);
+  if (i < 0 || burrows[i].full) { die("squash", "hedge"); return; }
+  if (fox && fox.i === i && fox.t > 0.7) { die("squash", "fox"); return; }
+  const b = burrows[i];
+  b.full = true;
+  const left = Math.ceil(clock);
+  let pts = HOME_POINTS + left * TIME_POINTS;
+  if (carrot && carrot.i === i) { pts += CARROT_POINTS; carrot = null; carrotWait = rand(7, 12); unlock("carrot"); sfx.carrot(); popup("+" + CARROT_POINTS, BURROW_X[i] + 8, rowY(1) - 2); }
+  if (fox && fox.i === i) fox = null;
+  if (TIME_LIMIT - clock <= 12) unlock("quick");
+  addScore(pts);
+  popup(pts, BURROW_X[i] + 8, rowY(0) + 4);
+  sfx.home();
+  homeFlash = 0.4;
+  if (burrows.every(q => q.full)) {
+    addScore(LEVEL_POINTS);
+    if (!achStat.died) unlock("clean");
+    state = "clear"; stateTimer = 0; player = null; sfx.clear();
+    return;
+  }
+  resetPlayer();
+}
+function takeClover() {
+  addScore(CLOVER_POINTS);
+  popup(CLOVER_POINTS, clover.obj.x + clover.off, rowY(player.row) - 2);
+  clover = null; cloverWait = rand(10, 16);
+  unlock("clover");
+  sfx.clover();
+}
+function die(kind, why) {
+  if (state !== "play") return;
+  state = "dying"; stateTimer = 0;
+  death = { kind, x: player.x, row: player.hop ? effRow() : player.row, why };
+  player.hop = null;
+  achStat.died = 1;
+  if (kind === "splash") { sfx.splash(); explode(player.x + 8, rowY(death.row) + 8, pal().waterHi, 16, 40); }
+  else { sfx.squash(); explode(player.x + 8, rowY(death.row) + 8, "#f6eedc", 12, 30); }
+}
+
+// ---------- traffic, critters and treats ----------
+function checkTraffic() {
+  const r = effRow();
+  if (!isRoad(r)) return;
+  const L = lanes[r];
+  const a = player.x + 3, b = player.x + TILE - 3;
+  for (const o of L.objs) {
+    if (b > o.x + 1 && a < o.x + o.len - 1) { die("squash"); return; }
+  }
+}
+function updateCritters(dt) {
+  // weasel on the middle verge
+  if (weasel) {
+    weasel.x += weasel.dir * weasel.speed * dt;
+    if (weasel.x < -40) { weasel.dir = 1; }
+    if (weasel.x > W + 40) { weasel.dir = -1; }
+    if (player && effRow() === VERGE_ROW && Math.abs(weasel.x + 8 - (player.x + 8)) < 11) { die("squash"); return; }
+  }
+  // fox peeks out of an empty burrow
+  if (level >= FOX_FROM) {
+    if (fox) { fox.t += dt; if (fox.t > 4.2) { fox = null; foxWait = rand(4, 8); } }
+    else if ((foxWait -= dt) <= 0) {
+      const free = burrows.map((b, i) => i).filter(i => !burrows[i].full && !(carrot && carrot.i === i));
+      if (free.length) fox = { i: free[Math.floor(Math.random() * free.length)], t: 0 };
+      else foxWait = 2;
+    }
+  }
+  // carrot shows up in an empty burrow
+  if (carrot) { carrot.t -= dt; if (carrot.t <= 0) { carrot = null; carrotWait = rand(7, 12); } }
+  else if ((carrotWait -= dt) <= 0) {
+    const free = burrows.map((b, i) => i).filter(i => !burrows[i].full && !(fox && fox.i === i));
+    if (free.length) carrot = { i: free[Math.floor(Math.random() * free.length)], t: 6 };
+    else carrotWait = 3;
+  }
+  // a lucky clover rides a log now and then
+  if (clover) {
+    clover.t -= dt;
+    if (clover.t <= 0) { clover = null; cloverWait = rand(10, 16); }
+  } else if ((cloverWait -= dt) <= 0) {
+    const logLanes = lanes.filter(L => L && L.kind === "log");
+    const L = logLanes[Math.floor(Math.random() * logLanes.length)];
+    const o = L.objs.find(q => q.x > 20 && q.x + q.len < W - 20) || L.objs[0];
+    clover = { obj: o, off: Math.floor(o.len / 2), t: 9 };
+  }
+}
+
+// ---------- level flow ----------
+function setupLevel() {
+  setupLanes();
+  burrows = BURROW_X.map(() => ({ full: false }));
+  weasel = level >= WEASEL_FROM ? { x: -30, dir: 1, speed: 22 + level * 2 } : null;
+  fox = null; foxWait = rand(3, 6);
+  carrot = null; carrotWait = rand(4, 8);
+  clover = null; cloverWait = rand(6, 10);
+  achStat.died = 0;
+}
+function startGame() {
+  playStart = Date.now(); worldBest = loadWorldBest(); resetAchievements();
+  score = 0; lives = START_LIVES; level = 1; nextLife = EXTRA_LIFE_EVERY; isBest = false;
+  particles = []; popups = []; paused = false; death = null;
+  setupLevel(); resetPlayer();
+  state = "ready"; stateTimer = 2.4;
+  sfx.tune();
+}
+function gameOver() {
+  state = "gameover"; goTimer = 1.5; player = null;
+  isBest = score > 0 && score >= (scores[0] || 0);
+  saveScore(score);
+  worldBest = loadWorldBest();
+  beatWorld = !!(worldBest && score > worldBest.s);
+  queueForWorld(score);
+  syncWorld();
+  sfx.over();
+}
+
+// ---------- main update ----------
+function update(dt) {
+  time += dt;
+  if (homeFlash > 0) homeFlash -= dt;
+  updateParticles(dt);
+  switch (state) {
+    case "title": updateLanes(dt); return;
+    case "gameover": updateLanes(dt); goTimer -= dt; return;
+    case "ready":
+      updateLanes(dt);
+      stateTimer -= dt;
+      if (stateTimer <= 0) state = "play";
+      return;
+    case "dying":
+      updateLanes(dt);
+      stateTimer += dt;
+      if (stateTimer > 1.6) {
+        lives--; death = null;
+        if (lives <= 0) gameOver();
+        else { resetPlayer(); if (fox && fox.t > 0.7) fox = null; state = "ready"; stateTimer = 0.8; }
+      }
+      return;
+    case "clear":
+      updateLanes(dt);
+      stateTimer += dt;
+      if (stateTimer > 2.6) {
+        level++;
+        if (level >= 6) unlock("level6");
+        setupLevel(); resetPlayer();
+        state = "ready"; stateTimer = 1.8;
+      }
+      return;
+  }
+  // --- play --- (small steps so nothing slips through)
+  let rest = dt;
+  while (rest > 0 && state === "play") {
+    const s = Math.min(rest, 1 / 120);
+    updateLanes(s);
+    updatePlayer(s);
+    if (state !== "play") break;
+    checkTraffic();
+    if (state !== "play") break;
+    updateCritters(s);
+    rest -= s;
+  }
+  if (state !== "play") return;
+  clock -= dt;
+  if (clock <= 8 && Math.ceil(clock) !== lastTick) { lastTick = Math.ceil(clock); sfx.tick(); }
+  if (clock <= 0) { clock = 0; die("splash", "time"); }
+}
+
+// ---------- drawing ----------
+const bgCache = new Map();
+function backdrop(p) {                           // the bank, verges, road and river, cached per palette
+  let c = bgCache.get(p.id);
+  if (c) return c;
+  c = document.createElement("canvas");
+  c.width = W; c.height = H;
+  const g = c.getContext("2d");
+  const rnd = cabRng ? cabRng(7 + p.id) : Math.random;
+  const grassRow = r => {
+    const y = rowY(r);
+    g.fillStyle = p.grass; g.fillRect(0, y, W, TILE);
+    for (let i = 0; i < 60; i++) { g.fillStyle = p.grassHi; g.fillRect(Math.floor(rnd() * W), y + Math.floor(rnd() * 14), 1, 2); }
+    g.fillStyle = p.hedge; g.fillRect(0, y, W, 1); g.fillRect(0, y + TILE - 1, W, 1);
+  };
+  // road
+  g.fillStyle = p.road; g.fillRect(0, rowY(8), W, TILE * 6);
+  g.fillStyle = p.line;
+  for (let r = 9; r <= 13; r++) {
+    if (r === 11) { g.fillRect(0, rowY(r) - 1, W, 1); g.fillRect(0, rowY(r) + 1, W, 1); continue; }  // double centre line
+    for (let x = 4; x < W; x += 16) g.fillRect(x, rowY(r), 8, 1);
+  }
+  // river
+  g.fillStyle = p.water; g.fillRect(0, rowY(1), W, TILE * 6);
+  // verges
+  grassRow(START_ROW); grassRow(VERGE_ROW);
+  g.fillStyle = "#ffffff"; g.globalAlpha = 0.18;
+  g.fillRect(0, rowY(START_ROW) + 2, W, 1); g.fillRect(0, rowY(VERGE_ROW) + 13, W, 1);
+  g.globalAlpha = 1;
+  // the far bank: hedge with five burrows
+  g.fillStyle = p.hedge; g.fillRect(0, rowY(0), W, TILE);
+  for (let x = 0; x < W; x += 4) {
+    g.fillStyle = p.grass; g.fillRect(x, rowY(0) + 2 + ((x / 4) % 3), 3, 10);
+    g.fillStyle = p.grassHi; g.fillRect(x + 1, rowY(0) + 3 + ((x / 4) % 3), 1, 3);
+  }
+  for (let i = 0; i < 14; i++) { g.fillStyle = p.flower; g.fillRect(Math.floor(rnd() * W), rowY(0) + 2 + Math.floor(rnd() * 10), 2, 2); }
+  for (const bx of BURROW_X) {
+    const y = rowY(0);
+    g.fillStyle = p.grass; g.fillRect(bx - 2, y, 20, TILE);
+    g.fillStyle = "#3a2410"; g.fillRect(bx, y + 3, 16, 13); g.fillRect(bx + 2, y + 1, 12, 2);
+    g.fillStyle = "#120800"; g.fillRect(bx + 2, y + 5, 12, 11); g.fillRect(bx + 4, y + 3, 8, 2);
+  }
+  bgCache.set(p.id, c);
+  return c;
+}
+
+function drawLog(o, y, p) {
+  const x = Math.round(o.x);
+  ctx.fillStyle = p.log; ctx.fillRect(x + 1, y + 2, o.len - 2, 12);
+  ctx.fillStyle = p.logHi; ctx.fillRect(x + 2, y + 3, o.len - 4, 2);
+  ctx.fillStyle = "#00000055";
+  ctx.fillRect(x + 1, y + 12, o.len - 2, 2);
+  for (let k = 10; k < o.len - 8; k += 13) { ctx.fillStyle = p.logHi; ctx.fillRect(x + k, y + 7, 5, 1); ctx.fillRect(x + k + 3, y + 10, 4, 1); }
+  // cut ends with rings
+  ctx.fillStyle = p.ring; ctx.fillRect(x, y + 3, 3, 10); ctx.fillRect(x + o.len - 3, y + 3, 3, 10);
+  ctx.fillStyle = p.log; ctx.fillRect(x + 1, y + 6, 1, 4); ctx.fillRect(x + o.len - 2, y + 6, 1, 4);
+}
+function drawLeaves(o, y, p) {
+  const st = leafState(o);
+  for (let k = 0; k < o.len; k += 16) {
+    const x = Math.round(o.x + k + 1);
+    if (st === "under") { ctx.fillStyle = p.waterHi; ctx.fillRect(x + 5, y + 7, 4, 1); continue; }
+    if (st === "dip") ctx.drawImage(sprite("leafDip", p), x, y + 4);
+    else ctx.drawImage(sprite("leaf", p, k % 32 === 16), x, y + 2);
+  }
+}
+function drawBunny(x, y, face, f, p) {
+  const s = sprite("bun" + f, p, false, null, face);
+  ctx.drawImage(s, Math.round(x + (TILE - s.width) / 2), Math.round(y + (TILE - s.height) / 2));
+}
+
+function panel(x, y, w, h) { ctx.fillStyle = "rgba(0,0,0,0.8)"; ctx.fillRect(x, y, w, h); }
+
+function drawHUD(p) {
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, TOP);
+  const inGame = state !== "title" && state !== "gameover";
+  ctx.fillStyle = p.hud;
+  if (inGame) { ctx.fillRect(2, 1, 2, 5); ctx.fillRect(5, 1, 2, 5); }      // pause button
+  else if (inArcade) { ctx.fillRect(2, 4, 1, 1); ctx.fillRect(3, 3, 1, 3); ctx.fillRect(4, 2, 1, 5); ctx.fillRect(5, 4, 3, 1); }   // back to arcade
+  text(String(score).padStart(6, "0"), 11, 1, p.hud);
+  text("HI " + String(hi).padStart(6, "0"), W / 2, 1, "#ffffff", 1, "center");
+  if (state !== "title") {
+    const spare = Math.max(0, lives - 1);
+    for (let i = 0; i < Math.min(spare, 5); i++) ctx.drawImage(sprite("mini", p), W - 26 - i * 8, 1);
+  }
+  // speaker / mute button
+  ctx.fillStyle = muted ? "#777777" : "#ffffff";
+  ctx.fillRect(231, 3, 2, 3); ctx.fillRect(233, 2, 1, 5); ctx.fillRect(234, 1, 1, 7);
+  if (muted) { ctx.fillRect(236, 2, 1, 1); ctx.fillRect(237, 3, 1, 1); ctx.fillRect(238, 4, 1, 1); ctx.fillRect(237, 5, 1, 1); ctx.fillRect(236, 6, 1, 1); ctx.fillRect(238, 2, 1, 1); ctx.fillRect(238, 6, 1, 1); }
+  else { ctx.fillRect(236, 3, 1, 3); ctx.fillRect(238, 2, 1, 5); }
+}
+
+function drawFooter(p) {
+  const y = TOP + ROWS * TILE;
+  ctx.fillStyle = "#000"; ctx.fillRect(0, y, W, H - y);
+  if (state === "title") return;
+  text("LEVEL " + level, 2, y + 2, p.hud);
+  // the clock: a shrinking bar
+  const bw = 120, bx = W - bw - 22;
+  text("TIME", bx - 18, y + 2, "#ffffff");
+  ctx.fillStyle = "#333"; ctx.fillRect(bx, y + 2, bw, 5);
+  const k = state === "play" || state === "dying" || state === "ready" ? clock / TIME_LIMIT : 1;
+  ctx.fillStyle = k < 0.2 ? (Math.floor(time * 6) % 2 ? "#ff4f4f" : "#ffffff") : k < 0.4 ? "#ffb030" : p.leafHi;
+  ctx.fillRect(bx, y + 2, Math.round(bw * clamp(k, 0, 1)), 5);
+  text(String(Math.ceil(clock)), W - 2, y + 2, "#ffffff", 1, "right");
+}
+
+function draw() {
+  const p = pal();
+  ctx.drawImage(backdrop(p), 0, 0);
+  // ripples on the river
+  ctx.fillStyle = p.waterHi;
+  for (let r = 1; r <= 6; r++) {
+    const L = lanes[r], off = L ? ((time * laneSpeed(L) * 0.5) % 48 + 48) % 48 : 0;
+    for (let x = -48; x < W; x += 48) ctx.fillRect(Math.round(x + off + (r * 17) % 48), rowY(r) + 4 + (r % 3) * 3, 6, 1);
+  }
+  // burrows: filled ones show a sleeping bunny, plus carrot and fox
+  burrows.forEach((b, i) => {
+    const bx = BURROW_X[i], y = rowY(0);
+    if (b.full) ctx.drawImage(sprite("mini", p), bx + 5, y + 7);
+  });
+  if (carrot && (carrot.t > 1.5 || Math.floor(time * 8) % 2 === 0)) ctx.drawImage(sprite("carrot", p), BURROW_X[carrot.i] + 4, rowY(0) + 4);
+  if (fox) {
+    const bx = BURROW_X[fox.i] + 2, y = rowY(0);
+    if (fox.t < 0.7) ctx.drawImage(sprite("foxEars", p), bx, y + 4);
+    else ctx.drawImage(sprite("fox", p), bx, y + 4);
+  }
+  // lanes
+  for (const L of lanes) {
+    if (!L) continue;
+    const y = rowY(L.row);
+    for (const o of L.objs) {
+      if (o.x > W || o.x + o.len < 0) continue;
+      if (L.kind === "log") drawLog(o, y, p);
+      else if (L.kind === "leaves") drawLeaves(o, y, p);
+      else {
+        const s = sprite(L.kind, p, L.dir < 0, L.v);
+        ctx.drawImage(s, Math.round(o.x), y + Math.round((TILE - s.height) / 2));
+      }
+    }
+  }
+  if (clover) {
+    if (clover.t > 2 || Math.floor(time * 8) % 2 === 0) {
+      const L = lanes.find(q => q && q.objs.includes(clover.obj));
+      if (L) ctx.drawImage(sprite("clover", p), Math.round(clover.obj.x + clover.off - 3), rowY(L.row) + 4);
+    }
+  }
+  if (weasel) {
+    const f = Math.floor(time * 8) % 2;
+    ctx.drawImage(sprite("weasel" + f, p, weasel.dir < 0), Math.round(weasel.x), rowY(VERGE_ROW) + 5);
+  }
+  // the bunny
+  if (player && (state === "play" || state === "ready")) {
+    let y = rowY(player.row), f = 0;
+    if (player.hop) {
+      const k = Math.min(1, player.hop.t);
+      y = rowY(player.hop.fr) + (rowY(player.hop.tr) - rowY(player.hop.fr)) * k - Math.sin(k * Math.PI) * 3;
+      f = 1;
+    }
+    if (state === "play" || Math.floor(time * 6) % 2 === 0 || stateTimer > 1) drawBunny(player.x, y, player.face, f, p);
+  }
+  if (death) {
+    const y = rowY(death.row);
+    if (death.kind === "splash") {
+      if (stateTimer < 1.2) ctx.drawImage(sprite("splash" + (Math.floor(stateTimer * 6) % 2), p), Math.round(death.x + 4), y + 5);
+    } else if (Math.floor(stateTimer * 6) % 2 === 0 || stateTimer < 0.8) ctx.drawImage(sprite("squash", p), Math.round(death.x + 1), y + 5);
+    if (death.why === "time" && stateTimer < 1.5) text("TIME UP!", W / 2, rowY(START_ROW) - 9, "#ffffff", 1, "center");
+  }
+  if (homeFlash > 0) { ctx.fillStyle = "rgba(255,255,255," + (homeFlash * 0.5).toFixed(2) + ")"; ctx.fillRect(0, rowY(0), W, TILE); }
+  for (const q of particles) { ctx.fillStyle = q.color; ctx.fillRect(Math.round(q.x), Math.round(q.y), 1, 1); }
+  for (const q of popups) text(q.text, q.x, Math.round(q.y), "#ffffff", 1, "center");
+
+  if (state === "ready") {
+    const msg = level > 1 && stateTimer > 0.9 ? "LEVEL " + level : "GET SET!";
+    panel(W / 2 - 34, rowY(VERGE_ROW) + 3, 68, 11);
+    text(msg, W / 2, rowY(VERGE_ROW) + 6, p.hud, 1, "center");
+  } else if (state === "clear") {
+    panel(W / 2 - 60, rowY(VERGE_ROW) - 4, 120, 24);
+    text("ALL HOME!", W / 2, rowY(VERGE_ROW) - 1, p.hud, 2, "center");
+    text("BONUS " + LEVEL_POINTS, W / 2, rowY(VERGE_ROW) + 12, "#ffffff", 1, "center");
+  }
+
+  drawHUD(p);
+  drawFooter(p);
+
+  if (state === "title") {
+    panel(16, 18, 208, 226);
+    text("BURROW", W / 2, 26, "#f6eedc", 4, "center");
+    text("BOUND", W / 2, 50, p.accent, 4, "center");
+    text("HOP HOME ACROSS ROAD AND RIVER", W / 2, 76, "#ffffff", 1, "center");
+    if (Math.floor(time * 2) % 2 === 0) text("TOUCH TO PLAY", W / 2, 88, p.hud, 2, "center");
+    drawBunny(30, 106, 0, 0, p);
+    ctx.drawImage(sprite("car", p, false, 0), 56, 109);
+    ctx.drawImage(sprite("truck", p, false, 4), 80, 109);
+    ctx.drawImage(sprite("carrot", p), 124, 109);
+    text("+" + CARROT_POINTS, 136, 111, "#ffffff");
+    ctx.drawImage(sprite("clover", p), 164, 110);
+    text("+" + CLOVER_POINTS, 175, 111, "#ffffff");
+    text("SWIPE TO HOP ANY WAY. TAP HOPS AHEAD.", W / 2, 130, "#cccccc", 1, "center");
+    text("RIDE LOGS AND LEAVES. FILL ALL 5 BURROWS.", W / 2, 138, "#cccccc", 1, "center");
+    text("KEYBOARD: ARROWS OR WASD", W / 2, 146, "#cccccc", 1, "center");
+    text("TOP SCORES", W / 2, 160, p.accent, 1, "center");
+    for (let i = 0; i < 5; i++) {
+      const v = scores[i] != null ? String(scores[i]).padStart(6, "0") : "------";
+      text((i + 1) + ". " + v, W / 2, 170 + i * 8, "#ffffff", 1, "center");
+    }
+    if (worldBest) text(worldLine(), W / 2, 216, p.hud, 1, "center");
+  } else if (state === "gameover") {
+    panel(30, 80, 180, 96);
+    text("GAME OVER", W / 2, 92, p.accent, 3, "center");
+    text("SCORE " + score, W / 2, 118, "#ffffff", 2, "center");
+    if (isBest && Math.floor(time * 3) % 2 === 0) text("NEW HIGH SCORE!", W / 2, 138, p.hud, 1, "center");
+    if (beatWorld) text("BEATS THE WORLD RECORD!", W / 2, 146, p.accent, 1, "center");
+    if (goTimer <= 0) text("TOUCH TO PLAY AGAIN", W / 2, 156, "#cccccc", 1, "center");
+  }
+  if (paused) {
+    panel(50, 100, 140, 50);
+    text("PAUSED", W / 2, 110, p.hud, 3, "center");
+    text("TAP TO RESUME", W / 2, 134, "#ffffff", 1, "center");
+  }
+}
+
+// ---------- input ----------
+// Touch: tap anywhere hops ahead; swipe or drag hops that way (a long drag
+// keeps hopping). Keyboard: arrows/WASD hop, Space hops ahead.
+const inGameState = () => state !== "title" && state !== "gameover";
+function toggleMute() {
+  muted = !muted;
+  try { localStorage.setItem("arcade.muted", muted ? "1" : "0"); } catch (e) {}
+}
+function togglePause() {
+  if (!inGameState()) return;
+  paused = !paused;
+}
+function toLogical(cx, cy) {
+  const r = cvs.getBoundingClientRect();
+  return { x: (cx - r.left) * W / r.width, y: (cy - r.top) * H / r.height };
+}
+window.addEventListener("pointerdown", e => {
+  unlockAudio();
+  const lp = toLogical(e.clientX, e.clientY);
+  if (lp.y >= -12 && lp.y < 18) {
+    if (lp.x > W - 26) { toggleMute(); return; }
+    if (lp.x < 26 && inArcade && (state === "title" || (state === "gameover" && goTimer <= 0))) { goHome(); return; }
+    if (lp.x < 26 && inGameState()) { togglePause(); return; }
+  }
+  let started = false;
+  if (paused) { paused = false; started = true; }
+  if (state === "title" || (state === "gameover" && goTimer <= 0)) { startGame(); started = true; }
+  ptr = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), moved: false, noTap: started };
+  accX = accY = 0;
+}, { passive: false });
+window.addEventListener("pointermove", e => {
+  if (!ptr || e.pointerId !== ptr.id) return;
+  const r = cvs.getBoundingClientRect();
+  const k = W / r.width * SENS;
+  accX += (e.clientX - ptr.x) * k;
+  accY += (e.clientY - ptr.y) * k;
+  ptr.x = e.clientX; ptr.y = e.clientY;
+  if (Math.max(Math.abs(accX), Math.abs(accY)) >= HOP_DRAG) {
+    hop(Math.abs(accX) > Math.abs(accY) ? (accX > 0 ? 1 : 3) : (accY > 0 ? 2 : 0));
+    accX = accY = 0; ptr.moved = true;
+  } else if (Math.abs(accX) + Math.abs(accY) > 4) ptr.moved = true;
+});
+const endPtr = e => {
+  if (ptr && e.pointerId === ptr.id) {
+    if (e.type === "pointerup" && !ptr.moved && !ptr.noTap && performance.now() - ptr.t < TAP_SECS * 1000) hop(0);
+    ptr = null;
+  }
+  unlockAudio();
+};
+window.addEventListener("pointerup", endPtr);
+window.addEventListener("pointercancel", endPtr);
+window.addEventListener("touchend", unlockAudio);
+document.addEventListener("touchmove", e => e.preventDefault(), { passive: false });
+document.addEventListener("gesturestart", e => e.preventDefault());
+document.addEventListener("contextmenu", e => e.preventDefault());
+
+const KEY_DIRS = { ArrowUp: 0, KeyW: 0, ArrowRight: 1, KeyD: 1, ArrowDown: 2, KeyS: 2, ArrowLeft: 3, KeyA: 3 };
+window.addEventListener("keydown", e => {
+  unlockAudio();
+  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
+  if (e.repeat && !(e.code in KEY_DIRS)) return;
+  if (e.code === "KeyM") toggleMute();
+  if (e.code === "Escape" && inArcade && (state === "title" || (state === "gameover" && goTimer <= 0))) { goHome(); return; }
+  if (e.code === "KeyP" || e.code === "Escape") { togglePause(); return; }
+  if ((e.code === "Enter" || e.code === "Space") && (state === "title" || (state === "gameover" && goTimer <= 0))) { startGame(); return; }
+  if (paused && (e.code in KEY_DIRS || e.code === "Space")) { paused = false; return; }
+  if (e.code in KEY_DIRS && !e.repeat) hop(KEY_DIRS[e.code]);
+  else if (e.code === "Space") hop(0);
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && inGameState()) paused = true;
+});
+
+// ---------- Home Screen icon (generated from the bunny and a car) ----------
+(function makeIcon() {
+  try {
+    const c = document.createElement("canvas");
+    c.width = c.height = 180;
+    const g = c.getContext("2d");
+    g.imageSmoothingEnabled = false;
+    const p = PALETTES[0];
+    g.fillStyle = p.water; g.fillRect(0, 0, 180, 60);
+    g.fillStyle = p.log; g.fillRect(20, 18, 140, 26);
+    g.fillStyle = p.grass; g.fillRect(0, 60, 180, 20);
+    g.fillStyle = p.road; g.fillRect(0, 80, 180, 100);
+    g.fillStyle = p.line; for (let x = 6; x < 180; x += 30) g.fillRect(x, 128, 16, 3);
+    g.drawImage(sprite("car", p, true, 0), 96, 136, 80, 45);
+    g.drawImage(sprite("bun0", p), 34, 58, 98, 98);
+    const l = document.createElement("link");
+    l.rel = "apple-touch-icon"; l.href = c.toDataURL("image/png");
+    document.head.appendChild(l);
+  } catch (e) {}
+})();
+
+// ---------- boot ----------
+setupLevel();                        // attract mode: traffic and the river run behind the title
+let last = performance.now();
+function frame(now) {
+  let dt = (now - last) / 1000;
+  last = now;
+  if (!(dt > 0)) dt = 0;
+  if (dt > 0.05) dt = 0.05;
+  if (!paused) update(dt);
+  if (!paused) updateAchToasts(dt);
+  draw();
+  drawAchToast();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---------- cabinet frame (same block in every game; only CAB changes) ----------
+// The game screen sits near the top so thumbs stay below it, inside a bezel.
+// The rest of the screen is a cabinet backdrop drawn from this game's own
+// sprites and current palette (it changes with the wave). Portrait screens get
+// a touchpad under the game; landscape puts the touchpad in the right panel.
+// The touchpad is a guide: a drag works anywhere. It lights up while a finger
+// is down.
+const CAB_DECK_MIN = 0.30;       // portrait: keep at least this share of the height for thumbs
+const CAB_ART_SCALE = 2;         // side-art sprites are this many times the backdrop pixel size
+const CAB_GHOST = 0.2;           // how strongly the art shows through the touchpad
+const CAB = {
+  title: "BURROW BOUND",
+  hint: ["SWIPE TO HOP ANY WAY", "TAP TO HOP AHEAD"],
+  seed: 31,
+  colors: () => { const p = pal(); return { a: p.grassHi, b: p.waterHi, c: p.accent }; },
+  art: () => { const p = pal(); return [sprite("bun0", p), sprite("car", p, false, 0), sprite("tractor", p, false, 1), sprite("racer", p, true, 2), sprite("van", p, false, 3), sprite("leaf", p), sprite("carrot", p), sprite("clover", p), sprite("fox", p)]; },
+};
+try { localStorage.removeItem("arcade.layout"); } catch (e) {}   // the old fold switch's setting
+const cabBg = document.createElement("canvas");
+cabBg.style.cssText = "position:fixed;left:0;top:0;z-index:0;pointer-events:none";
+document.body.insertBefore(cabBg, document.body.firstChild);
+cvs.style.position = "fixed"; cvs.style.zIndex = "1";
+const cabSafe = document.createElement("div");
+cabSafe.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;" +
+  "padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)";
+document.body.appendChild(cabSafe);
+const cabGlow = document.createElement("div");   // lights the touchpad edge while a finger is down
+cabGlow.style.cssText = "position:fixed;z-index:0;pointer-events:none;opacity:0;transition:opacity .12s;display:none";
+document.body.appendChild(cabGlow);
+let cabFingers = 0;
+const cabLight = () => { cabGlow.style.opacity = cabFingers > 0 ? "1" : "0"; };
+window.addEventListener("pointerdown", () => { cabFingers++; cabLight(); }, true);
+const cabLift = () => { cabFingers = Math.max(0, cabFingers - 1); cabLight(); };
+window.addEventListener("pointerup", cabLift, true);
+window.addEventListener("pointercancel", cabLift, true);
+window.addEventListener("blur", () => { cabFingers = 0; cabLight(); });
+let cabGeo = null, cabKey = "";
+
+function cabLayout() {
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const cs = getComputedStyle(cabSafe);
+  const sT = parseFloat(cs.paddingTop) || 0, sR = parseFloat(cs.paddingRight) || 0;
+  const sB = parseFloat(cs.paddingBottom) || 0, sL = parseFloat(cs.paddingLeft) || 0;
+  const aw = vw - sL - sR, ah = vh - sT - sB;
+  const land = vw > vh * 1.05;
+  const bez = Math.round(clamp(Math.min(vw, vh) * 0.022, 6, 20));
+  const pad = 6;
+  let s;
+  if (land) s = Math.min(aw * 0.62 / W, (ah - 2 * bez - 2 * pad) / H);
+  else s = Math.min((aw - 2 * bez - 2 * pad) / W, (ah * (1 - CAB_DECK_MIN) - 2 * bez - pad) / H);
+  s = Math.max(s, 0.5);
+  if (s >= 2) s = Math.floor(s * 4) / 4;
+  const gw = Math.round(W * s), gh = Math.round(H * s);
+  const x = Math.round(sL + (aw - gw) / 2);
+  const y = land ? Math.round(sT + (ah - gh) / 2) : Math.round(sT + pad + bez);
+  cvs.style.left = x + "px"; cvs.style.top = y + "px";
+  cvs.style.width = gw + "px"; cvs.style.height = gh + "px";
+  cabGeo = { vw, vh, sT, sR, sB, sL, s, x, y, gw, gh, bez, land };
+  cabKey = "";
+  cabDraw();
+}
+function resize() { cabLayout(); }
+
+function cabMix(hex, to, k) {                     // blend two #rrggbb colours
+  const a = parseInt(hex.slice(1), 16), b = parseInt(to.slice(1), 16);
+  const ch = sh => Math.round(((a >> sh) & 255) * (1 - k) + ((b >> sh) & 255) * k);
+  return "rgb(" + ch(16) + "," + ch(8) + "," + ch(0) + ")";
+}
+function cabText(g, str, x, y, color, sc) {       // the 3x5 font onto any canvas
+  str = String(str).toUpperCase();
+  g.fillStyle = color;
+  for (let i = 0; i < str.length; i++) {
+    const f = FONT[str[i]];
+    if (!f) continue;
+    for (let p = 0; p < 15; p++)
+      if (f[p] === "1") g.fillRect(x + i * 4 * sc + (p % 3) * sc, y + Math.floor(p / 3) * sc, sc, sc);
+  }
+}
+const cabTextW = (str, sc) => String(str).length * 4 * sc - sc;
+function cabWrap(lines, maxChars) {               // break long hint lines on spaces
+  const out = [];
+  for (const line of lines) {
+    let cur = "";
+    for (const w of line.split(" ")) {
+      if (cur && (cur + " " + w).length > maxChars) { out.push(cur); cur = w; }
+      else cur = cur ? cur + " " + w : w;
+    }
+    if (cur) out.push(cur);
+  }
+  return out;
+}
+function cabFit(lines, maxW, prefer) {            // biggest text scale whose wrapped lines fit
+  for (let sc = prefer; sc >= 1; sc--) {
+    const wrapped = cabWrap(lines, Math.floor((maxW + sc) / (4 * sc)));
+    if (wrapped.every(l => cabTextW(l, sc) <= maxW)) return { lines: wrapped, sc };
+  }
+  return { lines: cabWrap(lines, Math.floor(maxW / 4)), sc: 1 };
+}
+function cabRng(seed) {
+  let t = seed >>> 0;
+  return () => { t = (t + 0x6d2b79f5) >>> 0; let r = Math.imul(t ^ (t >>> 15), 1 | t);
+    r ^= r + Math.imul(r ^ (r >>> 7), 61 | r); return ((r ^ (r >>> 14)) >>> 0) / 4294967296; };
+}
+function cabRoundRect(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+}
+// finger dot with arrows: "drag any way"
+const CAB_ICON = ["......W......", ".....WWW.....", "....WWWWW....", ".............", "..W..OOO..W..",
+  ".WW.OOOOO.WW.", "WWW.OOOOO.WWW", ".WW.OOOOO.WW.", "..W..OOO..W..", ".............",
+  "....WWWWW....", ".....WWW.....", "......W......"];
+
+function cabDraw() {
+  const G = cabGeo;
+  if (!G) return;
+  let col, art;
+  try { col = CAB.colors(); art = CAB.art(); } catch (e) { return; }
+  const key = col.a + col.b + col.c + G.vw + "x" + G.vh;
+  if (key === cabKey) return;
+  cabKey = key;
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  cabBg.width = Math.round(G.vw * dpr); cabBg.height = Math.round(G.vh * dpr);
+  cabBg.style.width = G.vw + "px"; cabBg.style.height = G.vh + "px";
+
+  // everything chunky is drawn on a low-res canvas of "u"-sized pixels, then scaled up
+  const u = Math.max(2, Math.round(G.s));
+  const lw = Math.ceil(G.vw / u), lh = Math.ceil(G.vh / u);
+  const L = document.createElement("canvas");
+  L.width = lw; L.height = lh;
+  const g = L.getContext("2d");
+  const base = cabMix(col.a, "#000000", 0.9), band = cabMix(col.b, "#000000", 0.72);
+  g.fillStyle = base; g.fillRect(0, 0, lw, lh);
+  const rnd = cabRng(CAB.seed);
+  // diagonal sweeps with ragged, pixelly edges
+  g.fillStyle = band;
+  const gap = 34, slope = 0.55;
+  const phases = Array.from({ length: Math.ceil((lw + lh) / gap) + 2 }, () => rnd() * 1000);
+  for (let yy = 0; yy < lh; yy++) {
+    phases.forEach((ph, i) => {
+      const cx = i * gap - yy * slope;
+      const wob = Math.sin((yy + ph) * 0.21) * 2 + Math.sin((yy + ph) * 0.057) * 4;
+      const w = 7 + Math.sin((yy + ph) * 0.031) * 4;
+      if (w > 1.5) g.fillRect(Math.round(cx + wob), yy, Math.round(w), 1);
+    });
+  }
+  // stars
+  for (let i = 0; i < lw * lh / 90; i++) {
+    const sx = Math.floor(rnd() * lw), sy = Math.floor(rnd() * lh);
+    g.fillStyle = rnd() < 0.7 ? "#ffffff" : [col.a, col.b, col.c][i % 3];
+    g.globalAlpha = 0.35 + rnd() * 0.65;
+    g.fillRect(sx, sy, 1, 1);
+  }
+  g.globalAlpha = 1;
+
+  // layout in low-res units: screen, title plate, touchpad
+  const keep = [];               // art stays clear of these
+  const scr = { x: (G.x - G.bez) / u - 2, y: (G.y - G.bez) / u - 2, w: (G.gw + 2 * G.bez) / u + 4, h: (G.gh + 2 * G.bez) / u + 4 };
+  keep.push(scr);
+  const hit = (r, list) => list.some(k => r.x < k.x + k.w && r.x + r.w > k.x && r.y < k.y + k.h && r.y + r.h > k.y);
+  const left = Math.ceil(G.sL / u) + 3, right = Math.floor(lw - G.sR / u) - 3;
+  const top = Math.ceil(G.sT / u) + 3, bottom = Math.floor(lh - G.sB / u) - 3;
+  const titleBig = Math.max(1, Math.min(3, Math.floor(lw / 70)));
+  let title, tcx, ty, padR;
+  if (!G.land) {
+    title = cabFit([CAB.title], lw - 16, titleBig);
+    tcx = lw / 2; ty = Math.round(scr.y + scr.h + 3 + title.sc + 3);
+    const tH = title.lines.length * 6 * title.sc;
+    const py = ty + tH + title.sc + 8;
+    padR = { x: left, y: py, w: right - left, h: bottom - py };
+  } else {
+    const lx = left, lW = scr.x - left - 2;
+    title = cabFit(CAB.title.split(" "), lW - 8, titleBig);
+    tcx = lx + lW / 2; ty = Math.round(lh * 0.18);
+    const px = Math.ceil(scr.x + scr.w) + 2;
+    padR = { x: px, y: top + 6, w: right - px, h: bottom - top - 6 };   // room for the label tab
+  }
+  // title plate
+  {
+    const sc = title.sc, lineH = 6 * sc, bh = title.lines.length * lineH - sc;
+    const bw = Math.max(...title.lines.map(l => cabTextW(l, sc))), bx = Math.round(tcx - bw / 2);
+    const p = 3 + sc;
+    g.fillStyle = "#000000"; g.fillRect(bx - p, ty - p, bw + 2 * p, bh + 2 * p);
+    g.fillStyle = col.a;
+    g.fillRect(bx - p, ty - p, bw + 2 * p, 1); g.fillRect(bx - p, ty + bh + p - 1, bw + 2 * p, 1);
+    g.fillRect(bx - p, ty - p, 1, bh + 2 * p); g.fillRect(bx + bw + p - 1, ty - p, 1, bh + 2 * p);
+    keep.push({ x: bx - p - 2, y: ty - p - 2, w: bw + 2 * p + 4, h: bh + 2 * p + 4 });
+    title.lines.forEach((l, i) => {
+      const lx = Math.round(tcx - cabTextW(l, sc) / 2), ly = ty + i * lineH;
+      if (sc > 1) cabText(g, l, lx + Math.max(1, sc >> 1), ly + Math.max(1, sc >> 1), col.b, sc);
+      cabText(g, l, lx, ly, col.a, sc);
+    });
+  }
+
+  // the touchpad: solid panel, grip dots, bright chamfered edge, label tab, drag icon, hints
+  const hasPad = padR.w > 30 && padR.h > 24;
+  const inPad = [];              // things inside the pad the ghost art must avoid
+  if (hasPad) {
+    const { x: px, y: py, w: pw, h: ph } = padR;
+    g.fillStyle = cabMix(col.a, "#000000", 0.84); g.fillRect(px + 2, py + 2, pw - 4, ph - 4);
+    g.fillStyle = cabMix(col.c, "#000000", 0.62);
+    for (let yy = py + 5; yy < py + ph - 4; yy += 4)
+      for (let xx = px + 5 + ((yy - py) % 8 ? 2 : 0); xx < px + pw - 4; xx += 4) g.fillRect(xx, yy, 1, 1);
+    keep.push({ x: px - 3, y: py - 3, w: pw + 6, h: ph + 6 });
+  }
+  // art: bright outside the pad, faint inside it
+  if (art.length) {
+    const tries = Math.round(lw * lh / 30);
+    let placed = 0;
+    const want = Math.max(6, Math.round(lw * lh / 3800));
+    const ghosts = [];
+    for (let i = 0; i < tries && placed < want; i++) {
+      const spr = art[Math.floor(rnd() * art.length)];
+      const k = CAB_ART_SCALE + (rnd() < 0.25 ? 1 : 0);
+      const w = spr.width * k, h = spr.height * k;
+      const r = { x: Math.floor(rnd() * (lw - w)), y: Math.floor(rnd() * (lh - h)), w, h };
+      if (r.x < left - 3 || r.x + w > right + 3 || r.y < top - 3) continue;
+      const grow = { x: r.x - 6, y: r.y - 6, w: w + 12, h: h + 12 };
+      if (hasPad && r.x > padR.x + 3 && r.y > padR.y + 3 && r.x + w < padR.x + padR.w - 3 && r.y + h < padR.y + padR.h - 3) {
+        if (!hit(grow, ghosts)) ghosts.push({ ...r, spr });
+        continue;
+      }
+      if (hit(grow, keep)) continue;
+      g.globalAlpha = 0.6; g.drawImage(spr, r.x + 1, r.y + 1, w, h);   // drop shadow
+      g.globalAlpha = 1; g.drawImage(spr, r.x, r.y, w, h);
+      keep.push(r); placed++;
+    }
+    if (hasPad) { g.globalAlpha = CAB_GHOST; ghosts.forEach(r => g.drawImage(r.spr, r.x, r.y, r.w, r.h)); g.globalAlpha = 1; }
+  }
+  if (hasPad) {
+    const { x: px, y: py, w: pw, h: ph } = padR;
+    // chamfered double edge
+    g.fillStyle = col.c;
+    g.fillRect(px + 3, py, pw - 6, 2); g.fillRect(px + 3, py + ph - 2, pw - 6, 2);
+    g.fillRect(px, py + 3, 2, ph - 6); g.fillRect(px + pw - 2, py + 3, 2, ph - 6);
+    g.fillRect(px + 2, py + 2, 1, 1); g.fillRect(px + pw - 3, py + 2, 1, 1);
+    g.fillRect(px + 2, py + ph - 3, 1, 1); g.fillRect(px + pw - 3, py + ph - 3, 1, 1);
+    g.fillStyle = "#000000";
+    g.fillRect(px + 3, py + 2, pw - 6, 1); g.fillRect(px + 3, py + ph - 3, pw - 6, 1);
+    g.fillRect(px + 2, py + 3, 1, ph - 6); g.fillRect(px + pw - 3, py + 3, 1, ph - 6);
+    // "TOUCHPAD" tab on the top edge
+    const tabSc = pw > 120 ? 2 : 1, tab = "TOUCHPAD";
+    const tw = cabTextW(tab, tabSc) + 6 * tabSc, th = 5 * tabSc + 4 * tabSc;
+    const tx = Math.round(px + (pw - tw) / 2), tyy = py - Math.floor(th / 2);
+    g.fillStyle = col.c; g.fillRect(tx, tyy, tw, th);
+    cabText(g, tab, tx + 3 * tabSc, tyy + 2 * tabSc, "#000000", tabSc);
+    // icon + hints, centred in the pad
+    const hint = cabFit(CAB.hint, pw - 12, Math.min(2, titleBig));
+    const hH = hint.lines.length * 7 * hint.sc - 2 * hint.sc;
+    const iconK = ph - th - hH > 70 ? 3 : 2;
+    const iconH = CAB_ICON.length * iconK;
+    const showIcon = ph - th / 2 - hH - 10 > iconH + 8;
+    const blockH = hH + (showIcon ? iconH + 6 * hint.sc : 0);
+    let cy = Math.round(py + th / 2 + (ph - th / 2 - blockH) / 2);
+    if (showIcon) {
+      const ix = Math.round(px + pw / 2 - (CAB_ICON[0].length * iconK) / 2);
+      CAB_ICON.forEach((row, ry) => [...row].forEach((ch, rx) => {
+        if (ch === ".") return;
+        g.fillStyle = ch === "O" ? col.a : "#ffffff";
+        g.fillRect(ix + rx * iconK, cy + ry * iconK, iconK, iconK);
+      }));
+      cy += iconH + 6 * hint.sc;
+    }
+    hint.lines.forEach((l, i) => {
+      const lx = Math.round(px + pw / 2 - cabTextW(l, hint.sc) / 2), ly = cy + i * 7 * hint.sc;
+      g.fillStyle = "#000000"; g.fillRect(lx - hint.sc, ly - hint.sc, cabTextW(l, hint.sc) + 2 * hint.sc, 7 * hint.sc);
+      cabText(g, l, lx, ly, "#ffffff", hint.sc);
+    });
+    Object.assign(cabGlow.style, { display: "block", left: px * u + "px", top: py * u + "px",
+      width: pw * u + "px", height: ph * u + "px", boxSizing: "border-box",
+      border: (2 * u) + "px solid " + col.c, boxShadow: "0 0 " + (6 * u) + "px " + col.c + ", inset 0 0 " + (8 * u) + "px " + col.c });
+  } else cabGlow.style.display = "none";
+
+  // upscale the pixels, then the smooth bezel on top
+  const B = cabBg.getContext("2d");
+  B.setTransform(1, 0, 0, 1, 0, 0);
+  B.imageSmoothingEnabled = false;
+  B.drawImage(L, 0, 0, lw * u * dpr, lh * u * dpr);
+  B.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const bx = G.x - G.bez, by = G.y - G.bez, bw = G.gw + 2 * G.bez, bh = G.gh + 2 * G.bez;
+  const rad = G.bez * 1.6;
+  B.shadowColor = "rgba(0,0,0,0.7)"; B.shadowBlur = G.bez; B.shadowOffsetY = G.bez * 0.4;
+  const grd = B.createLinearGradient(0, by, 0, by + bh);
+  grd.addColorStop(0, "#3a3a42"); grd.addColorStop(0.5, "#1c1c22"); grd.addColorStop(1, "#2c2c34");
+  B.fillStyle = grd; cabRoundRect(B, bx, by, bw, bh, rad); B.fill();
+  B.shadowColor = "transparent";
+  B.lineWidth = 2; B.strokeStyle = col.a; cabRoundRect(B, bx + 1, by + 1, bw - 2, bh - 2, rad - 1); B.stroke();
+  B.lineWidth = 1; B.strokeStyle = "rgba(255,255,255,0.18)"; cabRoundRect(B, bx + 4, by + 4, bw - 8, bh - 8, rad - 3); B.stroke();
+  B.fillStyle = "#000000"; B.fillRect(G.x - 2, G.y - 2, G.gw + 4, G.gh + 4);
+}
+// the palette changes with the wave, so check now and then whether to repaint
+setInterval(() => { if (!document.hidden) cabDraw(); }, 500);
+window.addEventListener("orientationchange", () => setTimeout(cabLayout, 120));
+resize();
+</script>
+</body>
+</html>
