@@ -784,7 +784,7 @@ function addScore(n) {
 
 // ---------- waves, life & death ----------
 function spawnWave() {
-  bolts = []; shots = []; shardlets = []; capsule = null; comet = null;
+  bolts = []; shots = []; shardlets = []; comet = null;   // a falling capsule carries over
   mini = null; boss = null; inv = [];
   buildRocks();
   if (isBossWave(wave)) {
@@ -808,7 +808,7 @@ function killShip() {
 function startGame() {
   playStart = Date.now(); worldBest = loadWorldBest();
   score = 0; lives = START_LIVES; wave = 1; nextLife = EXTRA_LIFE_EVERY; isBest = false;
-  particles = []; popups = []; booms = []; paused = false; clearing = false; twinTime = 0;
+  particles = []; popups = []; booms = []; paused = false; clearing = false; twinTime = 0; capsule = null;
   ship = { x: W / 2 - 7, alive: true };
   spawnWave();
   state = "play";
