@@ -32,6 +32,8 @@
    It also syncs the shared world board: it posts any scores the
    games couldn't post themselves (played offline, or before you set
    your initials) and shows each game's world top 10.
+   Your profile (initials, avatar, recovery code), achievements, arcade
+   trophies and world-record relics live on the PROFILE screen.
    Single file: edit in Textastic, play in Safari.
    ========================================================= */
 
@@ -62,6 +64,9 @@ const POST_MAX = 5;              // best queued scores posted per game per sync
    - color / color2: the game's accent colors in the hub
    - icon:   an 8x8 sprite (letters are mapped to colors in iconColors)
    - howTo:  lines of instructions. A line starting with "#" is a heading.
+   - awards: the game's 8 achievements (ids must match the game file and the
+             Worker); badges carry the score that earns them
+   - relic:  the prize shown on the trophy case of whoever holds the world record
    - oldScoreKey (optional): a save key the game used before the arcade.* pattern
    Games are listed in the order they appear here. */
 const GAMES = [
@@ -74,6 +79,19 @@ const GAMES = [
     color: "#ff4f9a", color2: "#7dff4f",
     icon: ["..AAAA..", ".AABAAA.", "AAAAABAA", "ABAAAAAA", "AAAAAAAA", "...SS...", "...SS...", "..SSSS.."],
     iconColors: { A: "#ff4f9a", B: "#ffe14f", S: "#4fd8ff" },
+    awards: [
+      { id: "bronze", name: "SPORE SPROUT", desc: "SCORE 10,000", score: 10000 },
+      { id: "silver", name: "SPORE SCOUT", desc: "SCORE 40,000", score: 40000 },
+      { id: "gold", name: "SPORE SOVEREIGN", desc: "SCORE 100,000", score: 100000 },
+      { id: "crawler", name: "BUG SQUASHER", desc: "CLEAR A WHOLE CRAWLER" },
+      { id: "clean", name: "CLEAN PATCH", desc: "CLEAR A WAVE WITHOUT LOSING A LIFE" },
+      { id: "wave10", name: "DEEP WOODS", desc: "REACH WAVE 10" },
+      { id: "spores", name: "WEED WHACKER", desc: "BLAST 500 MUSHROOMS IN ONE GAME" },
+      { id: "extra", name: "SECOND WIND", desc: "EARN AN EXTRA LIFE" },
+    ],
+    relic: { name: "GOLDEN SPORE CAP",
+      rows: ["...AAAA...", ".AAAWAAAA.", "AAWAAAAWAA", "AAAAAAAAAA", "AAAAWAAAAA", ".BBBBBBBB.", "...SSSS...", "...SSSS...", "...SSSS...", "..SSSSSS.."],
+      colors: { A: "#ffd23f", B: "#c88a00", W: "#ffffff", S: "#fff2b0" } },
     howTo: [
       "#GOAL",
       "A long bug crawls down through a field of mushrooms. Shoot every part of it to clear the wave.",
@@ -99,6 +117,19 @@ const GAMES = [
     color: "#ffe14f", color2: "#ff9a3c",
     icon: [".WW..WW.", "..WW.WW.", "..ABABA.", ".ABABAEK", "SABABAAA", ".ABABAA.", "..A.A...", "........"],
     iconColors: { A: "#ffe14f", B: "#3a2200", S: "#3a2200", W: "#bfefff", E: "#ffffff", K: "#000000" },
+    awards: [
+      { id: "bronze", name: "NECTAR NIBBLER", desc: "SCORE 10,000", score: 10000 },
+      { id: "silver", name: "HONEY HOARDER", desc: "SCORE 40,000", score: 40000 },
+      { id: "gold", name: "QUEEN OF THE HIVE", desc: "SCORE 100,000", score: 100000 },
+      { id: "feast", name: "ROYAL FEAST", desc: "EAT ALL 4 HORNETS ON ONE ROYAL JELLY" },
+      { id: "clean", name: "UNSTUNG", desc: "CLEAR A LEVEL WITHOUT LOSING A LIFE" },
+      { id: "mazes", name: "HIVE TOURIST", desc: "REACH LEVEL 5 AND SEE ALL 3 MAZES" },
+      { id: "flower", name: "FLOWER POWER", desc: "CATCH A BONUS FLOWER WORTH 1,000+" },
+      { id: "level10", name: "DEEP COMB", desc: "REACH LEVEL 10" },
+    ],
+    relic: { name: "ROYAL JELLY CROWN",
+      rows: ["A....A....A", "AA..AAA..AA", "AAA.AWA.AAA", "AAAAAAAAAAA", "ARAAAJAAARA", "AAAAAAAAAAA", "BBBBBBBBBBB", "....JJJ....", "...JJWJJ...", "....JJJ...."],
+      colors: { A: "#ffd23f", B: "#c88a00", R: "#ff4f6a", J: "#fff0a0", W: "#ffffff" } },
     howTo: [
       "#GOAL",
       "Steer your bee through the hornets' hive and sip every drop of nectar to finish the level.",
@@ -122,6 +153,19 @@ const GAMES = [
     color: "#ff5fa8", color2: "#ffd24f",
     icon: ["A......A", ".A.AA.A.", "..AAAA..", ".AEAAEA.", "..AAAA..", ".AA..AA.", "A......A", "........"],
     iconColors: { A: "#ff5fa8", E: "#ffe14f" },
+    awards: [
+      { id: "bronze", name: "NIGHT WATCH", desc: "SCORE 5,000", score: 5000 },
+      { id: "silver", name: "TWILIGHT GUARD", desc: "SCORE 20,000", score: 20000 },
+      { id: "gold", name: "DAWN BRINGER", desc: "SCORE 60,000", score: 60000 },
+      { id: "mother", name: "MOTHER DOWN", desc: "DEFEAT THE GLOAM MOTHER" },
+      { id: "comet", name: "COMET CATCHER", desc: "HIT THE COURIER COMET FOR 300" },
+      { id: "clean", name: "HOLD THE LINE", desc: "CLEAR A WAVE WITHOUT LOSING A LIFE" },
+      { id: "twinboss", name: "TWIN TAKEDOWN", desc: "DOWN A MINI-BOSS WITH TWIN SHOT" },
+      { id: "wave10", name: "LONG NIGHT", desc: "REACH WAVE 10" },
+    ],
+    relic: { name: "EYE OF THE GLOAM MOTHER",
+      rows: ["....AAAA....", "..AABBBBAA..", ".ABBWWWWBBA.", "ABBWWRRWWBBA", "ABWWRKKRWWBA", "ABBWWRRWWBBA", ".ABBWWWWBBA.", "..AABBBBAA..", "....AAAA...."],
+      colors: { A: "#7a3cff", B: "#ff5fa2", W: "#ffd0e6", R: "#ff2a2a", K: "#000000" } },
     howTo: [
       "#GOAL",
       "A swarm marches back and forth and creeps down toward the moon. Shoot every invader to clear the wave before they land.",
@@ -148,6 +192,19 @@ const GAMES = [
     color: "#4fd8ff", color2: "#ff4f9a",
     icon: ["AAA.BBB.", "........", ".CCC.DDD", "........", "....W...", "...W.W..", "..PPPP..", "........"],
     iconColors: { A: "#ff4f9a", B: "#ffe14f", C: "#7dff4f", D: "#4fd8ff", W: "#ffffff", P: "#4fd8ff" },
+    awards: [
+      { id: "bronze", name: "CRYSTAL CRACKER", desc: "SCORE 10,000", score: 10000 },
+      { id: "silver", name: "PRISM BREAKER", desc: "SCORE 30,000", score: 30000 },
+      { id: "gold", name: "LIGHT BENDER", desc: "SCORE 80,000", score: 80000 },
+      { id: "clean", name: "STEADY HAND", desc: "CLEAR A LEVEL WITHOUT LOSING A SPARK" },
+      { id: "triple", name: "SPARK STORM", desc: "KEEP 3 SPARKS ALIVE AT ONCE" },
+      { id: "capsules", name: "FULL SPECTRUM", desc: "CATCH ALL 5 CAPSULE TYPES IN ONE GAME" },
+      { id: "creep", name: "WALL STOPPER", desc: "SHATTER A CREEPING WALL" },
+      { id: "level8", name: "GEODE DIVER", desc: "REACH LEVEL 8" },
+    ],
+    relic: { name: "HEART PRISM",
+      rows: ["....W....", "...WRW...", "..WROOW..", ".WROOYYW.", "WROOYYGGW", ".OOYYGGB.", "..YYGGB..", "...GGB...", "....B...."],
+      colors: { W: "#ffffff", R: "#ff4f6a", O: "#ff9a3c", Y: "#ffe14f", G: "#7dff4f", B: "#4fd8ff" } },
     howTo: [
       "#GOAL",
       "Bounce your spark off the deflector and shatter every crystal in the wall to clear the level.",
@@ -175,6 +232,19 @@ const GAMES = [
     color: "#7dff4f", color2: "#4fd8ff",
     icon: ["C..C..C.", "CC.CC.CC", ".AAAAAA.", "AABBBBAA", "WAEAAEAW", "WWAAAAWW", "..A..A..", ".A....A."],
     iconColors: { A: "#7dff4f", B: "#ffe14f", C: "#ffffff", W: "#ffe14f", E: "#b00020" },
+    awards: [
+      { id: "bronze", name: "SWARM SWATTER", desc: "SCORE 20,000", score: 20000 },
+      { id: "silver", name: "VORTEX VETERAN", desc: "SCORE 80,000", score: 80000 },
+      { id: "gold", name: "VANGUARD ACE", desc: "SCORE 200,000", score: 200000 },
+      { id: "rescue", name: "NO PILOT LEFT", desc: "RESCUE A WINGMATE" },
+      { id: "wingmates", name: "FULL FORMATION", desc: "FLY WITH 2 WINGMATES" },
+      { id: "perfect", name: "PERFECT RUN", desc: "HIT EVERY TARGET IN A BONUS RUN" },
+      { id: "clean", name: "UNTOUCHED", desc: "CLEAR A WAVE WITHOUT LOSING A SHIP" },
+      { id: "wave12", name: "EYE OF THE STORM", desc: "REACH WAVE 12" },
+    ],
+    relic: { name: "WARDEN CORE",
+      rows: ["...AAA...", ".AABBBAA.", ".ABWWWBA.", "ABWWCWWBA", "ABWCCCWBA", "ABWWCWWBA", ".ABWWWBA.", ".AABBBAA.", "...AAA..."],
+      colors: { A: "#c27dff", B: "#ff4f9a", W: "#ffe14f", C: "#ffffff" } },
     howTo: [
       "#GOAL",
       "The swarm swirls out of the vortex and lines up in formation, then peels off to dive at you. Shoot them all to clear the wave.",
@@ -205,6 +275,19 @@ const GAMES = [
     color: "#f0c080", color2: "#ff4f9a",
     icon: ["..AAAA..", ".ABAAAA.", "ABAAKAAL", "AAAKKAAL", "AAAAAAAL", "AAKAAALL", ".AALLLL.", "..LLLL.."],
     iconColors: { A: "#b0784a", B: "#f0c080", K: "#3a200c", L: "#5a3418" },
+    awards: [
+      { id: "bronze", name: "ROCK HOPPER", desc: "SCORE 10,000", score: 10000 },
+      { id: "silver", name: "ROCK BREAKER", desc: "SCORE 40,000", score: 40000 },
+      { id: "gold", name: "STAR SWEEPER", desc: "SCORE 100,000", score: 100000 },
+      { id: "needle", name: "NEEDLE POINT", desc: "DOWN A NEEDLE RAIDER" },
+      { id: "gems", name: "GEM HOARDER", desc: "COLLECT 20 GEMS IN ONE GAME" },
+      { id: "still", name: "SITTING DUCK", desc: "CLEAR A WAVE WITHOUT THRUSTING" },
+      { id: "warps", name: "WARP JUNKIE", desc: "WARP 10 TIMES IN ONE GAME" },
+      { id: "wave10", name: "DEEP SPACE", desc: "REACH WAVE 10" },
+    ],
+    relic: { name: "STAR GEM",
+      rows: ["....W....", "...WAA...", "..WAAAA..", ".WAAAAAB.", "WAAAWAAAB", ".AAAAABB.", "..AAABB..", "...ABB...", "....B...."],
+      colors: { A: "#4fffe0", B: "#2a8a9a", W: "#ffffff" } },
     howTo: [
       "#GOAL",
       "Meteors drift across a sky that wraps around at every edge. Shoot them all to clear the wave.",
@@ -409,14 +492,21 @@ async function syncWorld(force) {
   syncing = true; lastSync = performance.now(); worldStatus = "busy";
   try {
     if (player) {
+      await ensureProfile();
       for (const g of GAMES) {
         const box = readOutbox(g.id).sort((a, b) => b.s - a.s);
         if (!box.length) continue;
-        const send = box.slice(0, POST_MAX).map(e => ({ s: Math.round(e.s), secs: Math.round(e.secs || 0) }));
+        const send = box.slice(0, POST_MAX).map(e => ({ s: Math.round(e.s), secs: Math.round(e.secs || 0),
+          t: e.t, z: e.z, a: Array.isArray(e.a) ? e.a : [] }));
+        const signed = profile && profile.name === player ? { pid: profile.id, key: profile.key } : {};
         // text/plain keeps this a "simple" request, so no CORS preflight is needed
         const r = await callBoard("/submit", { method: "POST", headers: { "Content-Type": "text/plain" },
-          body: JSON.stringify({ game: g.id, name: player, scores: send }) });
+          body: JSON.stringify(Object.assign({ game: g.id, name: player, scores: send }, signed)) });
         if (r.status === 429) break;                     // posting too fast: try again next time
+        if (r.status === 403) {                          // keep the scores until the profile is sorted out
+          profileIssue = profile ? "signedout" : "taken";
+          break;
+        }
         if (r.status >= 500 || r.status === 0) throw new Error("board error " + r.status);
         writeJSON("arcade." + g.id + ".outbox", []);     // accepted (or turned down for good): don't resend
       }
@@ -426,9 +516,11 @@ async function syncWorld(force) {
     for (const g of GAMES) {
       const list = (r.body.games[g.id] || [])
         .filter(e => e && typeof e.s === "number")
-        .map(e => ({ n: String(e.n || "???").slice(0, 3), s: e.s }));
+        .map(e => e.p ? { n: String(e.n || "???").slice(0, 3), s: e.s, p: e.p, av: e.av | 0, c: e.c | 0 }
+                      : { n: String(e.n || "???").slice(0, 3), s: e.s });
       writeJSON("arcade." + g.id + ".world", list);
     }
+    await fetchMyBoard();
     worldStatus = "ok";
   } catch (e) {
     worldStatus = "offline";
@@ -439,10 +531,419 @@ async function syncWorld(force) {
 refreshScores();
 loadWorld();
 
+// ---------- player profile, achievements & trophies ----------
+// A profile is made on the world board the first time initials are set. No
+// password: this device keeps a secret key in localStorage "arcade.profile",
+// and a recovery code brings the profile back on another iPhone or iPad (or
+// after Safari clears its storage). Each game keeps its own unlocks in
+// "arcade.<id>.unlocks"; the board checks them and works out the trophies.
+const AVATAR_COLORS = ["#ff4f9a", "#4fd8ff", "#ffe14f", "#7dff4f", "#ff9a3c", "#c27dff",
+                       "#ff4f4f", "#3cffc2", "#ffffff", "#6a8cff", "#ffb0d0", "#a8e05a"];
+const AVATARS = [
+  ["..AAAA..", ".AAAAAA.", "AAKAAKAA", "AAAAAAAA", "AKAAAAKA", "AAKKKKAA", ".AAAAAA.", "..AAAA.."],
+  ["A......A", ".A....A.", ".AAAAAA.", "AAWAAWAA", "AAKAAKAA", "AAAAAAAA", ".A.AA.A.", "A......A"],
+  ["...W....", ".AAAAAA.", ".AWAAWA.", ".AKAAKA.", ".AAAAAA.", ".AKKKKA.", ".AAAAAA.", "AA.AA.AA"],
+  ["A......A", "AA....AA", "AAAAAAAA", "AWKAAWKA", "AAAAAAAA", "AAAKKAAA", ".AAAAAA.", "..A..A.."],
+  [".AAAAAA.", "AAAAAAAA", "AKKAAKKA", "AKKAAKKA", "AAAKKAAA", ".AAAAAA.", ".AKAKAK.", "..A.A..."],
+  ["..W..W..", "...WW...", ".AKAKAK.", "AKAKAKAA", "AKAKAKAW", ".AKAKAK.", "..K..K..", "........"],
+  ["..AAAA..", ".AWAAWA.", "AAAAAAAA", "AWAAAAWA", "..WWWW..", "..WKKW..", "..WWWW..", "........"],
+  ["...AA...", "...AA...", "..AWWA..", ".AAWWAA.", "AAAAAAAA", "A.AAAA.A", "..K..K..", "........"],
+  ["...AA...", "..AAAA..", "AAAAAAAA", ".AKAAKA.", "..AAAA..", ".AA..AA.", "AA....AA", "........"],
+  [".AA..AA.", "AWAAAAAA", "AWAAAAAA", "AAAAAAAA", ".AAAAAA.", "..AAAA..", "...AA...", "........"],
+  ["....AAA.", "...AAA..", "..AAA...", ".AAAAAA.", "...AAA..", "..AAA...", ".AAA....", ".A......"],
+  ["........", "...AAA..", "..AAAAA.", "WWWWWWWW", "..AAAAA.", "...AAA..", "........", "........"],
+  ["A......A", "AAAAAAAA", "AWWAAWWA", "AWKAAKWA", "AAAKKAAA", "AAAAAAAA", ".AAAAAA.", "..K..K.."],
+  ["........", "..AAAA.A", ".AAAAAAA", "AKAAAAAA", ".AAAAAAA", "..AAAA.A", "........", "........"],
+  ["A...A...", "AA.AA...", ".AAAAAA.", ".AKAAAAA", ".AAAAAAW", "..AAAKKA", "..AAAAA.", "...A.A.."],
+  ["...AA...", "..AWWA..", "..AWWA..", "..AAAA..", ".AAAAAA.", ".A.AA.A.", "...KK...", "..K..K.."],
+];
+// arcade trophies: the board decides who has them (ids must match the Worker)
+const TROPHIES = [
+  { id: "rookie", name: "COIN-OP ROOKIE", desc: "PLAY ALL 6 GAMES", colors: { A: "#c88a00", B: "#ffd23f" },
+    rows: ["..AAAAA..", ".ABBBBBA.", "ABBAAABBA", "ABAABAABA", "ABAABAABA", "ABAABAABA", "ABBAAABBA", ".ABBBBBA.", "..AAAAA.."] },
+  { id: "regular", name: "REGULAR", desc: "PLAY ON 7 DIFFERENT DAYS", colors: { A: "#cccccc", B: "#ff4f4f", W: "#ffffff", K: "#555555" },
+    rows: [".A.....A.", "BBBBBBBBB", "BBBBBBBBB", "WWWWWWWWW", "WKWKWKWKW", "WWWWWWWWW", "WKWKWKWBW", "WWWWWWWWW", "WWWWWWWWW"] },
+  { id: "marathon", name: "MARATHON", desc: "3 HOURS OF PLAY", colors: { A: "#c88a00", B: "#88ccff", W: "#1a2a3a", Y: "#ffd23f" },
+    rows: ["AAAAAAAAA", ".BWWWWWB.", "..BWWWB..", "...BYB...", "....Y....", "...BYB...", "..BWYWB..", ".BYYYYYB.", "AAAAAAAAA"] },
+  { id: "bronze-shelf", name: "BRONZE SHELF", desc: "A BRONZE BADGE IN EVERY GAME", colors: { A: "#cd7f32", B: "#8a4f1a", W: "#ffd0a0", K: "#555555" },
+    rows: ["BAAAAAAAB", "BAWAAAAAB", "BAWAAAAAB", ".BAAAAAB.", "..BAAAB..", "...BAB...", "....A....", "..AAAAA..", ".KKKKKKK."] },
+  { id: "silver-shelf", name: "SILVER SHELF", desc: "A SILVER BADGE IN EVERY GAME", colors: { A: "#c8d4e8", B: "#7a8aa0", W: "#ffffff", K: "#555555" },
+    rows: ["BAAAAAAAB", "BAWAAAAAB", "BAWAAAAAB", ".BAAAAAB.", "..BAAAB..", "...BAB...", "....A....", "..AAAAA..", ".KKKKKKK."] },
+  { id: "gold-shelf", name: "GOLD SHELF", desc: "A GOLD BADGE IN EVERY GAME", colors: { A: "#ffd23f", B: "#c88a00", W: "#ffffff", K: "#555555" },
+    rows: ["BAAAAAAAB", "BAWAAAAAB", "BAWAAAAAB", ".BAAAAAB.", "..BAAAB..", "...BAB...", "....A....", "..AAAAA..", ".KKKKKKK."] },
+  { id: "achiever", name: "ACHIEVER", desc: "EARN 24 ACHIEVEMENTS", colors: { A: "#ffd23f", W: "#ffffff" },
+    rows: ["....A....", "....A....", "...AAA...", "AAAAWAAAA", ".AAAWAAA.", "..AAAAA..", "..AA.AA..", ".AA...AA.", ".A.....A."] },
+  { id: "completionist", name: "COMPLETIONIST", desc: "EARN EVERY ACHIEVEMENT", colors: { A: "#ffd23f", B: "#c88a00", R: "#ff4f6a", G: "#7dff4f", C: "#4fd8ff" },
+    rows: [".........", ".........", "A...A...A", "AA.AAA.AA", "AAAAAAAAA", "ARAAGAACA", "AAAAAAAAA", "BBBBBBBBB", "........."] },
+  { id: "champion", name: "WORLD CHAMPION", desc: "HOLD A WORLD RECORD", colors: { B: "#4fd8ff", G: "#7dff4f" },
+    rows: ["..BBBBB..", ".BGGBBBB.", "BGGGGBBGB", "BBGGBBGGB", "BBBGBBBGB", "BBBBBGGBB", ".BBBBGBB.", "..BBBBB..", "........."] },
+  { id: "night-owl", name: "NIGHT OWL", desc: "FINISH A GAME BETWEEN 12 AND 4 AM", colors: { A: "#fff2b0", W: "#ffffff" },
+    rows: ["...AAA...", "..AA.....", ".AA....W.", ".AA......", ".AA......", ".AA......", "..AA..W..", "...AAA...", "........."] },
+];
+const MEDAL = ["R...R", ".R.R.", "..R..", ".MMM.", "MMHMM", "MMMMM", ".MMM."];
+const MEDAL_METAL = { bronze: "#cd7f32", silver: "#c8d4e8", gold: "#ffd23f" };
+
+// a sprite from rows of letters, with a color for each letter
+function makeSprite(key, rows, colors) {
+  let c = spriteCache.get(key);
+  if (c) return c;
+  c = document.createElement("canvas");
+  c.width = Math.max(...rows.map(r => r.length)); c.height = rows.length;
+  const g = c.getContext("2d");
+  rows.forEach((row, y) => { for (let x = 0; x < row.length; x++) { const col = colors[row[x]]; if (col) { g.fillStyle = col; g.fillRect(x, y, 1, 1); } } });
+  spriteCache.set(key, c);
+  return c;
+}
+// the same shape in one flat color (locked items and faded relics)
+const flatColors = (rows, color) => { const o = {}; for (const r of rows) for (const ch of r) if (ch !== ".") o[ch] = color; return o; };
+function avatarSprite(av, color) {
+  const i = clamp(av | 0, 0, AVATARS.length - 1), col = AVATAR_COLORS[clamp(color | 0, 0, AVATAR_COLORS.length - 1)];
+  return makeSprite("av" + i + col, AVATARS[i], { A: col, W: "#ffffff", K: "#000000" });
+}
+function drawSprite(spr, x, y, sc = 1) { ctx.drawImage(spr, Math.round(x), Math.round(y), spr.width * sc, spr.height * sc); }
+
+let profile = readJSON("arcade.profile", null);          // { id, key, name, code, avatar, color }
+if (!profile || !profile.id || !profile.key) profile = null;
+let myBoard = readJSON("arcade.profile.board", null);    // my public profile, as the board last sent it
+if (profile && /^[A-Z]{3}$/.test(profile.name || "")) setPlayer(profile.name);
+let profileIssue = "";       // "" | "taken" (initials belong to someone else) | "signedout" (key replaced)
+let notice = "", noticeTimer = 0;
+function say(msg, secs = 3) { notice = msg; noticeTimer = secs; }
+function saveProfile() { writeJSON("arcade.profile", profile); }
+
+function localUnlocks(id) { const u = readJSON("arcade." + id + ".unlocks", {}); return u && typeof u === "object" && !Array.isArray(u) ? u : {}; }
+function myUnlocks(g) { return Object.assign({}, (myBoard && myBoard.unlocks && myBoard.unlocks[g.id]) || {}, localUnlocks(g.id)); }
+const totalAwards = () => GAMES.reduce((n, g) => n + g.awards.length, 0);
+function myTrophies() {
+  const set = new Set((myBoard && myBoard.trophies) || []);
+  // the ones this device can see for itself
+  const all = GAMES.map(myUnlocks);
+  const count = all.reduce((n, u) => n + Object.keys(u).length, 0);
+  for (const t of ["bronze", "silver", "gold"]) if (all.every(u => u[t])) set.add(t + "-shelf");
+  if (count >= 24) set.add("achiever");
+  if (count >= totalAwards()) set.add("completionist");
+  if (GAMES.every(g => (scoreBook[g.id] || []).length)) set.add("rookie");
+  if (GAMES.some(g => myRelic(g) === "held")) set.add("champion");
+  return set;
+}
+function myRelic(g) {
+  const top = (worldBook[g.id] || [])[0];
+  if (top && player && (profile ? top.p === profile.id || (!top.p && top.n === player) : top.n === player)) return "held";
+  const r = myBoard && myBoard.relics && myBoard.relics[g.id];
+  return r === "held" ? "past" : r || "";                  // the board said held, but the live board disagrees
+}
+
+// make a profile for these initials on the board, if this device has none yet
+async function ensureProfile() {
+  if (!LEADERBOARD_URL || !player || profile) return;
+  const r = await callBoard("/player", { method: "POST", headers: { "Content-Type": "text/plain" },
+    body: JSON.stringify({ name: player, avatar: (Math.random() * AVATARS.length) | 0, color: (Math.random() * AVATAR_COLORS.length) | 0 }) });
+  if (r.status === 200 && r.body && r.body.id) {
+    profile = { id: r.body.id, key: r.body.key, name: r.body.name, code: r.body.code, avatar: r.body.avatar, color: r.body.color };
+    saveProfile(); profileIssue = ""; showCode = true;
+    say("PROFILE MADE! SAVE YOUR RECOVERY CODE", 4);
+  } else if (r.status === 409) profileIssue = "taken";
+}
+async function fetchMyBoard() {
+  if (!profile) return;
+  const r = await callBoard("/player?id=" + encodeURIComponent(profile.id), { method: "GET" });
+  if (r.status !== 200 || !r.body || !r.body.id) return;
+  myBoard = r.body; writeJSON("arcade.profile.board", myBoard);
+  if (myBoard.name && myBoard.name !== profile.name) { profile.name = myBoard.name; saveProfile(); setPlayer(myBoard.name); }
+  // bring back unlocks earned on other devices (or before Safari cleared this one)
+  for (const g of GAMES) {
+    const remote = (myBoard.unlocks || {})[g.id];
+    if (!remote) continue;
+    const local = localUnlocks(g.id);
+    let changed = false;
+    for (const id in remote) if (!local[id] && g.awards.some(a => a.id === id)) { local[id] = remote[id]; changed = true; }
+    if (changed) writeJSON("arcade." + g.id + ".unlocks", local);
+  }
+}
+async function pushProfile(changes) {
+  if (!profile) return { status: 0 };
+  try {
+    return await callBoard("/profile", { method: "POST", headers: { "Content-Type": "text/plain" },
+      body: JSON.stringify(Object.assign({ pid: profile.id, key: profile.key }, changes)) });
+  } catch (e) { return { status: 0 }; }
+}
+async function renameProfile(name) {
+  const r = await pushProfile({ name });
+  if (r.status === 200) { profile.name = name; saveProfile(); setPlayer(name); say("YOU ARE NOW " + name); syncWorld(true); }
+  else if (r.status === 409) say(name + " IS TAKEN. TRY OTHER INITIALS", 4);
+  else if (r.status === 403) { profileIssue = "signedout"; say("THIS PROFILE WAS RESTORED ELSEWHERE", 4); }
+  else say("GO ONLINE TO CHANGE YOUR INITIALS", 4);
+}
+function setLook(avatar, color) {
+  if (!profile) return;
+  profile.avatar = avatar; profile.color = color; saveProfile();
+  if (myBoard) { myBoard.avatar = avatar; myBoard.color = color; }
+  pushProfile({ avatar, color });          // offline: sent again with the next change
+}
+async function restoreProfile() {
+  if (!LEADERBOARD_URL) return;
+  if (profile && !window.confirm("Restoring signs " + profile.name + " out of this device. Make sure its recovery code is saved. Go on?")) return;
+  const code = window.prompt("Type your recovery code (like ABCD-EFGH-JKMN):", "");
+  if (!code) return;
+  say("CHECKING YOUR CODE...", 8);
+  let r = { status: 0 };
+  try { r = await callBoard("/restore", { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ code }) }); } catch (e) {}
+  if (r.status === 200 && r.body && r.body.id) {
+    const c = code.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    profile = { id: r.body.id, key: r.body.key, name: r.body.name, code: c.slice(0, 4) + "-" + c.slice(4, 8) + "-" + c.slice(8, 12), avatar: r.body.avatar, color: r.body.color };
+    saveProfile(); setPlayer(profile.name); profileIssue = ""; myBoard = null;
+    say("WELCOME BACK, " + profile.name + "!", 4);
+    if (screen === "name") screen = nameBack === "name" ? "list" : nameBack;
+    syncWorld(true);
+  } else if (r.status === 404 || r.status === 400) say("THAT CODE ISN'T RIGHT. CHECK IT AND TRY AGAIN", 4);
+  else say("COULDN'T REACH THE BOARD. TRY AGAIN ONLINE", 4);
+}
+async function copyCode() {
+  if (!profile || !profile.code) return;
+  try { await navigator.clipboard.writeText(profile.code); say("CODE COPIED. PASTE IT IN NOTES"); }
+  catch (e) { say("COULDN'T COPY. WRITE IT DOWN INSTEAD", 4); }
+}
+
+// ---------- profile screen ----------
+// viewing: null = mine, or { id, name, data, status } for a friend from the world board
+let viewing = null, ptab = 0, pScroll = 0, pick = null, showCode = false;
+const P_TOP = 66, P_BOTTOM = 222;
+function openProfile(other) {
+  pBack = screen === "profile" ? pBack : screen;
+  viewing = other || null; ptab = 0; pScroll = 0; pick = null;
+  screen = "profile"; sfx.open();
+  if (!viewing) { refreshScores(); syncWorld(false); }
+  else loadFriend();
+}
+let pBack = "list";
+async function loadFriend() {
+  const v = viewing;
+  v.status = "busy";
+  try {
+    const r = await callBoard("/player?" + (v.id ? "id=" + encodeURIComponent(v.id) : "name=" + v.name), { method: "GET" });
+    if (r.status === 200 && r.body && r.body.id) { v.data = r.body; v.status = "ok"; }
+    else v.status = r.status === 404 ? "missing" : "offline";
+  } catch (e) { v.status = "offline"; }
+}
+function closeProfile() { screen = pBack === "profile" ? "list" : pBack; viewing = null; refreshScores(); sfx.back(); }
+const pTabs = () => viewing ? ["TROPHIES", "AWARDS"] : ["TROPHIES", "AWARDS", "ME"];
+function setPTab(t) {
+  const n = pTabs().length;
+  t = (t + n) % n;
+  if (t === ptab) return;
+  ptab = t; pScroll = 0; pick = null; sfx.tab();
+}
+// what the profile screen shows, mine or a friend's
+function shownProfile() {
+  if (viewing) {
+    const d = viewing.data;
+    if (!d) return null;
+    return {
+      name: d.name, avatar: d.avatar, color: d.color, stats: d.stats || {}, days: d.days || 0,
+      unlocks: g => (d.unlocks || {})[g.id] || {},
+      trophies: new Set(d.trophies || []),
+      relic: g => (d.relics || {})[g.id] || "",
+    };
+  }
+  return {
+    name: player || "???", avatar: profile ? profile.avatar : 0, color: profile ? profile.color : 0,
+    stats: (myBoard && myBoard.stats) || {}, days: (myBoard && myBoard.days) || 0,
+    unlocks: myUnlocks, trophies: myTrophies(), relic: myRelic,
+  };
+}
+function timeText(secs) {
+  const m = Math.floor(secs / 60), h = Math.floor(m / 60);
+  return h ? h + "H " + (m % 60) + "M" : m + "M";
+}
+function awardsHeight() { return GAMES.length * AWARD_BLOCK; }
+const AWARD_ROW = 15, AWARD_BLOCK = 14 + 8 * 15 + 6;
+const maxPScroll = () => ptab === 1 ? Math.max(0, awardsHeight() - (P_BOTTOM - P_TOP - 4)) : 0;
+
+function drawProfile(p) {
+  const pr = shownProfile();
+  if (!pr) {
+    const st = viewing.status;
+    text(viewing.name || "PLAYER", W / 2, 40, "#ffffff", 3, "center");
+    text(st === "busy" ? "LOADING..." : st === "missing" ? "NO PROFILE FOR THESE INITIALS YET" : "OFFLINE. TRY AGAIN LATER.", W / 2, 110, "#cccccc", 1, "center");
+    button(12, 230, 72, 18, "< BACK", "#cccccc", false);
+    return;
+  }
+  const accent = AVATAR_COLORS[clamp(pr.color | 0, 0, AVATAR_COLORS.length - 1)];
+  // header: avatar, initials, totals
+  panel(12, 13, 36, 36, "#000"); frameRect(12, 13, 36, 36, accent);
+  drawSprite(avatarSprite(pr.avatar, pr.color), 14, 15, 4);
+  text(pr.name, 56, 14, accent, 3);
+  let plays = 0, secs = 0, got = 0;
+  for (const g of GAMES) { const s = pr.stats[g.id]; if (s) { plays += s.plays; secs += s.secs; } got += Object.keys(pr.unlocks(g)).filter(id => g.awards.some(a => a.id === id)).length; }
+  const relics = GAMES.filter(g => pr.relic(g) === "held").length;
+  text("GAMES " + plays + "   PLAYED " + timeText(secs) + (pr.days ? "   DAYS " + pr.days : ""), 56, 33, "#cccccc");
+  text("AWARDS " + got + "/" + totalAwards() + "   TROPHIES " + pr.trophies.size + "/" + TROPHIES.length + (relics ? "   RELICS " + relics : ""), 56, 41, "#ffffff");
+
+  const tabs = pTabs(), tw = Math.floor((W - 24 - (tabs.length - 1) * 4) / tabs.length);
+  tabs.forEach((t, i) => button(12 + i * (tw + 4), 53, tw, 9, t, accent, i === ptab));
+  panel(8, P_TOP - 1, W - 16, P_BOTTOM - P_TOP + 4);
+  if (ptab === 0) drawCase(pr, accent);
+  else if (ptab === 1) drawAllAwards(pr);
+  else drawMe(accent);
+
+  button(12, 230, 72, 18, "< BACK", "#cccccc", false);
+  if (!viewing) button(92, 230, 136, 18, profile ? "RECOVERY CODE" : "MAKE PROFILE", accent, false);
+}
+
+// relic pedestals and the trophy shelf
+const RELIC_Y = 78, SHELF_Y = 132;
+const relicX = i => 8 + Math.round((W - 16) / GAMES.length * (i + 0.5));
+const trophyX = i => 8 + Math.round((W - 16) / 5 * (i % 5 + 0.5));
+const trophyY = i => SHELF_Y + 12 + Math.floor(i / 5) * 30;
+function drawCase(pr, accent) {
+  text("WORLD RECORD RELICS", W / 2, P_TOP + 3, "#ffd23f", 1, "center");
+  GAMES.forEach((g, i) => {
+    const cx = relicX(i), state = pr.relic(g), rel = g.relic;
+    const spr = state === "held" ? makeSprite("relic" + g.id, rel.rows, rel.colors)
+                                 : makeSprite("relicflat" + g.id + state, rel.rows, flatColors(rel.rows, state === "past" ? "#4a4a5a" : "#1c1c24"));
+    const sw = spr.width * 2, sh = spr.height * 2;
+    const bob = state === "held" ? Math.round(Math.sin(time * 2.5 + i) * 1.5) : 0;
+    if (state === "held") {                         // glow: turning rays behind the relic
+      for (let k = 0; k < 8; k++) {
+        const a = time * 1.2 + k * Math.PI / 4, len = 11 + (k % 2) * 4;
+        ctx.fillStyle = k % 2 ? g.color : "#ffd23f";
+        for (let d = 6; d < len; d += 2) ctx.fillRect(Math.round(cx + Math.cos(a) * d), Math.round(RELIC_Y + 13 + Math.sin(a) * d), 1, 1);
+      }
+    }
+    drawSprite(spr, cx - sw / 2, RELIC_Y + 13 - sh / 2 + bob, 2);
+    // pedestal in the game's colors
+    ctx.fillStyle = state === "held" ? g.color : "#333344"; ctx.fillRect(cx - 12, RELIC_Y + 27, 24, 3);
+    ctx.fillStyle = state === "held" ? g.color2 : "#222230"; ctx.fillRect(cx - 9, RELIC_Y + 30, 18, 6);
+    if (pick && pick.kind === "relic" && pick.i === i) frameRect(cx - 17, RELIC_Y - 4, 34, 42, "#ffffff");
+  });
+  text("ARCADE TROPHIES", W / 2, SHELF_Y, "#ffd23f", 1, "center");
+  TROPHIES.forEach((t, i) => {
+    const has = pr.trophies.has(t.id), x = trophyX(i), y = trophyY(i);
+    const spr = has ? makeSprite("tro" + t.id, t.rows, t.colors) : makeSprite("troflat" + t.id, t.rows, flatColors(t.rows, "#2a2a36"));
+    drawSprite(spr, x - 9, y, 2);
+    ctx.fillStyle = has ? "#8a6a2a" : "#222230"; ctx.fillRect(x - 13, y + 19, 26, 2);
+    if (pick && pick.kind === "trophy" && pick.i === i) frameRect(x - 15, y - 3, 30, 26, "#ffffff");
+  });
+  // caption for the picked relic or trophy
+  let l1 = "TAP A RELIC OR TROPHY", l2 = "", c1 = "#888888";
+  if (pick && pick.kind === "relic") {
+    const g = GAMES[pick.i], st = pr.relic(g);
+    l1 = g.relic.name; c1 = st === "held" ? g.color : "#888888";
+    l2 = st === "held" ? "HOLDS THE " + g.title.toUpperCase() + " WORLD RECORD" : st === "past" ? "HELD THE " + g.title.toUpperCase() + " RECORD ONCE" : "SET THE " + g.title.toUpperCase() + " WORLD RECORD";
+  } else if (pick && pick.kind === "trophy") {
+    const t = TROPHIES[pick.i];
+    l1 = t.name; c1 = pr.trophies.has(t.id) ? "#ffd23f" : "#888888"; l2 = t.desc;
+  }
+  text(l1, W / 2, P_BOTTOM - 14, c1, 1, "center");
+  if (l2) text(l2, W / 2, P_BOTTOM - 6, "#cccccc", 1, "center");
+}
+
+// one game's 8 awards, top at y
+function drawAwardBlock(g, unl, y) {
+  const got = g.awards.filter(a => unl[a.id]).length;
+  drawSprite(iconSprite(g), 13, y, 1);
+  text(g.title, 25, y + 2, g.color);
+  text(got + "/" + g.awards.length, W - 14, y + 2, got === g.awards.length ? "#ffd23f" : "#888888", 1, "right");
+  g.awards.forEach((a, k) => {
+    const ry = y + 14 + k * AWARD_ROW, has = !!unl[a.id];
+    if (MEDAL_METAL[a.id]) {
+      const spr = has ? makeSprite("medal" + a.id + g.id, MEDAL, { M: MEDAL_METAL[a.id], H: "#ffffff", R: g.color })
+                      : makeSprite("medalflat", MEDAL, flatColors(MEDAL, "#333344"));
+      drawSprite(spr, 15, ry + 1);
+    } else {
+      ctx.globalAlpha = has ? 1 : 0.2; drawSprite(iconSprite(g), 13, ry, 1); ctx.globalAlpha = 1;
+    }
+    text(a.name, 25, ry, has ? "#ffffff" : "#666677");
+    text(a.desc, 25, ry + 7, has ? g.color2 : "#444455");
+  });
+}
+function drawAllAwards(pr) {
+  ctx.save();
+  ctx.beginPath(); ctx.rect(8, P_TOP + 1, W - 16, P_BOTTOM - P_TOP + 2); ctx.clip();
+  GAMES.forEach((g, i) => {
+    const y = P_TOP + 4 + i * AWARD_BLOCK - Math.round(pScroll);
+    if (y > P_BOTTOM || y + AWARD_BLOCK < P_TOP) return;
+    drawAwardBlock(g, pr.unlocks(g), y);
+  });
+  ctx.restore();
+  const max = maxPScroll();
+  if (max > 0) {
+    const trackH = P_BOTTOM - P_TOP, barH = Math.max(10, trackH * trackH / (trackH + max));
+    ctx.fillStyle = "#333"; ctx.fillRect(W - 11, P_TOP + 1, 2, trackH);
+    ctx.fillStyle = "#ffd23f"; ctx.fillRect(W - 11, Math.round(P_TOP + 1 + (trackH - barH) * (pScroll / max)), 2, Math.round(barH));
+  }
+}
+
+// my look, my recovery code, and ways in on a new device
+const AV_Y = P_TOP + 12, COL_Y = P_TOP + 66, CODE_Y = P_TOP + 92;
+const avX = i => 22 + (i % 8) * 25, avY = i => AV_Y + Math.floor(i / 8) * 24;
+const colX = i => 18 + i * 17;
+function drawMe(accent) {
+  if (!LEADERBOARD_URL) { text("THE WORLD BOARD ISN'T SET UP", W / 2, P_TOP + 60, "#cccccc", 1, "center"); return; }
+  if (!profile) {
+    text(player ? "NO PROFILE ON THIS DEVICE YET" : "YOU HAVEN'T PICKED INITIALS YET", W / 2, P_TOP + 20, "#ffffff", 1, "center");
+    if (profileIssue === "taken") text(player + " BELONGS TO ANOTHER PLAYER", W / 2, P_TOP + 32, "#ff4f4f", 1, "center");
+    button(40, P_TOP + 50, 160, 16, player && profileIssue !== "taken" ? "MAKE MY PROFILE" : "PICK INITIALS", accent, false);
+    button(40, P_TOP + 74, 160, 16, "RESTORE WITH A CODE", "#cccccc", false);
+    text("A RECOVERY CODE BRINGS YOUR PROFILE", W / 2, P_TOP + 104, "#888888", 1, "center");
+    text("BACK ON A NEW IPHONE OR IPAD", W / 2, P_TOP + 112, "#888888", 1, "center");
+    return;
+  }
+  text("AVATAR", 14, P_TOP + 3, "#ffd23f");
+  AVATARS.forEach((_, i) => {
+    const x = avX(i), y = avY(i);
+    drawSprite(avatarSprite(i, profile.color), x - 8, y, 2);
+    if (i === profile.avatar) frameRect(x - 10, y - 2, 20, 20, "#ffffff");
+  });
+  text("COLOR", 14, COL_Y - 9, "#ffd23f");
+  AVATAR_COLORS.forEach((c, i) => {
+    ctx.fillStyle = c; ctx.fillRect(colX(i), COL_Y, 13, 9);
+    if (i === profile.color) frameRect(colX(i) - 2, COL_Y - 2, 17, 13, "#ffffff");
+  });
+  text("RECOVERY CODE", 14, CODE_Y, "#ffd23f");
+  if (showCode) text(profile.code || "NOT ON THIS DEVICE", W / 2, CODE_Y + 11, "#ffffff", profile.code ? 2 : 1, "center");
+  else text("TAP TO SHOW", W / 2, CODE_Y + 13, "#888888", 1, "center");
+  text("SAVE IT SOMEWHERE SAFE. IT BRINGS THIS", W / 2, CODE_Y + 26, "#888888", 1, "center");
+  text("PROFILE BACK ON A NEW IPHONE OR IPAD.", W / 2, CODE_Y + 34, "#888888", 1, "center");
+  button(14, CODE_Y + 44, 66, 12, "COPY CODE", accent, false);
+  button(87, CODE_Y + 44, 66, 12, "INITIALS", accent, false);
+  button(160, CODE_Y + 44, 66, 12, "RESTORE", "#cccccc", false);
+}
+
+function profileTap(q) {
+  if ((q.y < 18 && q.x < 26) || inBox(q, 8, 226, 80, 30)) { closeProfile(); return; }
+  if (!viewing && inBox(q, 88, 226, 152, 30)) {
+    if (!profile) { ptab = 2; return; }
+    ptab = 2; showCode = true; sfx.tab(); return;
+  }
+  const tabs = pTabs(), tw = Math.floor((W - 24 - (tabs.length - 1) * 4) / tabs.length);
+  if (q.y >= 50 && q.y < 64) { const i = Math.floor((q.x - 12) / (tw + 4)); if (i >= 0 && i < tabs.length) setPTab(i); return; }
+  const pr = shownProfile();
+  if (!pr) return;
+  if (ptab === 0) {
+    for (let i = 0; i < GAMES.length; i++) if (Math.abs(q.x - relicX(i)) < 17 && q.y >= RELIC_Y - 4 && q.y < RELIC_Y + 38) { pick = { kind: "relic", i }; sfx.move(); return; }
+    for (let i = 0; i < TROPHIES.length; i++) if (Math.abs(q.x - trophyX(i)) < 16 && q.y >= trophyY(i) - 3 && q.y < trophyY(i) + 24) { pick = { kind: "trophy", i }; sfx.move(); return; }
+    pick = null;
+  } else if (ptab === 2 && !viewing) {
+    if (!profile) {
+      if (inBox(q, 40, P_TOP + 50, 160, 16)) {
+        if (player && profileIssue !== "taken") { say("MAKING YOUR PROFILE...", 5); syncWorld(true); } else openName();
+      } else if (inBox(q, 40, P_TOP + 74, 160, 16)) restoreProfile();
+      return;
+    }
+    for (let i = 0; i < AVATARS.length; i++) if (Math.abs(q.x - avX(i)) < 12 && q.y >= avY(i) - 3 && q.y < avY(i) + 19) { setLook(i, profile.color); sfx.move(); return; }
+    for (let i = 0; i < AVATAR_COLORS.length; i++) if (inBox(q, colX(i) - 2, COL_Y - 3, 17, 15)) { setLook(profile.avatar, i); sfx.move(); return; }
+    if (inBox(q, 8, CODE_Y + 6, W - 16, 18)) { showCode = !showCode; sfx.tab(); return; }
+    if (inBox(q, 12, CODE_Y + 42, 70, 16)) { showCode = true; copyCode(); return; }
+    if (inBox(q, 85, CODE_Y + 42, 70, 16)) { openName(); return; }
+    if (inBox(q, 158, CODE_Y + 42, 70, 16)) { restoreProfile(); return; }
+  }
+}
+
 // ---------- hub state ----------
-let screen = "list";        // "list" | "info" | "launch" | "name"
+let screen = "list";        // "list" | "info" | "launch" | "name" | "profile"
 let sel = 0;                // selected game
-let tab = 0;                // 0 = how to play, 1 = my scores, 2 = world board
+let tab = 0;                // 0 = how to play, 1 = my scores, 2 = world board, 3 = awards
 let nameLetters = [0, 0, 0], nameCur = 0, nameBack = "list";   // initials editor
 let scrollY = 0, scrollTarget = 0;   // list scroll
 let infoScroll = 0;         // how-to-play scroll
@@ -466,7 +967,7 @@ function selectGame(i) {
 function openInfo(i) { selectGame(i); screen = "info"; tab = 0; infoScroll = 0; refreshScores(); sfx.open(); }
 function backToList() { screen = "list"; refreshScores(); sfx.back(); }
 function setTab(t) {
-  t = (t + 3) % 3;
+  t = (t + 4) % 4;
   if (t === tab) return;
   tab = t; refreshScores(); sfx.tab();
   if (tab === 2) syncWorld(false);
@@ -484,12 +985,13 @@ function openName() {
 }
 function bumpLetter(i, d) { nameLetters[i] = (nameLetters[i] + d + 26) % 26; nameCur = i; sfx.move(); }
 function closeName(save) {
-  if (save) {
-    setPlayer(nameLetters.map(i => LETTERS[i]).join(""));
-    sfx.launch();
-    syncWorld(true);
-  } else sfx.back();
   screen = nameBack;
+  if (!save) { sfx.back(); return; }
+  const name = nameLetters.map(i => LETTERS[i]).join("");
+  sfx.launch();
+  if (profile) { if (name !== profile.name) renameProfile(name); return; }   // the board must agree
+  setPlayer(name); profileIssue = "";
+  syncWorld(true);                               // makes the profile when online
 }
 function launch() {
   if (screen === "launch") return;
@@ -538,6 +1040,7 @@ function update(dt) {
     }
   }
   if (errorTimer > 0) errorTimer -= dt;
+  if (noticeTimer > 0) noticeTimer -= dt;
 }
 
 // ---------- drawing ----------
@@ -556,7 +1059,7 @@ function button(x, y, w, h, label, color, lit) {
 function drawHUD(p) {
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, CELL);
   ctx.fillStyle = p.c;
-  if (screen === "info") {                       // back arrow (where games have their pause button)
+  if (screen === "info" || screen === "profile") {   // back arrow (where games have their pause button)
     ctx.fillRect(2, 4, 1, 1); ctx.fillRect(3, 3, 1, 3); ctx.fillRect(4, 2, 1, 5); ctx.fillRect(5, 4, 3, 1);
   }
   text("RETRO ARCADE", W / 2, 1, "#ffffff", 1, "center");
@@ -607,8 +1110,14 @@ function drawList(p) {
   if (scrollY > 1) text("+", W / 2, LIST_TOP - 6, p.c, 1, "center");
   if (scrollY < maxListScroll() - 1) text("+", W / 2, H - 10, p.c, 1, "center");
   if (!LEADERBOARD_URL) text("MORE GAMES COMING SOON", W / 2, H - 9, "#555555", 1, "center");
-  else if (!player) text("TAP HERE TO SET YOUR INITIALS", W / 2, H - 9, Math.floor(time * 2) % 2 ? p.c : "#ffffff", 1, "center");
-  else text("PLAYER " + player + "  (TAP TO CHANGE)", W / 2, H - 9, "#888888", 1, "center");
+  else if (!player) text("TAP HERE TO MAKE YOUR PROFILE", W / 2, H - 9, Math.floor(time * 2) % 2 ? p.c : "#ffffff", 1, "center");
+  else {
+    const issue = profileIssue === "taken" ? "  INITIALS TAKEN: TAP" : profileIssue === "signedout" ? "  SIGNED OUT: TAP" : "";
+    const label = "PROFILE " + player + (issue || "  >"), w = textWidth(label) + (profile ? 11 : 0);
+    const x0 = Math.round(W / 2 - w / 2);
+    if (profile) drawSprite(avatarSprite(profile.avatar, profile.color), x0, H - 11);
+    text(label, x0 + (profile ? 11 : 0), H - 9, issue ? (Math.floor(time * 2) % 2 ? "#ff4f4f" : "#ffffff") : "#cccccc");
+  }
 }
 
 function drawInfo(p) {
@@ -620,9 +1129,7 @@ function drawInfo(p) {
   text("HI " + (best != null ? String(best).padStart(6, "0") : "------"), 52, 38, g.color2);
 
   // tabs
-  button(12, 48, 68, 9, "HOW TO PLAY", g.color, tab === 0);
-  button(86, 48, 68, 9, "MY SCORES", g.color, tab === 1);
-  button(160, 48, 68, 9, "WORLD", g.color, tab === 2);
+  ["HOW TO", "SCORES", "WORLD", "AWARDS"].forEach((t, i) => button(12 + i * 55, 48, 51, 9, t, g.color, tab === i));
 
   panel(8, INFO_TOP - 1, W - 16, INFO_BOTTOM - INFO_TOP + 4);
   if (tab === 0) {
@@ -645,6 +1152,11 @@ function drawInfo(p) {
     }
   } else if (tab === 2) {
     drawWorld(g);
+  } else if (tab === 3) {
+    drawAwardBlock(g, myUnlocks(g), INFO_TOP + 4);
+    const rel = myRelic(g);
+    text(rel === "held" ? "YOU HOLD THE " + g.relic.name + "!" : "WORLD RECORD PRIZE: " + g.relic.name, W / 2, INFO_BOTTOM - 4,
+         rel === "held" ? (Math.floor(time * 3) % 2 ? g.color : "#ffd23f") : "#888888", 1, "center");
   } else {
     const sc = scoreBook[g.id] || [];
     text("TOP 5", W / 2, INFO_TOP + 12, g.color2, 2, "center");
@@ -682,6 +1194,7 @@ function drawWorld(g) {
     const row = String(i + 1).padStart(2, " ") + ". " + e.n + " " + String(e.s).padStart(7, "0");
     const col = mine ? (Math.floor(time * 3) % 2 ? g.color : "#ffffff") : i === 0 ? g.color2 : "#ffffff";
     text(row, mid, INFO_TOP + 21 + i * 14, col, 2, "center");
+    if (e.p) drawSprite(avatarSprite(e.av, e.c), mid - textWidth(row, 2) / 2 - 12, INFO_TOP + 22 + i * 14);
   });
   // status line (tappable to set initials)
   let st, col = "#cccccc";
@@ -689,7 +1202,7 @@ function drawWorld(g) {
   else if (worldStatus === "busy") st = "UPDATING...";
   else if (worldStatus === "offline") st = "OFFLINE: SHOWING THE LAST BOARD SEEN";
   else if (pending) st = pending + " SCORE" + (pending > 1 ? "S" : "") + " WAITING TO POST";
-  else st = "PLAYING AS " + player + ". TAP TO CHANGE";
+  else st = "PLAYING AS " + player + ". TAP FOR YOUR PROFILE";
   text(st, mid, INFO_BOTTOM - 4, col, 1, "center");
 }
 
@@ -709,6 +1222,7 @@ function drawName(p) {
   }
   text("TAP THE ARROWS OR DRAG A LETTER", W / 2, 172, "#cccccc", 1, "center");
   text("KEYBOARD: TYPE A-Z, ENTER TO SAVE", W / 2, 180, "#cccccc", 1, "center");
+  if (LEADERBOARD_URL && !profile) text("HAVE A RECOVERY CODE? TAP HERE", W / 2, 200, Math.floor(time * 2) % 2 ? p.b : "#ffffff", 1, "center");
   button(12, 222, 100, 20, "CANCEL", "#cccccc", false);
   button(128, 222, 100, 20, "SAVE", p.a, Math.floor(time * 2) % 2 === 0);
 }
@@ -729,6 +1243,7 @@ function draw() {
   drawStars(p);
   if (screen === "list") drawList(p);
   else if (screen === "name") drawName(p);
+  else if (screen === "profile") drawProfile(p);
   else { drawInfo(p); if (screen === "launch") drawLaunch(p); }
   if (errorTimer > 0) {
     const g = GAMES[sel];
@@ -737,6 +1252,11 @@ function draw() {
     text("COULDN'T OPEN " + g.title, W / 2, 108, "#ff4f4f", 1, "center");
     text("LOOKED FOR " + g.file, W / 2, 120, "#ffffff", 1, "center");
     text("USE THE RETRO ARCADE LAUNCHER", W / 2, 132, "#cccccc", 1, "center");
+  }
+  if (noticeTimer > 0) {
+    const w = textWidth(notice) + 12;
+    panel(W / 2- w / 2, 204, w, 13, "#000"); frameRect(W / 2 - w / 2, 204, w, 13, "#ffd23f");
+    text(notice, W / 2, 208, "#ffffff", 1, "center");
   }
   drawHUD(p);
 }
@@ -758,6 +1278,7 @@ function handleTap(q) {
   if (screen === "name") {
     if (inBox(q, 8, 218, 108, 30)) { closeName(false); return; }
     if (inBox(q, 124, 218, 108, 30)) { closeName(true); return; }
+    if (LEADERBOARD_URL && !profile && inBox(q, 20, 194, 200, 16)) { restoreProfile(); return; }
     for (let i = 0; i < 3; i++) {
       if (Math.abs(q.x - NAME_X[i]) < 20) {
         if (q.y >= 74 && q.y < 100) bumpLetter(i, 1);
@@ -768,8 +1289,9 @@ function handleTap(q) {
     }
     return;
   }
+  if (screen === "profile") { profileTap(q); return; }
   if (screen === "list") {
-    if (LEADERBOARD_URL && q.y >= H - 13) { openName(); return; }
+    if (LEADERBOARD_URL && q.y >= H - 13) { if (player) openProfile(); else openName(); return; }
     for (let i = 0; i < GAMES.length; i++) {
       const y = cardY(i);
       if (q.y >= LIST_TOP - 2 && inBox(q, 12, y, W - 24, CARD_H)) { openInfo(i); return; }
@@ -777,10 +1299,15 @@ function handleTap(q) {
   } else if (screen === "info") {
     if ((q.y < 18 && q.x < 26) || inBox(q, 8, 226, 80, 30)) { backToList(); return; }
     if (inBox(q, 88, 226, 152, 30)) { launch(); return; }
-    if (inBox(q, 8, 44, 76, 14)) { setTab(0); return; }
-    if (inBox(q, 84, 44, 74, 14)) { setTab(1); return; }
-    if (inBox(q, 158, 44, 76, 14)) { setTab(2); return; }
-    if (tab === 2 && LEADERBOARD_URL && inBox(q, 8, INFO_BOTTOM - 10, W - 16, 14)) { openName(); return; }
+    if (q.y >= 44 && q.y < 58) { const t = Math.floor((q.x - 10) / 55); if (t >= 0 && t < 4) setTab(t); return; }
+    if (tab === 2 && LEADERBOARD_URL && inBox(q, 8, INFO_BOTTOM - 10, W - 16, 14)) { if (player) openProfile(); else openName(); return; }
+    if (tab === 2) {                             // tap a name on the world board to see that player
+      const i = Math.floor((q.y - (INFO_TOP + 19)) / 14), e = (worldBook[GAMES[sel].id] || [])[i];
+      if (e && i >= 0 && i < 10 && q.y >= INFO_TOP + 19) {
+        if ((profile && e.p === profile.id) || (!e.p && e.n === player)) openProfile(); else openProfile({ id: e.p || "", name: e.n });
+      }
+      return;
+    }
   }
 }
 
@@ -806,6 +1333,7 @@ window.addEventListener("pointermove", e => {
   }
   if (screen === "list") { scrollTarget = clamp(scrollTarget - dy, 0, maxListScroll()); scrollY = scrollTarget; }
   else if (screen === "info" && tab === 0) infoScroll = clamp(infoScroll - dy, 0, maxInfoScroll(GAMES[sel]));
+  else if (screen === "profile") pScroll = clamp(pScroll - dy, 0, maxPScroll());
 });
 const endPtr = e => {
   unlockAudio();
@@ -824,6 +1352,7 @@ document.addEventListener("contextmenu", e => e.preventDefault());
 window.addEventListener("wheel", e => {
   if (screen === "list") scrollTarget = clamp(scrollTarget + e.deltaY * 0.3, 0, maxListScroll());
   else if (screen === "info" && tab === 0) infoScroll = clamp(infoScroll + e.deltaY * 0.3, 0, maxInfoScroll(GAMES[sel]));
+  else if (screen === "profile") pScroll = clamp(pScroll + e.deltaY * 0.3, 0, maxPScroll());
 }, { passive: true });
 
 window.addEventListener("keydown", e => {
@@ -842,8 +1371,17 @@ window.addEventListener("keydown", e => {
     return;
   }
   if (c === "KeyM") { toggleMute(); return; }
+  if (screen === "profile") {
+    if (c === "Escape" || c === "Backspace" || c === "KeyP") closeProfile();
+    else if (c === "ArrowLeft" || c === "KeyA") setPTab(ptab - 1);
+    else if (c === "ArrowRight" || c === "KeyD") setPTab(ptab + 1);
+    else if (c === "ArrowUp" || c === "KeyW") pScroll = clamp(pScroll - 16, 0, maxPScroll());
+    else if (c === "ArrowDown" || c === "KeyS") pScroll = clamp(pScroll + 16, 0, maxPScroll());
+    return;
+  }
   if (screen === "list") {
     if (c === "KeyN" && LEADERBOARD_URL) { openName(); return; }
+    if (c === "KeyY" && LEADERBOARD_URL) { if (player) openProfile(); else openName(); return; }
     if (c === "ArrowUp" || c === "KeyW") { if (sel > 0) { selectGame(sel - 1); sfx.move(); } }
     else if (c === "ArrowDown" || c === "KeyS") { if (sel < GAMES.length - 1) { selectGame(sel + 1); sfx.move(); } }
     else if (c === "Enter" || c === "Space") openInfo(sel);

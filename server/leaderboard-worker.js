@@ -1,12 +1,17 @@
 /* =========================================================
    RETRO ARCADE LEADERBOARD — a Cloudflare Worker
-   Stores the shared high-score boards for the arcade hub.
+   Stores the shared high-score boards, player profiles,
+   achievements, trophies and world-record relics for the arcade.
    Paste this whole file into the Worker's code editor in the
    Cloudflare dashboard, and bind a D1 database named DB.
-   The table is created automatically on the first request.
+   Tables are created (and old ones upgraded) automatically.
 
-   GET  /top?games=spore-storm,hive-heist,dusk-defender   -> top scores per game
-   POST /submit  {"game","name","scores":[{"s","secs"}]}
+   GET  /top?games=spore-storm,hive-heist     -> top scores per game
+   POST /submit  {"game","name","scores":[{"s","secs","t","z","a":[ids]}],"pid","key"}
+   POST /player  {"name","avatar","color"}     -> new profile {id,key,code}
+   POST /restore {"code"}                      -> {id,key,name,...} new key for an old profile
+   POST /profile {"pid","key","name"?,"avatar"?,"color"?}
+   GET  /player?id=...  or  ?name=ABC          -> public profile
    ========================================================= */
 
 // ---------- settings ----------
@@ -22,12 +27,43 @@ const GAMES = {
   "vortex-vanguard": { max: 5000000, maxRate: 500, grace: 15000 },
   "meteor-mayhem": { max: 5000000, maxRate: 300, grace: 5000 },
 };
+// Each game's achievements: id -> [least score, least seconds of play] the
+// game it was earned in must show. Must match the ids in each game file.
+const ACHIEVEMENTS = {
+  "spore-storm": {
+    bronze: [10000, 0], silver: [40000, 0], gold: [100000, 0],
+    crawler: [100, 5], clean: [300, 20], wave10: [3000, 120], spores: [500, 60], extra: [12000, 0],
+  },
+  "hive-heist": {
+    bronze: [10000, 0], silver: [40000, 0], gold: [100000, 0],
+    feast: [3000, 20], clean: [2000, 40], mazes: [8000, 180], flower: [1000, 60], level10: [20000, 400],
+  },
+  "dusk-defender": {
+    bronze: [5000, 0], silver: [20000, 0], gold: [60000, 0],
+    mother: [2000, 90], comet: [300, 10], clean: [600, 20], twinboss: [500, 40], wave10: [4000, 300],
+  },
+  "prism-pounder": {
+    bronze: [10000, 0], silver: [30000, 0], gold: [80000, 0],
+    clean: [500, 20], triple: [200, 10], capsules: [1000, 60], creep: [500, 20], level8: [5000, 300],
+  },
+  "meteor-mayhem": {
+    bronze: [10000, 0], silver: [40000, 0], gold: [100000, 0],
+    needle: [1000, 30], gems: [3000, 60], still: [500, 15], warps: [500, 40], wave10: [8000, 300],
+  },
+  "vortex-vanguard": {
+    bronze: [20000, 0], silver: [80000, 0], gold: [200000, 0],
+    rescue: [1000, 30], wingmates: [2000, 60], perfect: [3000, 60], clean: [1000, 20], wave12: [20000, 400],
+  },
+};
 const TOP_N = 10;               // entries returned per game
 const KEEP_PER_GAME = 300;      // older low scores beyond this are trimmed
 const MAX_PER_POST = 5;         // scores accepted in one upload
 const RATE_WINDOW_MIN = 10;     // minutes
 const RATE_MAX = 30;            // scores one device may post per window
 const MAX_PLAY_SECS = 4 * 3600; // longest believable game
+const UNLOCKS_PER_DAY = 20;     // achievements one player may earn per day
+const NEW_PROFILES_PER_DAY = 5; // profiles one device may make per day
+const AVATARS = 16, COLORS = 12;
 
 // ---------- helpers ----------
 let schemaReady = false;
@@ -44,7 +80,31 @@ async function ensureSchema(db) {
       who TEXT NOT NULL)`),
     db.prepare("CREATE INDEX IF NOT EXISTS scores_board ON scores (game, score DESC)"),
     db.prepare("CREATE INDEX IF NOT EXISTS scores_who ON scores (who, created)"),
+    db.prepare(`CREATE TABLE IF NOT EXISTS players (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE,
+      avatar INTEGER NOT NULL DEFAULT 0,
+      color INTEGER NOT NULL DEFAULT 0,
+      keyhash TEXT NOT NULL,
+      codehash TEXT NOT NULL UNIQUE,
+      created INTEGER NOT NULL,
+      who TEXT NOT NULL)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS unlocks (
+      pid TEXT NOT NULL, game TEXT NOT NULL, ach TEXT NOT NULL,
+      created INTEGER NOT NULL, score INTEGER NOT NULL, secs INTEGER NOT NULL,
+      PRIMARY KEY (pid, game, ach))`),
+    db.prepare("CREATE INDEX IF NOT EXISTS unlocks_day ON unlocks (pid, created)"),
+    db.prepare(`CREATE TABLE IF NOT EXISTS stats (
+      pid TEXT NOT NULL, game TEXT NOT NULL,
+      plays INTEGER NOT NULL, secs INTEGER NOT NULL, best INTEGER NOT NULL, last INTEGER NOT NULL,
+      PRIMARY KEY (pid, game))`),
+    db.prepare("CREATE TABLE IF NOT EXISTS days (pid TEXT NOT NULL, day INTEGER NOT NULL, PRIMARY KEY (pid, day))"),
+    db.prepare(`CREATE TABLE IF NOT EXISTS relics (
+      pid TEXT NOT NULL, game TEXT NOT NULL, first INTEGER NOT NULL,
+      PRIMARY KEY (pid, game))`),
   ]);
+  // scores made before profiles existed have no pid column: add it once
+  try { await db.prepare("ALTER TABLE scores ADD COLUMN pid TEXT").run(); } catch (e) {}
   schemaReady = true;
 }
 
@@ -65,61 +125,274 @@ function json(req, status, body) {
     headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...corsHeaders(req) },
   });
 }
-
+async function readBody(req) {
+  try { const b = JSON.parse(await req.text()); return b && typeof b === "object" ? b : null; } catch (e) { return null; }
+}
+async function sha(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
 // a one-way hash of the caller's IP, so raw addresses are never stored
 async function deviceTag(req) {
   const ip = req.headers.get("CF-Connecting-IP") || "unknown";
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("retro-arcade:" + ip));
-  return [...new Uint8Array(buf)].slice(0, 12).map(b => b.toString(16).padStart(2, "0")).join("");
+  return (await sha("retro-arcade:" + ip)).slice(0, 24);
+}
+function randomText(len, alphabet) {
+  const bytes = crypto.getRandomValues(new Uint8Array(len));
+  let s = "";
+  for (const b of bytes) s += alphabet[b % alphabet.length];
+  return s;
+}
+// recovery codes skip look-alike characters (0/O, 1/I/L)
+const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+function newCode() {
+  const raw = randomText(12, CODE_CHARS);
+  return raw.slice(0, 4) + "-" + raw.slice(4, 8) + "-" + raw.slice(8);
+}
+function cleanCode(c) { return String(c || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); }
+const validName = n => /^[A-Z]{3}$/.test(n);
+const clampInt = (v, lo, hi, dflt) => Number.isInteger(v) && v >= lo && v <= hi ? v : dflt;
+
+// the profile a signed request belongs to, or null
+async function signedPlayer(env, body) {
+  const pid = String(body.pid || ""), key = String(body.key || "");
+  if (!/^[a-z0-9]{8,40}$/.test(pid) || key.length < 20 || key.length > 80) return null;
+  const p = await env.DB.prepare("SELECT * FROM players WHERE id = ?").bind(pid).first();
+  if (!p || p.keyhash !== await sha("key:" + key)) return null;
+  return p;
 }
 
-// ---------- routes ----------
+// ---------- scores ----------
 async function getTop(req, env, url) {
   const wanted = (url.searchParams.get("games") || Object.keys(GAMES).join(","))
     .split(",").filter(g => GAMES[g]).slice(0, 20);
   if (!wanted.length) return json(req, 200, { games: {} });
-  const stmt = env.DB.prepare("SELECT name, score, created FROM scores WHERE game = ? ORDER BY score DESC, created ASC LIMIT ?");
+  const stmt = env.DB.prepare(
+    `SELECT s.name, s.score, s.created, COALESCE(s.pid, p.id) AS pid, p.avatar, p.color
+     FROM scores s LEFT JOIN players p ON p.id = s.pid OR (s.pid IS NULL AND p.name = s.name)
+     WHERE s.game = ? ORDER BY s.score DESC, s.created ASC LIMIT ?`);
   const results = await env.DB.batch(wanted.map(g => stmt.bind(g, TOP_N)));
   const games = {};
   wanted.forEach((g, i) => {
-    games[g] = (results[i].results || []).map(r => ({ n: r.name, s: r.score, d: r.created }));
+    games[g] = (results[i].results || []).map(r => {
+      const e = { n: r.name, s: r.score, d: r.created };
+      if (r.pid) { e.p = r.pid; e.av = r.avatar || 0; e.c = r.color || 0; }
+      return e;
+    });
   });
   return json(req, 200, { games });
 }
 
+// who holds a game's #1 score right now: a player id, or null
+async function recordHolder(env, game) {
+  const r = await env.DB.prepare(
+    `SELECT COALESCE(s.pid, p.id) AS pid FROM scores s
+     LEFT JOIN players p ON s.pid IS NULL AND p.name = s.name
+     WHERE s.game = ? ORDER BY s.score DESC, s.created ASC LIMIT 1`).bind(game).first();
+  return (r && r.pid) || null;
+}
+
 async function submit(req, env) {
-  let body;
-  try { body = JSON.parse(await req.text()); } catch (e) { return json(req, 400, { error: "bad json" }); }
-  const rules = GAMES[body && body.game];
+  const body = await readBody(req);
+  if (!body) return json(req, 400, { error: "bad json" });
+  const rules = GAMES[body.game];
   if (!rules) return json(req, 400, { error: "unknown game" });
   const name = String(body.name || "");
-  if (!/^[A-Z]{3}$/.test(name)) return json(req, 400, { error: "name must be 3 letters A-Z" });
+  if (!validName(name)) return json(req, 400, { error: "name must be 3 letters A-Z" });
   if (!Array.isArray(body.scores) || !body.scores.length) return json(req, 400, { error: "no scores" });
 
+  // initials that belong to a profile can only be used by that profile
+  const me = body.pid ? await signedPlayer(env, body) : null;
+  if (body.pid && !me) return json(req, 403, { error: "profile key not accepted" });
+  if (me && me.name !== name) return json(req, 403, { error: "name does not match profile" });
+  if (!me) {
+    const owner = await env.DB.prepare("SELECT id FROM players WHERE name = ?").bind(name).first();
+    if (owner) return json(req, 403, { error: "those initials belong to a profile" });
+  }
+
+  const now = Date.now();
   const good = [];
   for (const e of body.scores.slice(0, MAX_PER_POST)) {
     const s = Number(e && e.s), secs = Number(e && e.secs);
     if (!Number.isInteger(s) || s <= 0 || s > rules.max) continue;
     if (!Number.isFinite(secs) || secs < 1 || secs > MAX_PLAY_SECS) continue;
     if (s > rules.grace + rules.maxRate * secs) continue;      // too many points for the time played
-    good.push({ s, secs: Math.round(secs) });
+    let t = Number(e.t);
+    if (!Number.isFinite(t) || t > now + 60000 || t < now - 60 * 86400000) t = now;
+    const z = clampInt(Number(e.z), -900, 900, 0);             // the phone's time zone, in minutes
+    const a = Array.isArray(e.a) ? e.a.map(String).slice(0, 12) : [];
+    good.push({ s, secs: Math.round(secs), t, z, a });
   }
   if (!good.length) return json(req, 422, { error: "no believable scores", accepted: 0 });
 
   const who = await deviceTag(req);
-  const now = Date.now();
   const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM scores WHERE who = ? AND created > ?")
     .bind(who, now - RATE_WINDOW_MIN * 60000).first();
   const room = RATE_MAX - ((recent && recent.n) || 0);
   if (room <= 0) return json(req, 429, { error: "slow down" });
+  const keep = good.slice(0, room);
 
-  const ins = env.DB.prepare("INSERT INTO scores (game, name, score, secs, created, who) VALUES (?, ?, ?, ?, ?, ?)");
-  const ops = good.slice(0, room).map(e => ins.bind(body.game, name, e.s, e.secs, now, who));
+  const ops = [];
+  const ins = env.DB.prepare("INSERT INTO scores (game, name, score, secs, created, who, pid) VALUES (?, ?, ?, ?, ?, ?, ?)");
+  for (const e of keep) ops.push(ins.bind(body.game, name, e.s, e.secs, now, who, me ? me.id : null));
   ops.push(env.DB.prepare(
     "DELETE FROM scores WHERE game = ? AND id NOT IN (SELECT id FROM scores WHERE game = ? ORDER BY score DESC LIMIT ?)"
   ).bind(body.game, body.game, KEEP_PER_GAME));
+
+  let unlocked = [];
+  if (me) {
+    const statOp = env.DB.prepare(
+      `INSERT INTO stats (pid, game, plays, secs, best, last) VALUES (?, ?, 1, ?, ?, ?)
+       ON CONFLICT (pid, game) DO UPDATE SET plays = plays + 1, secs = secs + excluded.secs,
+         best = MAX(best, excluded.best), last = excluded.last`);
+    const dayOp = env.DB.prepare("INSERT OR IGNORE INTO days (pid, day) VALUES (?, ?)");
+    const unlockOp = env.DB.prepare(
+      "INSERT OR IGNORE INTO unlocks (pid, game, ach, created, score, secs) VALUES (?, ?, ?, ?, ?, ?)");
+    const today = await env.DB.prepare("SELECT COUNT(*) AS n FROM unlocks WHERE pid = ? AND created > ?")
+      .bind(me.id, now - 86400000).first();
+    let unlockRoom = UNLOCKS_PER_DAY - ((today && today.n) || 0);
+    const defs = ACHIEVEMENTS[body.game] || {};
+    for (const e of keep) {
+      ops.push(statOp.bind(me.id, body.game, e.secs, e.s, now));
+      const local = e.t - e.z * 60000;                          // the player's own clock
+      ops.push(dayOp.bind(me.id, Math.floor(local / 86400000)));
+      const hour = Math.floor(local / 3600000) % 24;
+      const wanted = e.a.filter(id => defs[id]);
+      // score badges are earned by the score itself, even if the phone missed them
+      for (const id of Object.keys(defs)) if (["bronze", "silver", "gold"].includes(id) && e.s >= defs[id][0]) wanted.push(id);
+      for (const id of new Set(wanted)) {
+        const [minScore, minSecs] = defs[id];
+        if (e.s < minScore || e.secs < minSecs || unlockRoom <= 0) continue;
+        ops.push(unlockOp.bind(me.id, body.game, id, now, e.s, e.secs));
+        unlocked.push(id); unlockRoom--;
+      }
+      if (hour >= 0 && hour < 4) ops.push(unlockOp.bind(me.id, "arcade", "night-owl", now, e.s, e.secs));
+    }
+  }
   await env.DB.batch(ops);
-  return json(req, 200, { accepted: ops.length - 1 });
+
+  // a new #1 hands this game's relic to its holder
+  let relic = false;
+  const holder = await recordHolder(env, body.game);
+  if (holder) {
+    await env.DB.prepare("INSERT OR IGNORE INTO relics (pid, game, first) VALUES (?, ?, ?)").bind(holder, body.game, now).run();
+    relic = !!(me && holder === me.id);
+  }
+  return json(req, 200, { accepted: keep.length, unlocked, relic });
+}
+
+// ---------- profiles ----------
+async function newPlayer(req, env) {
+  const body = await readBody(req);
+  if (!body) return json(req, 400, { error: "bad json" });
+  const name = String(body.name || "");
+  if (!validName(name)) return json(req, 400, { error: "name must be 3 letters A-Z" });
+  const who = await deviceTag(req);
+  const now = Date.now();
+  const made = await env.DB.prepare("SELECT COUNT(*) AS n FROM players WHERE who = ? AND created > ?")
+    .bind(who, now - 86400000).first();
+  if (made && made.n >= NEW_PROFILES_PER_DAY) return json(req, 429, { error: "slow down" });
+  const taken = await env.DB.prepare("SELECT id FROM players WHERE name = ?").bind(name).first();
+  if (taken) return json(req, 409, { error: "taken" });
+
+  const id = randomText(16, "abcdefghijklmnopqrstuvwxyz0123456789".slice(0, 32));
+  const key = randomText(40, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_");
+  const code = newCode();
+  const avatar = clampInt(Number(body.avatar), 0, AVATARS - 1, 0);
+  const color = clampInt(Number(body.color), 0, COLORS - 1, 0);
+  try {
+    await env.DB.prepare(
+      "INSERT INTO players (id, name, avatar, color, keyhash, codehash, created, who) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(id, name, avatar, color, await sha("key:" + key), await sha("code:" + cleanCode(code)), now, who).run();
+  } catch (e) {
+    return json(req, 409, { error: "taken" });
+  }
+  return json(req, 200, { id, key, code, name, avatar, color });
+}
+
+async function restore(req, env) {
+  const body = await readBody(req);
+  if (!body) return json(req, 400, { error: "bad json" });
+  const code = cleanCode(body.code);
+  if (code.length !== 12) return json(req, 400, { error: "a code has 12 letters and numbers" });
+  const p = await env.DB.prepare("SELECT * FROM players WHERE codehash = ?").bind(await sha("code:" + code)).first();
+  if (!p) return json(req, 404, { error: "code not found" });
+  const key = randomText(40, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_");
+  await env.DB.prepare("UPDATE players SET keyhash = ? WHERE id = ?").bind(await sha("key:" + key), p.id).run();
+  return json(req, 200, { id: p.id, key, name: p.name, avatar: p.avatar, color: p.color });
+}
+
+async function editProfile(req, env) {
+  const body = await readBody(req);
+  if (!body) return json(req, 400, { error: "bad json" });
+  const me = await signedPlayer(env, body);
+  if (!me) return json(req, 403, { error: "profile key not accepted" });
+  const name = body.name === undefined ? me.name : String(body.name);
+  if (!validName(name)) return json(req, 400, { error: "name must be 3 letters A-Z" });
+  if (name !== me.name) {
+    const taken = await env.DB.prepare("SELECT id FROM players WHERE name = ?").bind(name).first();
+    if (taken) return json(req, 409, { error: "taken" });
+  }
+  const avatar = clampInt(Number(body.avatar), 0, AVATARS - 1, me.avatar);
+  const color = clampInt(Number(body.color), 0, COLORS - 1, me.color);
+  const ops = [env.DB.prepare("UPDATE players SET name = ?, avatar = ?, color = ? WHERE id = ?").bind(name, avatar, color, me.id)];
+  // old board entries follow the new initials
+  if (name !== me.name) ops.push(env.DB.prepare("UPDATE scores SET name = ? WHERE pid = ?").bind(name, me.id));
+  try { await env.DB.batch(ops); } catch (e) { return json(req, 409, { error: "taken" }); }
+  return json(req, 200, { id: me.id, name, avatar, color });
+}
+
+// arcade trophies, worked out here from what the board has accepted
+function trophies(unlocks, stats, dayCount, relicsHeld) {
+  const games = Object.keys(GAMES);
+  const has = (g, a) => unlocks.some(u => u.game === g && u.ach === a);
+  const played = games.filter(g => stats.some(s => s.game === g && s.plays > 0)).length;
+  const secs = stats.reduce((n, s) => n + s.secs, 0);
+  const count = unlocks.filter(u => GAMES[u.game]).length;
+  const total = games.reduce((n, g) => n + Object.keys(ACHIEVEMENTS[g] || {}).length, 0);
+  const shelf = tier => games.every(g => has(g, tier));
+  const t = [];
+  if (played >= games.length) t.push("rookie");
+  if (dayCount >= 7) t.push("regular");
+  if (secs >= 3 * 3600) t.push("marathon");
+  if (shelf("bronze")) t.push("bronze-shelf");
+  if (shelf("silver")) t.push("silver-shelf");
+  if (shelf("gold")) t.push("gold-shelf");
+  if (count >= 24) t.push("achiever");
+  if (count >= total) t.push("completionist");
+  if (relicsHeld > 0) t.push("champion");
+  if (has("arcade", "night-owl")) t.push("night-owl");
+  return t;
+}
+
+async function getPlayer(req, env, url) {
+  const id = url.searchParams.get("id"), name = url.searchParams.get("name");
+  let p = null;
+  if (id) p = await env.DB.prepare("SELECT * FROM players WHERE id = ?").bind(id).first();
+  else if (name && validName(name)) p = await env.DB.prepare("SELECT * FROM players WHERE name = ?").bind(name).first();
+  if (!p) return json(req, 404, { error: "no such player" });
+  const [u, s, d, r] = await env.DB.batch([
+    env.DB.prepare("SELECT game, ach, created FROM unlocks WHERE pid = ?").bind(p.id),
+    env.DB.prepare("SELECT game, plays, secs, best, last FROM stats WHERE pid = ?").bind(p.id),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM days WHERE pid = ?").bind(p.id),
+    env.DB.prepare("SELECT game, first FROM relics WHERE pid = ?").bind(p.id),
+  ]);
+  const unlocks = u.results || [], stats = s.results || [];
+  const relics = {};
+  for (const row of r.results || []) {
+    if (!GAMES[row.game]) continue;
+    relics[row.game] = (await recordHolder(env, row.game)) === p.id ? "held" : "past";
+  }
+  const held = Object.values(relics).filter(v => v === "held").length;
+  const out = {
+    id: p.id, name: p.name, avatar: p.avatar, color: p.color, created: p.created,
+    days: (d.results && d.results[0] && d.results[0].n) || 0,
+    stats: {}, unlocks: {}, relics,
+    trophies: trophies(unlocks, stats, (d.results && d.results[0] && d.results[0].n) || 0, held),
+  };
+  for (const row of stats) out.stats[row.game] = { plays: row.plays, secs: row.secs, best: row.best, last: row.last };
+  for (const row of unlocks) (out.unlocks[row.game] = out.unlocks[row.game] || {})[row.ach] = row.created;
+  return json(req, 200, out);
 }
 
 export default {
@@ -131,7 +404,11 @@ export default {
       await ensureSchema(env.DB);
       if (req.method === "GET" && url.pathname === "/top") return await getTop(req, env, url);
       if (req.method === "POST" && url.pathname === "/submit") return await submit(req, env);
-      if (req.method === "GET" && url.pathname === "/") return json(req, 200, { ok: true, games: Object.keys(GAMES) });
+      if (req.method === "POST" && url.pathname === "/player") return await newPlayer(req, env);
+      if (req.method === "POST" && url.pathname === "/restore") return await restore(req, env);
+      if (req.method === "POST" && url.pathname === "/profile") return await editProfile(req, env);
+      if (req.method === "GET" && url.pathname === "/player") return await getPlayer(req, env, url);
+      if (req.method === "GET" && url.pathname === "/") return json(req, 200, { ok: true, games: Object.keys(GAMES), profiles: true });
       return json(req, 404, { error: "not found" });
     } catch (e) {
       return json(req, 500, { error: "server error" });
