@@ -1,0 +1,1052 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Meteor Mayhem">
+<meta name="theme-color" content="#000000">
+<meta name="arcade-id" content="meteor-mayhem">
+<meta name="arcade-title" content="Meteor Mayhem">
+<meta name="arcade-blurb" content="Spin, thrust and shatter the drifting rocks.">
+<title>Meteor Mayhem</title>
+<style>
+  html, body {
+    margin: 0; height: 100%; background: #000; overflow: hidden;
+    touch-action: none; -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+  }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+"use strict";
+/* =========================================================
+   METEOR MAYHEM — an original drifting-rock space shooter
+   Spin your ship, thrust through a wraparound sky and blast
+   meteors into smaller and smaller pieces.
+   Single file: edit in Textastic, play in Safari.
+   Goes online only to post scores to the shared world board.
+   ========================================================= */
+
+// ---------- grid & tuning ----------
+const CELL = 8, COLS = 30, ROWS = 32;
+const W = COLS * CELL, H = ROWS * CELL;      // 240 x 256 logical pixels
+const TOP = CELL;                            // play area starts under the HUD row
+const PH = H - TOP;                          // play area height (248)
+const GAME_ID = "meteor-mayhem";
+const SCORE_KEY = "arcade." + GAME_ID + ".scores";
+
+// ship
+const TURN_SPEED = 4.6;          // radians per second (keyboard)
+const STICK_TURN_SPEED = 9;      // radians per second when steering by touch
+const THRUST = 150;              // px/s² at full thrust
+const MAX_SPEED = 150;           // px/s
+const DRAG = 0.55;               // velocity lost per second (fraction, smooth)
+const SHIP_R = 4;                // hit radius
+const INVULN_TIME = 2.2;         // seconds of blinking safety after respawn
+const WARP_COOLDOWN = 4;         // seconds between warps
+
+// touch "thumb stick" (anchored where the finger lands, in logical px)
+const STICK_DEAD = 5;            // smaller drags do nothing
+const STICK_THRUST = 15;         // drag farther than this to thrust
+const STICK_FULL = 32;           // full thrust here
+const STICK_MAX = 40;            // the anchor follows the finger beyond this
+const SENS = 1.0;                // drag sensitivity
+
+// shots
+const SHOT_SPEED = 230;
+const SHOT_LIFE = 0.8;           // seconds
+const SHOT_MAX = 4;              // shots on screen at once
+const FIRE_GAP = 0.15;           // seconds between shots while holding
+
+// meteors
+const ROCK_SIZES = [24, 13, 7];               // big, medium, small (pixels across)
+const ROCK_POINTS = [25, 50, 100];
+const ROCK_SPEED = [[14, 30], [26, 46], [38, 66]];
+const START_ROCKS = 4, MAX_ROCKS = 11;        // big meteors at the start of a wave
+const GEM_CHANCE = 0.14;                      // small meteors sometimes leave a gem
+const GEM_POINTS = 150, GEM_LIFE = 6;
+
+// raiders (the alien ships)
+const MANTA_POINTS = 250, NEEDLE_POINTS = 1000;
+const ENEMY_SHOT_SPEED = 105, ENEMY_SHOT_LIFE = 1.5;
+
+const EXTRA_LIFE_EVERY = 10000;
+
+// ---------- canvas ----------
+const cvs = document.getElementById("c");
+const ctx = cvs.getContext("2d");
+cvs.width = W; cvs.height = H;
+ctx.imageSmoothingEnabled = false;
+
+function resize() {
+  let s = Math.min(window.innerWidth / W, window.innerHeight / H) * 0.98;
+  if (s >= 2) s = Math.floor(s * 4) / 4;
+  cvs.style.width = Math.round(W * s) + "px";
+  cvs.style.height = Math.round(H * s) + "px";
+}
+window.addEventListener("resize", resize);
+resize();
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const rnd = (a, b) => a + Math.random() * (b - a);
+const wrapX = x => ((x % W) + W) % W;
+const wrapY = y => ((y % PH) + PH) % PH;
+// shortest wrapped difference
+const wdx = d => d - W * Math.round(d / W);
+const wdy = d => d - PH * Math.round(d / PH);
+const wdist = (ax, ay, bx, by) => Math.hypot(wdx(bx - ax), wdy(by - ay));
+
+// ---------- palettes (change every wave) ----------
+// rock / rockHi / rockLo shade the meteors; star tints the background.
+const PALETTES = [
+  { rock:"#b0784a", rockHi:"#f0c080", rockLo:"#5a3418", crater:"#3a200c", pl:"#ffffff", plHi:"#4fd8ff", star:"#6a7cff", manta:"#ff4f9a", mantaHi:"#ffe14f", needle:"#7dff4f", gem:"#4fffe0", hud:"#ffb04f" },
+  { rock:"#5a8cc8", rockHi:"#b8e0ff", rockLo:"#22406c", crater:"#142640", pl:"#ffffff", plHi:"#ff9a3c", star:"#ff7ad0", manta:"#ffe14f", mantaHi:"#ff4f4f", needle:"#ff4f9a", gem:"#ff9aff", hud:"#7ac8ff" },
+  { rock:"#7aa04a", rockHi:"#d0f080", rockLo:"#34501a", crater:"#1e300c", pl:"#ffffff", plHi:"#ff4f9a", star:"#ffe14f", manta:"#c27dff", mantaHi:"#4fd8ff", needle:"#ff9a3c", gem:"#ffe14f", hud:"#a8e05a" },
+  { rock:"#a05ac0", rockHi:"#f0b0ff", rockLo:"#4a1e64", crater:"#2c0e3c", pl:"#ffffff", plHi:"#7dff4f", star:"#4fd8ff", manta:"#ff9a3c", mantaHi:"#ffffff", needle:"#4fd8ff", gem:"#7dff4f", hud:"#d890ff" },
+  { rock:"#c05050", rockHi:"#ffb0a0", rockLo:"#5c1a1a", crater:"#3a0c0c", pl:"#ffffff", plHi:"#ffe14f", star:"#7dff4f", manta:"#4fd8ff", mantaHi:"#ff4f9a", needle:"#ffe14f", gem:"#4fd8ff", hud:"#ff8a7a" },
+  { rock:"#909aa8", rockHi:"#e8f0ff", rockLo:"#3c4250", crater:"#22262e", pl:"#ffffff", plHi:"#ff4f4f", star:"#ff9a3c", manta:"#7dff4f", mantaHi:"#c27dff", needle:"#ff4f4f", gem:"#ffb04f", hud:"#c8d4e8" },
+];
+PALETTES.forEach((p, i) => p.id = i);
+
+// ---------- original pixel sprites ----------
+// Ship faces up; it is turned to 32 headings when drawn.
+const SPR = {
+  ship: {
+    rows: ["....W....", "...WWW...", "...WCW...", "..AACAA..", "..AAAAA..", ".AAAAAAA.", ".AABABAA.", "AA.....AA", "A.......A"],
+    colors: p => ({ A:p.pl, W:"#ffffff", C:p.plHi, B:p.plHi }),
+  },
+  mini: { rows: ["..W..", ".AWA.", ".ACA.", "AA.AA"], colors: p => ({ A:p.pl, W:"#ffffff", C:p.plHi }) },
+  manta0: {
+    rows: ["......AAAA......", "....AABBBBAA....", ".AAAAAWKKWAAAAA.", "AAA.AAAAAAAA.AAA", "A....AA..AA....A", ".......BB......."],
+    colors: p => ({ A:p.manta, B:p.mantaHi, W:"#ffffff", K:"#000000" }),
+  },
+  manta1: {
+    rows: ["A.....AAAA.....A", "AA..AABBBBAA..AA", ".AAAAAWKKWAAAAA.", "....AAAAAAAA....", ".....AA..AA.....", "......B..B......"],
+    colors: p => ({ A:p.manta, B:p.mantaHi, W:"#ffffff", K:"#000000" }),
+  },
+  needle0: {
+    rows: ["...AA...", "..ABBA..", "AAAWWAAA", "..ABBA..", "...AA..."],
+    colors: p => ({ A:p.needle, B:"#ffffff", W:"#000000" }),
+  },
+  needle1: {
+    rows: ["...AA...", "A.ABBA.A", ".AAWWAA.", "A.ABBA.A", "...AA..."],
+    colors: p => ({ A:p.needle, B:"#ffffff", W:"#000000" }),
+  },
+  gem: {
+    rows: ["...W...", "..WAA..", ".WAAAA.", "WAAAAAB", ".AAAAB.", "..ABB..", "...B..."],
+    colors: p => ({ A:p.gem, B:p.gemLo || "#2a6a80", W:"#ffffff" }),
+  },
+};
+
+const spriteCache = new Map();
+function sprite(name, p, flip) {
+  const k = name + "|" + p.id + "|" + (flip ? 1 : 0);
+  let c = spriteCache.get(k);
+  if (c) return c;
+  const def = SPR[name];
+  const w = Math.max(...def.rows.map(r => r.length));
+  const colors = def.colors(p);
+  c = document.createElement("canvas");
+  c.width = w; c.height = def.rows.length;
+  const g = c.getContext("2d");
+  def.rows.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      const col = colors[row[x]];
+      if (!col) continue;
+      g.fillStyle = col;
+      g.fillRect(flip ? w - 1 - x : x, y, 1, 1);
+    }
+  });
+  spriteCache.set(k, c);
+  return c;
+}
+
+// The ship sprite turned to one of 32 headings (nearest-pixel, so it stays crisp).
+const HEADINGS = 32;
+function shipSprite(p, angle) {
+  const f = ((Math.round(angle / (Math.PI * 2) * HEADINGS) % HEADINGS) + HEADINGS) % HEADINGS;
+  const k = "shipR|" + p.id + "|" + f;
+  let c = spriteCache.get(k);
+  if (c) return c;
+  const def = SPR.ship, colors = def.colors(p);
+  const n = def.rows.length, half = (n - 1) / 2, out = 13, oh = (out - 1) / 2;
+  const a = f / HEADINGS * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+  c = document.createElement("canvas");
+  c.width = c.height = out;
+  const g = c.getContext("2d");
+  for (let y = 0; y < out; y++) for (let x = 0; x < out; x++) {
+    // look at 4 points inside each pixel so thin parts survive the turn
+    let col = null;
+    for (const [ox, oy] of [[0, 0], [-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]) {
+      const dx = x + ox - oh, dy = y + oy - oh;
+      const sx = Math.round(ca * dx + sa * dy + half), sy = Math.round(-sa * dx + ca * dy + half);
+      if (sx < 0 || sy < 0 || sx >= n || sy >= n) continue;
+      col = colors[def.rows[sy][sx]];
+      if (col) break;
+    }
+    if (!col) continue;
+    g.fillStyle = col; g.fillRect(x, y, 1, 1);
+  }
+  spriteCache.set(k, c);
+  return c;
+}
+
+// Meteors: each has a lumpy outline from its own seed, craters, and
+// light from the top-left. Drawn pixel by pixel into 16 spin frames.
+const SPIN_FRAMES = 16;
+function seeded(seed) {
+  let s = seed >>> 0 || 1;
+  return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 10000) / 10000; };
+}
+const rockShapes = new Map();
+function rockShape(size, seed) {
+  const k = size + "|" + seed;
+  let sh = rockShapes.get(k);
+  if (sh) return sh;
+  const r = seeded(seed * 7919 + size * 31);
+  const n = size > 20 ? 11 : size > 10 ? 9 : 7;
+  const radii = [];
+  for (let i = 0; i < n; i++) radii.push(0.72 + r() * 0.28);
+  const craters = [];
+  const nc = size > 20 ? 4 : size > 10 ? 2 : 0;
+  for (let i = 0; i < nc; i++) {
+    const a = r() * Math.PI * 2, d = r() * 0.5;
+    craters.push({ a, d, cr: size > 20 ? 1.6 + r() * 1.6 : 1.1 + r() * 0.6 });
+  }
+  sh = { radii, craters };
+  rockShapes.set(k, sh);
+  return sh;
+}
+function rockSprite(size, seed, frame, p) {
+  const k = "rock|" + size + "|" + seed + "|" + frame + "|" + p.id;
+  let c = spriteCache.get(k);
+  if (c) return c;
+  const sh = rockShape(size, seed), n = sh.radii.length;
+  const R = size / 2, rot = frame / SPIN_FRAMES * Math.PI * 2;
+  const radiusAt = ang => {
+    let t = (((ang - rot) / (Math.PI * 2)) % 1 + 1) % 1 * n;
+    const i = Math.floor(t), f = t - i;
+    return R * (sh.radii[i % n] * (1 - f) + sh.radii[(i + 1) % n] * f);
+  };
+  const inside = (x, y) => Math.hypot(x, y) <= radiusAt(Math.atan2(y, x));
+  c = document.createElement("canvas");
+  c.width = c.height = size;
+  const g = c.getContext("2d");
+  const ctr = (size - 1) / 2;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const dx = x - ctr, dy = y - ctr;
+    if (!inside(dx, dy)) continue;
+    let col = p.rock;
+    const edgeTL = !inside(dx - 1, dy - 1), edgeBR = !inside(dx + 1, dy + 1);
+    if (edgeBR) col = p.rockLo;
+    else if (edgeTL) col = p.rockHi;
+    else if (dx + dy > R * 0.55) col = p.rockLo;
+    for (const cr of sh.craters) {
+      const cx = Math.cos(cr.a + rot) * cr.d * R, cy = Math.sin(cr.a + rot) * cr.d * R;
+      const d = Math.hypot(dx - cx, dy - cy);
+      if (d <= cr.cr) col = d > cr.cr - 0.9 && (dx - cx) + (dy - cy) > 0.6 ? p.rockHi : p.crater;
+    }
+    g.fillStyle = col; g.fillRect(x, y, 1, 1);
+  }
+  spriteCache.set(k, c);
+  return c;
+}
+
+// ---------- 3x5 pixel font ----------
+const FONT = {
+  "0":"111101101101111","1":"010110010010111","2":"111001111100111","3":"111001111001111",
+  "4":"101101111001001","5":"111100111001111","6":"111100111101111","7":"111001010010010",
+  "8":"111101111101111","9":"111101111001111",
+  "A":"010101111101101","B":"110101110101110","C":"011100100100011","D":"110101101101110",
+  "E":"111100110100111","F":"111100110100100","G":"011100101101011","H":"101101111101101",
+  "I":"111010010010111","J":"001001001101010","K":"101101110101101","L":"100100100100111",
+  "M":"101111111101101","N":"110101101101101","O":"010101101101010","P":"110101110100100",
+  "Q":"010101101110011","R":"110101110101101","S":"011100010001110","T":"111010010010010",
+  "U":"101101101101111","V":"101101101101010","W":"101101111111101","X":"101101010101101",
+  "Y":"101101010010010","Z":"111001010100111",
+  "-":"000000111000000",".":"000000000000010",":":"000010000010000","!":"010010010000010",
+  "+":"000010111010000","/":"001001010100100","'":"010010000000000",
+};
+function text(str, x, y, color, sc = 1, align = "left") {
+  str = String(str).toUpperCase();
+  const w = str.length * 4 * sc - sc;
+  if (align === "center") x = Math.round(x - w / 2);
+  else if (align === "right") x = x - w;
+  ctx.fillStyle = color;
+  for (let i = 0; i < str.length; i++) {
+    const g = FONT[str[i]];
+    if (!g) continue;
+    for (let p = 0; p < 15; p++) {
+      if (g[p] === "1") ctx.fillRect(x + i * 4 * sc + (p % 3) * sc, y + Math.floor(p / 3) * sc, sc, sc);
+    }
+  }
+}
+
+// ---------- audio (Web Audio chiptune blips) ----------
+let actx = null, muted = false, noiseBuf = null;
+try { muted = localStorage.getItem("arcade.muted") === "1"; } catch (e) {}
+function unlockAudio() {
+  try {
+    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === "suspended") actx.resume();
+  } catch (e) {}
+}
+function tone(freq, dur, type = "square", vol = 0.05, slideTo = null, delay = 0) {
+  if (!actx || muted) return;
+  const t = actx.currentTime + delay;
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(freq, t);
+  if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(actx.destination);
+  o.start(t); o.stop(t + dur + 0.02);
+}
+function noise(dur, vol = 0.12, freq = 2000) {
+  if (!actx || muted) return;
+  if (!noiseBuf) {
+    noiseBuf = actx.createBuffer(1, Math.floor(actx.sampleRate * 0.6), actx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const t = actx.currentTime;
+  const src = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
+  src.buffer = noiseBuf; f.type = "lowpass"; f.frequency.value = freq;
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(f).connect(g).connect(actx.destination);
+  src.start(t); src.stop(t + dur);
+}
+const sfx = {
+  shoot:  () => tone(1250, 0.07, "square", 0.022, 420),
+  big:    () => { noise(0.45, 0.2, 700); tone(120, 0.35, "triangle", 0.09, 45); },
+  mid:    () => { noise(0.3, 0.16, 1300); tone(200, 0.22, "triangle", 0.07, 70); },
+  small:  () => { noise(0.18, 0.12, 2600); tone(340, 0.12, "square", 0.03, 120); },
+  enemy:  () => { noise(0.5, 0.18, 1800); [880, 660, 440, 330].forEach((f, i) => tone(f, 0.08, "square", 0.04, null, i * 0.05)); },
+  eshot:  () => tone(520, 0.12, "sawtooth", 0.025, 1300),
+  gem:    () => [1319, 1760, 2093].forEach((f, i) => tone(f, 0.07, "square", 0.03, null, i * 0.05)),
+  warp:   () => { tone(180, 0.25, "sine", 0.08, 1800); tone(2400, 0.3, "sine", 0.04, 300, 0.12); },
+  death:  () => { noise(0.9, 0.22, 900); for (let i = 0; i < 6; i++) tone(440 - i * 55, 0.13, "sawtooth", 0.04, null, i * 0.1); },
+  life:   () => [587, 740, 880, 1175].forEach((f, i) => tone(f, 0.1, "square", 0.04, null, i * 0.08)),
+  wave:   () => [330, 440, 554, 659, 880].forEach((f, i) => tone(f, 0.08, "triangle", 0.06, null, i * 0.06)),
+  over:   () => [440, 349, 294, 220].forEach((f, i) => tone(f, 0.26, "triangle", 0.07, null, i * 0.22)),
+};
+
+// ---------- back to the arcade hub ----------
+// When this file sits in a "games" folder next to the hub's index.html, a back
+// arrow appears top-left on the title and game-over screens.
+const ARCADE_HOME = "../index.html";
+const inArcade = /\/games\/[^\/]*$/.test(location.pathname);
+function goHome() {
+  window.arcadeWant = "index.html";             // the Scriptable launcher watches this and opens the hub
+  try { location.href = ARCADE_HOME; } catch (e) {}
+}
+
+// ---------- high scores ----------
+function loadScores() {
+  try {
+    const a = JSON.parse(localStorage.getItem(SCORE_KEY) || "[]");
+    return Array.isArray(a) ? a.filter(n => typeof n === "number").slice(0, 5) : [];
+  } catch (e) { return []; }
+}
+function saveScore(s) {
+  scores.push(s);
+  scores.sort((a, b) => b - a);
+  scores = scores.slice(0, 5);
+  try { localStorage.setItem(SCORE_KEY, JSON.stringify(scores)); } catch (e) {}
+}
+
+// ---------- shared world board ----------
+// Each finished game goes into an outbox in localStorage. At game over this
+// game posts it to the shared board right away and saves a copy of the top 10,
+// so the world record shows even when offline. Scores played offline wait in
+// the outbox; this game or the arcade hub posts them once back online.
+const OUTBOX_KEY = "arcade." + GAME_ID + ".outbox";
+const WORLD_KEY = "arcade." + GAME_ID + ".world";
+const OUTBOX_MAX = 20;
+let playStart = Date.now();
+function queueForWorld(s) {
+  if (!(s > 0)) return;
+  try {
+    let box = JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]");
+    if (!Array.isArray(box)) box = [];
+    box.push({ s, secs: Math.max(1, Math.round((Date.now() - playStart) / 1000)), t: Date.now() });
+    box.sort((a, b) => b.s - a.s);
+    localStorage.setItem(OUTBOX_KEY, JSON.stringify(box.slice(0, OUTBOX_MAX)));
+  } catch (e) {}
+}
+function loadWorldBest() {
+  try {
+    const a = JSON.parse(localStorage.getItem(WORLD_KEY) || "[]");
+    return Array.isArray(a) && a[0] && typeof a[0].s === "number" ? { n: String(a[0].n || "???").slice(0, 3), s: a[0].s } : null;
+  } catch (e) { return null; }
+}
+let worldBest = loadWorldBest();
+const worldLine = () => "WORLD RECORD " + worldBest.n + " " + String(worldBest.s).padStart(6, "0");
+
+// Address of the leaderboard Worker (the same as LEADERBOARD_URL in the hub,
+// see server/SETUP.md). Leave it "" to keep this game offline.
+const LEADERBOARD_URL = "https://arcade-board.ft8c8stpzf.workers.dev";
+const BOARD_TIMEOUT = 8;            // seconds before giving up on the board
+let worldBusy = false, beatWorld = false;
+function readPlayer() {
+  try { const v = localStorage.getItem("arcade.player") || ""; return /^[A-Z]{3}$/.test(v) ? v : ""; } catch (e) { return ""; }
+}
+function readOutbox() {
+  try {
+    const a = JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]");
+    return Array.isArray(a) ? a.filter(e => e && typeof e.s === "number" && e.s > 0) : [];
+  } catch (e) { return []; }
+}
+async function boardCall(path, opts) {
+  const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = setTimeout(() => { if (ctl) ctl.abort(); }, BOARD_TIMEOUT * 1000);
+  try {
+    const r = await fetch(LEADERBOARD_URL.replace(/\/+$/, "") + path,
+      Object.assign({ cache: "no-store", signal: ctl ? ctl.signal : undefined }, opts));
+    let body = null;
+    try { body = await r.json(); } catch (e) {}
+    return { status: r.status, body };
+  } finally { clearTimeout(timer); }
+}
+// Post this game's queued scores (needs initials, set in the hub), then fetch
+// the latest world top 10. Offline or failing: the outbox waits for next time.
+async function syncWorld() {
+  if (!LEADERBOARD_URL || worldBusy) return;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+  worldBusy = true;
+  try {
+    const name = readPlayer(), box = readOutbox().sort((a, b) => b.s - a.s);
+    if (name && box.length) {
+      const send = box.slice(0, 5);
+      // text/plain keeps this a "simple" request, so no CORS preflight is needed
+      const r = await boardCall("/submit", { method: "POST", headers: { "Content-Type": "text/plain" },
+        body: JSON.stringify({ game: GAME_ID, name, scores: send.map(e => ({ s: Math.round(e.s), secs: Math.round(e.secs || 0) })) }) });
+      if (r.status > 0 && r.status < 500 && r.status !== 429) {        // accepted, or turned down for good
+        const sent = new Set(send.map(e => e.t));
+        try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(readOutbox().filter(e => !sent.has(e.t)))); } catch (e) {}
+      }
+    }
+    const r = await boardCall("/top?games=" + GAME_ID, { method: "GET" });
+    const list = r.status === 200 && r.body && r.body.games && r.body.games[GAME_ID];
+    if (Array.isArray(list)) {
+      const clean = list.filter(e => e && typeof e.s === "number").map(e => ({ n: String(e.n || "???").slice(0, 3), s: e.s }));
+      try { localStorage.setItem(WORLD_KEY, JSON.stringify(clean)); } catch (e) {}
+      worldBest = loadWorldBest();
+    }
+  } catch (e) {}
+  worldBusy = false;
+}
+syncWorld();
+
+
+// ---------- game state ----------
+let state = "title", paused = false, time = 0;
+let score = 0, lives = 3, wave = 1, nextLife = EXTRA_LIFE_EVERY;
+let scores = loadScores(), hi = scores[0] || 0, isBest = false;
+let ship = null, rocks = [], shots = [], eshots = [], enemy = null, gems = [];
+let particles = [], popups = [];
+let fireTimer = 0, warpTimer = 0, enemyTimer = 0;
+let clearing = false, clearTimer = 0, bannerText = "", bannerTimer = 0;
+let dieTimer = 0, goTimer = 0, respawnWait = 0;
+let beatTimer = 0, beatFlip = false, thrustSnd = 0, enemySnd = 0;
+let ptr = null;                     // the steering finger: { id, ax, ay, x, y } in logical px
+let warpRequest = false;
+const keys = {};
+let stars = [];
+
+const pal = () => PALETTES[(wave - 1) % PALETTES.length];
+
+function makeStars() {
+  stars = [];
+  for (let i = 0; i < 60; i++) stars.push({ x: (Math.random() * W) | 0, y: (Math.random() * PH) | 0, tw: Math.random() * 6, b: Math.random() < 0.2 });
+}
+
+// ---------- ship ----------
+function newShip() {
+  return { x: W / 2, y: PH / 2, vx: 0, vy: 0, a: 0, thrust: 0, inv: INVULN_TIME, warping: 0, alive: true };
+}
+function steer(dt) {
+  const s = ship;
+  let turn = 0, thrust = 0;
+  const kl = keys.ArrowLeft || keys.KeyA, kr = keys.ArrowRight || keys.KeyD;
+  if (kl) turn -= 1;
+  if (kr) turn += 1;
+  if (keys.ArrowUp || keys.KeyW) thrust = 1;
+  s.a += turn * TURN_SPEED * dt;
+
+  if (ptr) {
+    const dx = ptr.x - ptr.ax, dy = ptr.y - ptr.ay;
+    const len = Math.hypot(dx, dy);
+    if (len > STICK_DEAD) {
+      // turn toward the drag direction, quickly but not instantly
+      const want = Math.atan2(dx, -dy);
+      let diff = want - s.a;
+      diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+      const step = STICK_TURN_SPEED * dt;
+      s.a += Math.abs(diff) <= step ? diff : Math.sign(diff) * step;
+      if (len > STICK_THRUST && Math.abs(diff) < 1.2)
+        thrust = Math.max(thrust, clamp((len - STICK_THRUST) / (STICK_FULL - STICK_THRUST), 0.35, 1));
+    }
+  }
+  s.a = Math.atan2(Math.sin(s.a), Math.cos(s.a));
+  s.thrust = thrust;
+  if (thrust > 0) {
+    s.vx += Math.sin(s.a) * THRUST * thrust * dt;
+    s.vy -= Math.cos(s.a) * THRUST * thrust * dt;
+    thrustSnd -= dt;
+    if (thrustSnd <= 0) { thrustSnd = 0.07; noise(0.09, 0.05 * thrust, 500); }
+    if (Math.random() < 0.6) {
+      const bx = s.x - Math.sin(s.a) * 5, by = s.y + Math.cos(s.a) * 5;
+      particles.push({ x: bx, y: by, vx: s.vx * 0.5 - Math.sin(s.a + rnd(-0.4, 0.4)) * 50, vy: s.vy * 0.5 + Math.cos(s.a + rnd(-0.4, 0.4)) * 50,
+        life: 0.12 + Math.random() * 0.12, color: Math.random() < 0.5 ? pal().plHi : "#ffe14f" });
+    }
+  }
+  const sp = Math.hypot(s.vx, s.vy);
+  if (sp > MAX_SPEED) { s.vx *= MAX_SPEED / sp; s.vy *= MAX_SPEED / sp; }
+  const k = Math.exp(-DRAG * dt);
+  s.vx *= k; s.vy *= k;
+  s.x = wrapX(s.x + s.vx * dt); s.y = wrapY(s.y + s.vy * dt);
+}
+function updateShip(dt) {
+  const s = ship;
+  if (s.inv > 0) s.inv -= dt;
+  if (warpTimer > 0) warpTimer -= dt;
+  if (s.warping > 0) {
+    s.warping -= dt;
+    if (s.warping <= 0) { s.inv = Math.max(s.inv, 0.6); explode(s.x, s.y, pal().plHi, 14, 40); }
+    return;
+  }
+  steer(dt);
+  if (warpRequest && warpTimer <= 0) doWarp();
+  warpRequest = false;
+  fireTimer -= dt;
+  if ((ptr || keys.Space) && fireTimer <= 0 && shots.length < SHOT_MAX) fire();
+}
+function fire() {
+  const s = ship;
+  fireTimer = FIRE_GAP;
+  shots.push({ x: wrapX(s.x + Math.sin(s.a) * 6), y: wrapY(s.y - Math.cos(s.a) * 6),
+    vx: s.vx + Math.sin(s.a) * SHOT_SPEED, vy: s.vy - Math.cos(s.a) * SHOT_SPEED, life: SHOT_LIFE });
+  sfx.shoot();
+}
+// Warp lands at the safest of a dozen random spots.
+function doWarp() {
+  const s = ship;
+  let best = null, bestD = -1;
+  for (let i = 0; i < 12; i++) {
+    const x = rnd(16, W - 16), y = rnd(16, PH - 16);
+    let d = 999;
+    for (const r of rocks) d = Math.min(d, wdist(x, y, r.x, r.y) - ROCK_SIZES[r.size] / 2);
+    if (enemy) d = Math.min(d, wdist(x, y, enemy.x, enemy.y) - 10);
+    if (d > bestD) { bestD = d; best = { x, y }; }
+  }
+  explode(s.x, s.y, pal().plHi, 14, 40);
+  s.x = best.x; s.y = best.y; s.vx = s.vy = 0;
+  s.warping = 0.45; warpTimer = WARP_COOLDOWN;
+  sfx.warp();
+}
+
+// ---------- meteors ----------
+function makeRock(size, x, y, dirHint) {
+  const [lo, hi2] = ROCK_SPEED[size];
+  const boost = 1 + Math.min(wave - 1, 12) * 0.05;
+  const a = dirHint != null ? dirHint + rnd(-0.9, 0.9) : Math.random() * Math.PI * 2;
+  const v = rnd(lo, hi2) * boost;
+  return { size, x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, seed: (Math.random() * 6) | 0,
+    spin: rnd(0, SPIN_FRAMES), spinV: rnd(-6, 6) * (size + 1) * 0.6 };
+}
+function spawnWave() {
+  rocks = [];
+  const n = Math.min(START_ROCKS + wave - 1, MAX_ROCKS);
+  for (let i = 0; i < n; i++) {
+    let x, y, tries = 0;
+    do {                                            // start along the edges, away from the ship
+      if (Math.random() < 0.5) { x = Math.random() < 0.5 ? rnd(0, 20) : rnd(W - 20, W); y = rnd(0, PH); }
+      else { y = Math.random() < 0.5 ? rnd(0, 20) : rnd(PH - 20, PH); x = rnd(0, W); }
+    } while (ship && wdist(x, y, ship.x, ship.y) < 70 && tries++ < 30);
+    rocks.push(makeRock(0, wrapX(x), wrapY(y)));
+  }
+  enemyTimer = enemyDelay();
+  bannerText = "WAVE " + wave; bannerTimer = 1.4;
+}
+function breakRock(i, hitVX, hitVY) {
+  const r = rocks[i];
+  rocks.splice(i, 1);
+  const p = pal();
+  explode(r.x, r.y, p.rock, 8 + (2 - r.size) * 6, 30 + r.size * 15);
+  explode(r.x, r.y, p.rockHi, 4 + (2 - r.size) * 3, 20 + r.size * 10);
+  if (r.size === 0) sfx.big(); else if (r.size === 1) sfx.mid(); else sfx.small();
+  if (r.size < 2) {
+    const dir = Math.atan2(r.vy + (hitVY || 0) * 0.08, r.vx + (hitVX || 0) * 0.08);
+    for (let k = 0; k < 2; k++) rocks.push(makeRock(r.size + 1, r.x, r.y, dir + (k ? 0.8 : -0.8)));
+  } else if (Math.random() < GEM_CHANCE) {
+    gems.push({ x: r.x, y: r.y, vx: r.vx * 0.3, vy: r.vy * 0.3, life: GEM_LIFE });
+  }
+}
+function updateRocks(dt) {
+  for (const r of rocks) {
+    r.x = wrapX(r.x + r.vx * dt); r.y = wrapY(r.y + r.vy * dt);
+    r.spin = ((r.spin + r.spinV * dt) % SPIN_FRAMES + SPIN_FRAMES) % SPIN_FRAMES;
+  }
+}
+
+// ---------- raiders ----------
+// Manta: big, slow, fires in random directions. Needle: small, quick, aims at you.
+function enemyDelay() { return Math.max(7, 18 - wave * 1.2) + rnd(0, 6); }
+function spawnEnemy() {
+  const needleOdds = clamp(0.1 + (wave - 1) * 0.1 + score / 40000, 0.1, 0.85);
+  const kind = Math.random() < needleOdds ? "needle" : "manta";
+  const left = Math.random() < 0.5;
+  const spd = kind === "needle" ? 62 : 40;
+  enemy = { kind, x: left ? -10 : W + 10, y: rnd(20, PH - 20), vx: (left ? 1 : -1) * spd, vy: 0,
+    turn: rnd(0.8, 1.8), shoot: rnd(0.6, 1.2), age: 0 };
+}
+function enemyRadius() { return enemy.kind === "needle" ? 4 : 7; }
+function updateEnemy(dt) {
+  if (!enemy) {
+    if (state !== "play" || clearing) return;
+    enemyTimer -= dt * (rocks.length <= 3 ? 2 : 1);      // fewer rocks left: raiders come sooner
+    if (enemyTimer <= 0) spawnEnemy();
+    return;
+  }
+  const e = enemy;
+  e.age += dt;
+  e.x += e.vx * dt; e.y = wrapY(e.y + e.vy * dt);
+  e.turn -= dt;
+  if (e.turn <= 0) {
+    e.turn = rnd(0.7, 1.6);
+    const sp = Math.abs(e.vx);
+    const choice = Math.random();
+    e.vy = choice < 0.33 ? -sp * 0.7 : choice < 0.66 ? sp * 0.7 : 0;
+  }
+  e.shoot -= dt;
+  if (e.shoot <= 0 && ship && ship.alive && state === "play") {
+    e.shoot = e.kind === "needle" ? rnd(0.7, 1.1) : rnd(1.0, 1.6);
+    let a;
+    if (e.kind === "needle") {
+      const err = Math.max(0.05, 0.45 - wave * 0.04 - score / 60000);
+      a = Math.atan2(wdy(ship.y - e.y), wdx(ship.x - e.x)) + rnd(-err, err);
+    } else a = Math.random() * Math.PI * 2;
+    eshots.push({ x: e.x, y: e.y, vx: Math.cos(a) * ENEMY_SHOT_SPEED, vy: Math.sin(a) * ENEMY_SHOT_SPEED, life: ENEMY_SHOT_LIFE });
+    sfx.eshot();
+  }
+  enemySnd -= dt;
+  if (enemySnd <= 0) {
+    enemySnd = e.kind === "needle" ? 0.12 : 0.2;
+    const hiNote = Math.floor(e.age * (e.kind === "needle" ? 8 : 5)) % 2;
+    tone(e.kind === "needle" ? (hiNote ? 1320 : 990) : (hiNote ? 392 : 311), 0.1, "square", 0.018);
+  }
+  if ((e.vx > 0 && e.x > W + 12) || (e.vx < 0 && e.x < -12)) { enemy = null; enemyTimer = enemyDelay(); }
+}
+function killEnemy(byPlayer) {
+  const e = enemy, p = pal();
+  explode(e.x, e.y, e.kind === "needle" ? p.needle : p.manta, 22, 60);
+  explode(e.x, e.y, "#ffffff", 8, 30);
+  sfx.enemy();
+  if (byPlayer) {
+    const pts = e.kind === "needle" ? NEEDLE_POINTS : MANTA_POINTS;
+    addScore(pts); popup(e.x, e.y - 6, pts);
+  }
+  enemy = null; enemyTimer = enemyDelay();
+}
+
+// ---------- shots, gems & collisions ----------
+function moveShots(list, dt) {
+  for (const s of list) { s.x = wrapX(s.x + s.vx * dt); s.y = wrapY(s.y + s.vy * dt); s.life -= dt; }
+  return list.filter(s => s.life > 0);
+}
+function hitRock(x, y, pad) {
+  for (let i = 0; i < rocks.length; i++) {
+    const r = rocks[i];
+    if (wdist(x, y, r.x, r.y) < ROCK_SIZES[r.size] / 2 - 1 + pad) return i;
+  }
+  return -1;
+}
+function collide() {
+  // player shots vs meteors and raiders (checked in small steps so fast shots never skip)
+  for (const s of shots) {
+    let i = hitRock(s.x, s.y, 1);
+    if (i >= 0) {
+      addScore(ROCK_POINTS[rocks[i].size]);
+      breakRock(i, s.vx, s.vy); s.life = 0; continue;
+    }
+    if (enemy && enemy.x > -8 && enemy.x < W + 8 && wdist(s.x, s.y, enemy.x, enemy.y) < enemyRadius() + 1) {
+      killEnemy(true); s.life = 0;
+    }
+  }
+  shots = shots.filter(s => s.life > 0);
+
+  // raider shots break meteors too (no points)
+  for (const s of eshots) {
+    const i = hitRock(s.x, s.y, 0);
+    if (i >= 0) { breakRock(i, s.vx, s.vy); s.life = 0; }
+  }
+  eshots = eshots.filter(s => s.life > 0);
+
+  // raider vs meteor
+  if (enemy) {
+    const i = hitRock(enemy.x, wrapY(enemy.y), enemyRadius() - 2);
+    if (i >= 0 && enemy.x > 0 && enemy.x < W) { breakRock(i, enemy.vx, enemy.vy); killEnemy(false); }
+  }
+
+  if (!ship || !ship.alive || ship.warping > 0) return;
+  // gems
+  for (const g of gems) {
+    if (wdist(ship.x, ship.y, g.x, g.y) < 7) {
+      g.life = 0; addScore(GEM_POINTS); popup(g.x, g.y - 6, GEM_POINTS); sfx.gem();
+      explode(g.x, g.y, pal().gem, 8, 30);
+    }
+  }
+  gems = gems.filter(g => g.life > 0);
+  if (ship.inv > 0) return;
+  // ship vs meteors, raider, raider shots
+  const i = hitRock(ship.x, ship.y, SHIP_R - 1);
+  if (i >= 0) { addScore(ROCK_POINTS[rocks[i].size]); breakRock(i, ship.vx, ship.vy); return killShip(); }
+  if (enemy && wdist(ship.x, ship.y, enemy.x, enemy.y) < enemyRadius() + SHIP_R - 1) { killEnemy(true); return killShip(); }
+  for (const s of eshots) {
+    if (wdist(ship.x, ship.y, s.x, s.y) < SHIP_R) { s.life = 0; return killShip(); }
+  }
+}
+function subStepShots(dt) {
+  // split movement so 230 px/s shots move at most 3 px between checks
+  const steps = Math.max(1, Math.ceil(SHOT_SPEED * 1.6 * dt / 3)), st0 = state;
+  for (let k = 0; k < steps; k++) {
+    shots = moveShots(shots, dt / steps);
+    eshots = moveShots(eshots, dt / steps);
+    collide();
+    if (state !== st0) break;
+  }
+}
+
+// ---------- effects ----------
+function explode(x, y, color, n = 12, spd = 50) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, v = spd * (0.3 + Math.random());
+    particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.35 + Math.random() * 0.45, color });
+  }
+}
+function popup(x, y, txt) { popups.push({ x, y, text: String(txt), life: 1 }); }
+function updateParticles(dt) {
+  for (const p of particles) { p.x = wrapX(p.x + p.vx * dt); p.y = wrapY(p.y + p.vy * dt); p.life -= dt; }
+  particles = particles.filter(p => p.life > 0);
+  if (particles.length > 400) particles.splice(0, particles.length - 400);
+  for (const p of popups) { p.y -= 10 * dt; p.life -= dt; }
+  popups = popups.filter(p => p.life > 0);
+  for (const g of gems) { g.x = wrapX(g.x + g.vx * dt); g.y = wrapY(g.y + g.vy * dt); g.life -= dt; }
+  gems = gems.filter(g => g.life > 0);
+}
+
+function addScore(n) {
+  score += n;
+  if (score > hi) hi = score;
+  if (score >= nextLife) {
+    nextLife += EXTRA_LIFE_EVERY;
+    lives = Math.min(lives + 1, 6);
+    sfx.life();
+    bannerText = "EXTRA SHIP"; bannerTimer = 1.2;
+  }
+}
+
+// ---------- life & death ----------
+function killShip() {
+  ship.alive = false; state = "dying"; dieTimer = 1.6; respawnWait = 0;
+  explode(ship.x, ship.y, pal().pl, 30, 55);
+  explode(ship.x, ship.y, pal().plHi, 16, 30);
+  sfx.death();
+}
+function centerClear() {
+  for (const r of rocks) if (wdist(W / 2, PH / 2, r.x, r.y) < 36 + ROCK_SIZES[r.size] / 2) return false;
+  if (enemy && wdist(W / 2, PH / 2, enemy.x, enemy.y) < 40) return false;
+  return true;
+}
+function startGame() {
+  playStart = Date.now(); worldBest = loadWorldBest();
+  score = 0; lives = 3; wave = 1; nextLife = EXTRA_LIFE_EVERY; isBest = false;
+  ship = newShip(); shots = []; eshots = []; gems = []; enemy = null;
+  particles = []; popups = []; clearing = false; paused = false;
+  fireTimer = 0; warpTimer = 0; warpRequest = false;
+  makeStars(); spawnWave();
+  state = "play";
+}
+function gameOver() {
+  state = "gameover"; goTimer = 1.5;
+  isBest = score > 0 && score >= (scores[0] || 0);
+  saveScore(score);
+  worldBest = loadWorldBest();
+  beatWorld = !!(worldBest && score > worldBest.s);
+  queueForWorld(score);
+  syncWorld();
+  sfx.over();
+}
+
+// ---------- main update ----------
+function update(dt) {
+  time += dt;
+  updateParticles(dt);
+  if (bannerTimer > 0) bannerTimer -= dt;
+  updateRocks(dt);
+
+  if (state === "title" || state === "gameover") {
+    if (state === "gameover") goTimer -= dt;
+    shots = moveShots(shots, dt); eshots = moveShots(eshots, dt);
+    updateEnemy(dt);
+    return;
+  }
+  if (state === "dying") {
+    updateEnemy(dt);
+    subStepShots(dt);
+    dieTimer -= dt;
+    if (dieTimer <= 0) {
+      if (lives <= 1) { lives = 0; gameOver(); return; }
+      respawnWait += dt;
+      if (centerClear() || respawnWait > 3) {      // wait for a clear spot in the middle
+        lives--; ship = newShip(); shots = []; fireTimer = 0.2;
+        state = "play";
+      }
+    }
+    return;
+  }
+
+  // --- play ---
+  updateShip(dt);
+  updateEnemy(dt);
+  subStepShots(dt);
+  if (state !== "play") return;
+
+  if (!rocks.length && !clearing) { clearing = true; clearTimer = 2; sfx.wave(); }
+  if (clearing) {
+    clearTimer -= dt;
+    if (clearTimer <= 0) { clearing = false; wave++; spriteCache.size > 3000 && spriteCache.clear(); spawnWave(); }
+  }
+
+  // two-note pulse that speeds up as the sky empties
+  if (rocks.length) {
+    beatTimer -= dt;
+    if (beatTimer <= 0) {
+      beatTimer = clamp(0.25 + rocks.length * 0.035, 0.28, 0.9);
+      beatFlip = !beatFlip;
+      tone(beatFlip ? 73 : 65, 0.1, "triangle", 0.16);
+    }
+  }
+}
+
+// ---------- drawing ----------
+function panel(x, y, w, h) { ctx.fillStyle = "rgba(0,0,0,0.75)"; ctx.fillRect(x, y, w, h); }
+
+// draw an image centered at (x, y) in play space, with copies across the wrap edges
+function drawWrapped(img, x, y) {
+  const w = img.width, h = img.height;
+  const left = Math.round(x - w / 2), top = Math.round(y - h / 2) + TOP;
+  const xs = [left], ys = [top];
+  if (left < 0) xs.push(left + W); else if (left + w > W) xs.push(left - W);
+  if (top < TOP) ys.push(top + PH); else if (top + h > H) ys.push(top - PH);
+  for (const dx of xs) for (const dy of ys) ctx.drawImage(img, dx, dy);
+}
+
+function drawHUD(p) {
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, CELL);
+  const inGame = state === "play" || state === "dying";
+  ctx.fillStyle = p.hud;
+  if (inGame) { ctx.fillRect(2, 1, 2, 5); ctx.fillRect(5, 1, 2, 5); }      // pause button
+  else if (inArcade) { ctx.fillRect(2, 4, 1, 1); ctx.fillRect(3, 3, 1, 3); ctx.fillRect(4, 2, 1, 5); ctx.fillRect(5, 4, 3, 1); }   // back to arcade
+  text(String(score).padStart(6, "0"), 11, 1, p.hud);
+  text("HI " + String(hi).padStart(6, "0"), W / 2, 1, "#ffffff", 1, "center");
+  if (state !== "title") {
+    const spare = Math.max(0, lives - 1);
+    for (let i = 0; i < Math.min(spare, 5); i++) ctx.drawImage(sprite("mini", p, false), W - 24 - i * 7, 2);
+  }
+  // speaker / mute button
+  ctx.fillStyle = muted ? "#777777" : "#ffffff";
+  ctx.fillRect(231, 3, 2, 3); ctx.fillRect(233, 2, 1, 5); ctx.fillRect(234, 1, 1, 7);
+  if (muted) { ctx.fillRect(236, 2, 1, 1); ctx.fillRect(237, 3, 1, 1); ctx.fillRect(238, 4, 1, 1); ctx.fillRect(237, 5, 1, 1); ctx.fillRect(236, 6, 1, 1); ctx.fillRect(238, 2, 1, 1); ctx.fillRect(238, 6, 1, 1); }
+  else { ctx.fillRect(236, 3, 1, 3); ctx.fillRect(238, 2, 1, 5); }
+}
+
+function draw() {
+  const p = pal();
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+
+  for (const s of stars) {
+    const on = Math.sin(time * 2 + s.tw) > -0.6;
+    if (!on) continue;
+    ctx.fillStyle = s.b ? "#ffffff" : p.star;
+    ctx.fillRect(s.x, s.y + TOP, 1, 1);
+  }
+  for (const r of rocks) drawWrapped(rockSprite(ROCK_SIZES[r.size], r.seed, Math.floor(r.spin), p), r.x, r.y);
+  for (const g of gems) {
+    if (g.life < 1.5 && Math.floor(time * 10) % 2) continue;
+    drawWrapped(sprite("gem", p, false), g.x, g.y);
+  }
+  const anim = Math.floor(time * 6) % 2;
+  if (enemy) {
+    const img = sprite(enemy.kind + anim, p, false);
+    ctx.drawImage(img, Math.round(enemy.x - img.width / 2), Math.round(wrapY(enemy.y) - img.height / 2) + TOP);
+  }
+  ctx.fillStyle = "#ffffff";
+  for (const s of shots) ctx.fillRect(Math.round(s.x), Math.round(s.y) + TOP, 1, 1);
+  for (const s of shots) { ctx.fillStyle = p.plHi; ctx.fillRect(Math.round(s.x - s.vx * 0.008), Math.round(s.y - s.vy * 0.008) + TOP, 1, 1); }
+  for (const s of eshots) {
+    ctx.fillStyle = Math.floor(time * 16) % 2 ? "#ffffff" : (enemy && enemy.kind === "needle" ? p.needle : p.manta);
+    ctx.fillRect(Math.round(s.x) - 1, Math.round(s.y) + TOP, 3, 1);
+    ctx.fillRect(Math.round(s.x), Math.round(s.y) - 1 + TOP, 1, 3);
+  }
+  if (ship && ship.alive && (state === "play") && ship.warping <= 0) {
+    const blink = ship.inv > 0 && Math.floor(time * 12) % 2;
+    if (!blink) drawWrapped(shipSprite(p, ship.a), ship.x, ship.y);
+  }
+  for (const q of particles) { ctx.fillStyle = q.color; ctx.fillRect(Math.round(q.x), Math.round(q.y) + TOP, 1, 1); }
+  for (const q of popups) text(q.text, q.x, Math.round(q.y) + TOP, "#ffffff", 1, "center");
+
+  // warp cooldown pips under the HUD
+  if (state === "play" && ship && warpTimer > 0) {
+    ctx.fillStyle = p.hud;
+    ctx.fillRect(W / 2 - 15, TOP + 1, Math.round(30 * (1 - warpTimer / WARP_COOLDOWN)), 1);
+  }
+
+  drawHUD(p);
+
+  if (state === "title") {
+    panel(14, 24, 212, 212);
+    text("METEOR", W / 2, 34, p.rockHi, 4, "center");
+    text("MAYHEM", W / 2, 60, p.manta, 4, "center");
+    text("A ROCK-BLASTING ARCADE GAME", W / 2, 86, "#ffffff", 1, "center");
+    if (Math.floor(time * 2) % 2 === 0) text("TOUCH TO PLAY", W / 2, 100, p.hud, 2, "center");
+    text("DRAG A FINGER TO POINT THE SHIP", W / 2, 122, "#cccccc", 1, "center");
+    text("DRAG FARTHER TO THRUST", W / 2, 130, "#cccccc", 1, "center");
+    text("HOLD A FINGER DOWN TO FIRE", W / 2, 138, "#cccccc", 1, "center");
+    text("TAP A SECOND FINGER TO WARP", W / 2, 146, "#cccccc", 1, "center");
+    text("KEYS: ARROWS SPACE AND DOWN TO WARP", W / 2, 154, "#cccccc", 1, "center");
+    text("TOP SCORES", W / 2, 170, p.rockHi, 1, "center");
+    for (let i = 0; i < 5; i++) {
+      const v = scores[i] != null ? String(scores[i]).padStart(6, "0") : "------";
+      text((i + 1) + ". " + v, W / 2, 180 + i * 8, "#ffffff", 1, "center");
+    }
+    if (worldBest) text(worldLine(), W / 2, 224, p.hud, 1, "center");
+  } else if (state === "gameover") {
+    panel(30, 80, 180, 96);
+    text("GAME OVER", W / 2, 92, p.manta, 3, "center");
+    text("SCORE " + score, W / 2, 118, "#ffffff", 2, "center");
+    if (isBest && Math.floor(time * 3) % 2 === 0) text("NEW HIGH SCORE!", W / 2, 138, p.hud, 1, "center");
+    if (beatWorld) text("BEATS THE WORLD RECORD!", W / 2, 146, p.manta, 1, "center");
+    if (goTimer <= 0) text("TOUCH TO PLAY AGAIN", W / 2, 156, "#cccccc", 1, "center");
+  } else if (bannerTimer > 0 && (state === "play" || state === "dying")) {
+    text(bannerText, W / 2, 112, "#ffffff", 2, "center");
+  }
+  if (paused) {
+    panel(50, 100, 140, 50);
+    text("PAUSED", W / 2, 110, p.hud, 3, "center");
+    text("TAP TO RESUME", W / 2, 134, "#ffffff", 1, "center");
+  }
+}
+
+// ---------- input ----------
+// Touch: the first finger is a thumb stick anchored where it lands. Drag a
+// little to point the ship that way, drag farther to thrust. Holding the
+// finger down fires. A second finger tapping anywhere warps.
+function toggleMute() {
+  muted = !muted;
+  try { localStorage.setItem("arcade.muted", muted ? "1" : "0"); } catch (e) {}
+}
+function togglePause() {
+  if (state === "title" || state === "gameover") return;
+  paused = !paused;
+  ptr = null;
+}
+function toLogical(cx, cy) {
+  const r = cvs.getBoundingClientRect();
+  return { x: (cx - r.left) * W / r.width, y: (cy - r.top) * H / r.height };
+}
+window.addEventListener("pointerdown", e => {
+  unlockAudio();
+  const lp = toLogical(e.clientX, e.clientY);
+  if (lp.y >= -12 && lp.y < 18 && !ptr) {
+    if (lp.x > W - 26) { toggleMute(); return; }
+    if (lp.x < 26 && inArcade && (state === "title" || (state === "gameover" && goTimer <= 0))) { goHome(); return; }
+    if (lp.x < 26 && (state === "play" || state === "dying")) { togglePause(); return; }
+  }
+  if (paused) { paused = false; return; }
+  if (state === "title" || (state === "gameover" && goTimer <= 0)) { startGame(); }
+  if (ptr && e.pointerId !== ptr.id) { if (state === "play") warpRequest = true; return; }
+  ptr = { id: e.pointerId, ax: lp.x, ay: lp.y, x: lp.x, y: lp.y };
+}, { passive: false });
+window.addEventListener("pointermove", e => {
+  if (!ptr || e.pointerId !== ptr.id) return;
+  const lp = toLogical(e.clientX, e.clientY);
+  ptr.x = ptr.ax + (lp.x - ptr.ax) * SENS;
+  ptr.y = ptr.ay + (lp.y - ptr.ay) * SENS;
+  const dx = ptr.x - ptr.ax, dy = ptr.y - ptr.ay, len = Math.hypot(dx, dy);
+  if (len > STICK_MAX) {                           // drag the anchor along behind the finger
+    ptr.ax = ptr.x - dx / len * STICK_MAX;
+    ptr.ay = ptr.y - dy / len * STICK_MAX;
+  }
+});
+const endPtr = e => { if (ptr && e.pointerId === ptr.id) ptr = null; unlockAudio(); };
+window.addEventListener("pointerup", endPtr);
+window.addEventListener("pointercancel", endPtr);
+window.addEventListener("touchend", unlockAudio);
+document.addEventListener("touchmove", e => e.preventDefault(), { passive: false });
+document.addEventListener("gesturestart", e => e.preventDefault());
+document.addEventListener("contextmenu", e => e.preventDefault());
+
+window.addEventListener("keydown", e => {
+  unlockAudio();
+  if (!e.repeat && (e.code === "ArrowDown" || e.code === "KeyS" || e.code === "ShiftLeft" || e.code === "ShiftRight") && state === "play" && !paused) warpRequest = true;
+  keys[e.code] = true;
+  if (e.code === "KeyM") toggleMute();
+  if (e.code === "Escape" && inArcade && (state === "title" || (state === "gameover" && goTimer <= 0))) { goHome(); return; }
+  if (e.code === "KeyP" || e.code === "Escape") togglePause();
+  if ((e.code === "Enter" || e.code === "Space") && (state === "title" || (state === "gameover" && goTimer <= 0))) startGame();
+  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
+});
+window.addEventListener("keyup", e => { keys[e.code] = false; });
+window.addEventListener("blur", () => { for (const k in keys) keys[k] = false; ptr = null; });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && (state === "play" || state === "dying")) paused = true;
+  ptr = null;
+});
+
+// ---------- Home Screen icon (generated from a meteor and the ship) ----------
+(function makeIcon() {
+  try {
+    const c = document.createElement("canvas");
+    c.width = c.height = 180;
+    const g = c.getContext("2d");
+    g.imageSmoothingEnabled = false;
+    g.fillStyle = "#000"; g.fillRect(0, 0, 180, 180);
+    for (let i = 0; i < 18; i++) { g.fillStyle = i % 3 ? PALETTES[0].star : "#ffffff"; g.fillRect((i * 67) % 180, (i * 113) % 180, 4, 4); }
+    g.drawImage(rockSprite(24, 2, 3, PALETTES[0]), 58, 14, 120, 120);
+    g.drawImage(rockSprite(13, 4, 7, PALETTES[0]), 10, 18, 52, 52);
+    g.drawImage(shipSprite(PALETTES[0], -0.6), 10, 96, 78, 78);
+    const l = document.createElement("link");
+    l.rel = "apple-touch-icon"; l.href = c.toDataURL("image/png");
+    document.head.appendChild(l);
+  } catch (e) {}
+})();
+
+// ---------- boot ----------
+makeStars();
+spawnWave();          // attract-mode meteors on the title screen
+bannerTimer = 0;
+let last = performance.now();
+function frame(now) {
+  let dt = (now - last) / 1000;
+  last = now;
+  if (!(dt > 0)) dt = 0;
+  if (dt > 0.05) dt = 0.05;
+  if (!paused) update(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
