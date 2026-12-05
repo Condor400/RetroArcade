@@ -1,4 +1,4 @@
-/* =========================================================
+ =========================================================
    RETRO ARCADE LEADERBOARD — a Cloudflare Worker
    Stores the shared high-score boards for the arcade hub.
    Paste this whole file into the Worker's code editor in the
@@ -134,4 +134,3 @@ export default {
       return json(req, 500, { error: "server error" });
     }
   },
-};
