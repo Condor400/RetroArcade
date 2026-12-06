@@ -97,14 +97,14 @@ const wdy = d => d - PH * Math.round(d / PH);
 const wdist = (ax, ay, bx, by) => Math.hypot(wdx(bx - ax), wdy(by - ay));
 
 // ---------- palettes (change every wave) ----------
-// rock / rockHi / rockLo shade the meteors; star tints the background.
+// rock / rockHi / rockLo shade the meteors (always a shade of orange); star tints the background.
 const PALETTES = [
-  { rock:"#b0784a", rockHi:"#f0c080", rockLo:"#5a3418", crater:"#3a200c", pl:"#ffffff", plHi:"#4fd8ff", star:"#6a7cff", manta:"#ff4f9a", mantaHi:"#ffe14f", needle:"#7dff4f", gem:"#4fffe0", hud:"#ffb04f" },
-  { rock:"#5a8cc8", rockHi:"#b8e0ff", rockLo:"#22406c", crater:"#142640", pl:"#ffffff", plHi:"#ff9a3c", star:"#ff7ad0", manta:"#ffe14f", mantaHi:"#ff4f4f", needle:"#ff4f9a", gem:"#ff9aff", hud:"#7ac8ff" },
-  { rock:"#7aa04a", rockHi:"#d0f080", rockLo:"#34501a", crater:"#1e300c", pl:"#ffffff", plHi:"#ff4f9a", star:"#ffe14f", manta:"#c27dff", mantaHi:"#4fd8ff", needle:"#ff9a3c", gem:"#ffe14f", hud:"#a8e05a" },
-  { rock:"#a05ac0", rockHi:"#f0b0ff", rockLo:"#4a1e64", crater:"#2c0e3c", pl:"#ffffff", plHi:"#7dff4f", star:"#4fd8ff", manta:"#ff9a3c", mantaHi:"#ffffff", needle:"#4fd8ff", gem:"#7dff4f", hud:"#d890ff" },
-  { rock:"#c05050", rockHi:"#ffb0a0", rockLo:"#5c1a1a", crater:"#3a0c0c", pl:"#ffffff", plHi:"#ffe14f", star:"#7dff4f", manta:"#4fd8ff", mantaHi:"#ff4f9a", needle:"#ffe14f", gem:"#4fd8ff", hud:"#ff8a7a" },
-  { rock:"#909aa8", rockHi:"#e8f0ff", rockLo:"#3c4250", crater:"#22262e", pl:"#ffffff", plHi:"#ff4f4f", star:"#ff9a3c", manta:"#7dff4f", mantaHi:"#c27dff", needle:"#ff4f4f", gem:"#ffb04f", hud:"#c8d4e8" },
+  { rock:"#ff8a1e", rockHi:"#ffd08a", rockLo:"#a84a08", crater:"#5a2400", pl:"#ffffff", plHi:"#4fd8ff", star:"#6a7cff", manta:"#ff4f9a", mantaHi:"#ffe14f", needle:"#7dff4f", gem:"#4fffe0", hud:"#ffb04f" },
+  { rock:"#ffa030", rockHi:"#ffe0a0", rockLo:"#b05a10", crater:"#602c04", pl:"#ffffff", plHi:"#ff9a3c", star:"#ff7ad0", manta:"#ffe14f", mantaHi:"#ff4f4f", needle:"#ff4f9a", gem:"#ff9aff", hud:"#7ac8ff" },
+  { rock:"#ff6a28", rockHi:"#ffb890", rockLo:"#a03410", crater:"#561a06", pl:"#ffffff", plHi:"#ff4f9a", star:"#ffe14f", manta:"#c27dff", mantaHi:"#4fd8ff", needle:"#ff4fff", gem:"#ffe14f", hud:"#a8e05a" },
+  { rock:"#e07020", rockHi:"#ffc080", rockLo:"#8a3c0c", crater:"#4a1e04", pl:"#ffffff", plHi:"#7dff4f", star:"#4fd8ff", manta:"#ff5fd0", mantaHi:"#ffffff", needle:"#4fd8ff", gem:"#7dff4f", hud:"#d890ff" },
+  { rock:"#ff7c10", rockHi:"#ffc870", rockLo:"#b04400", crater:"#5c2200", pl:"#ffffff", plHi:"#ffe14f", star:"#7dff4f", manta:"#4fd8ff", mantaHi:"#ff4f9a", needle:"#ffe14f", gem:"#4fd8ff", hud:"#ff8a7a" },
+  { rock:"#ff9850", rockHi:"#ffd8b0", rockLo:"#b0582a", crater:"#5e2c12", pl:"#ffffff", plHi:"#ff4f4f", star:"#ff9a3c", manta:"#7dff4f", mantaHi:"#c27dff", needle:"#ff4f4f", gem:"#7affff", hud:"#c8d4e8" },
 ];
 PALETTES.forEach((p, i) => p.id = i);
 
