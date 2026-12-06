@@ -903,7 +903,7 @@ const GUIDES = {
     ] },
     { title: "GROWING STRONGER", text: [
       "#LEVEL UP",
-      "Every creature gives XP. Each level lets you pick 1 of 3 boons for this run: more bolts, piercing bolts, orbiting embers, faster fire and more.",
+      "Every creature gives XP. When the room is clear, each level you gained lets you pick 1 of 3 boons for this run: more bolts, piercing bolts, orbiting embers, faster fire and more. A + by your level means a boon is waiting.",
       "Boons stack. REROLL deals 3 new cards (the Lucky Charm gives rerolls).",
       "#EMBERS",
       "Creatures and cleared rooms give embers, saved for good as you earn them. Spend them at the EMBER FORGE on the title screen: Heartwood, Keen Edge, Deep Quiver, Swift Boots, Bright Wick and Lucky Charm.",
@@ -923,17 +923,22 @@ const GUIDES = {
           "..A..A..A|.ABBBBBBA|ABBCBBCBBA|.BDBBBBDB|ABBBBBBBBA|.BCBBBBCB|ABBBBBBBBA|.A.E..E.A",
           ".A..A..A|.ABBBBBBA|ABBCBBCBBA|.BDBBBBDB|ABBBBBBBBA|.BCBBBBCB|ABBBBBBBBA|E.A..A.E.A",
         ] } },
-      { name: "HOLLOW", pts: "50", fps: 4, lines: ["FADES OUT AND COMES BACK NEAR YOU. ONLY HITTABLE WHILE SOLID."],
+      { name: "HOLLOW", pts: "50", fps: 4, lines: ["FADES OUT AND COMES BACK RIGHT BEHIND YOU. KEEP MOVING. ONLY HITTABLE WHILE SOLID."],
         art: { colors: {"A":"#3fa8d8","B":"#c8f4ff","C":"#123048"}, frames: [
           "..AAAA|.ABBBBA|ABBBBBBA|ABCBBCBA|ABBBBBBA|ABBCCBBA|.ABBBBA|..ABBA|...AA.A|..A..A",
           "..AAAA|.ABBBBA|ABBBBBBA|ABCBBCBA|ABBBBBBA|ABBBBBBA|.ABCCBA|..ABBA|..A.AA|.A....A",
         ] } },
     ] },
     { title: "THE CREATURES", cards: [
-      { name: "ROOTLING", pts: "60", fps: 1, lines: ["HIDES AS A SPROUT, POPS UP AND FIRES SEEDS. HIT IT WHILE IT'S UP."],
+      { name: "ROOTLING", pts: "60", fps: 1, lines: ["HIDES AS A SPROUT, POPS UP AND SENDS OUT SPROUTLINGS. HIT IT WHILE IT'S UP."],
         art: { colors: {"A":"#5f9447","B":"#9cd06a","C":"#5a2218","D":"#8a3a2a","E":"#3f6b3a","F":"#1a0a08","G":"#f0e0c0"}, frames: [
           "||||||....A..A|...ABAABA|....AAAA|..CCDDDDCC|CC.C.CC.C.CC|.C..C..C..C",
           "....AA.AA|...ABAABA|....AAAA|.....EE|...DDDDDD|..DDCDDCDD|.DDDDDDDDDD|.DDFFFFFFDD|.DDFGFFGFDD|..DDDDDDDD|CC.C.CC.C.CC|.C..C..C..C",
+        ] } },
+      { name: "SPROUTLING", pts: "10", fps: 6, lines: ["SMALL AND QUICK. CHASES YOU. ONE HIT."],
+        art: { colors: {"A":"#9cd06a","B":"#5f9447","C":"#5a2218","D":"#8a3a2a","E":"#1a0a08"}, frames: [
+          "..A.A|...B|.CDDDC|CDEDEDC|.DDDDD|C.C.C.C",
+          "..A.A|...B|.CDDDC|CDEDEDC|.DDDDD|.C.C.C",
         ] } },
       { name: "WEBSPINNER", pts: "60", fps: 4, lines: ["LEAVES WEBS THAT SLOW YOU DOWN. A FLARE BURNS THEM."],
         art: { colors: {"A":"#8a8098","B":"#2a2238","C":"#c84a6a","D":"#ffe060","E":"#ffffff"}, frames: [

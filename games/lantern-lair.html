@@ -57,6 +57,10 @@ const ROOMS_PER_FLOOR = 5;                    // every 5th room is the Moth Matr
 const ROOM_BONUS = 100;                       // x room number, for clearing a room
 const NOHIT_BONUS = 250;                      // clearing a room without a hit
 const MAX_ALIVE = 14;                         // creatures on screen at once
+const LEVELUP_DELAY = 1.2;                    // level-up cards open this long before the ROOM CLEAR banner ends
+// creatures
+const HOLLOW_NEAR = 26, HOLLOW_FAR = 40;      // a Hollow comes back this far behind Wick (px)
+const SPROUTS_PER_POP = 2, SPROUTS_MAX = 8;   // Sproutlings a Rootling sends out each time it pops up (3 from floor 3), most at once
 // XP levels (this run only): XP to the next level = 10 + 6 x level + level x level
 const xpNeed = lv => 10 + 6 * lv + lv * lv;
 // Ranger Rank (forever): XP to the next rank = RANK_BASE + RANK_STEP x rank
@@ -144,6 +148,8 @@ const WISP = [spr(["..aaaa..", ".aAAAAa.", "aAAAAAAa", "aAkAAkAa", "aAAAAAAa", "
 const ROOT_PAL = { L: "#5f9447", l: "#9cd06a", s: "#3f6b3a", R: "#8a3a2a", r: "#5a2218", m: "#1a0a08", W: "#f0e0c0" };
 const ROOT_UP = spr(["....LL.LL...", "...LlLLlL...", "....LLLL....", ".....ss.....", "...RRRRRR...", "..RRrRRrRR..", ".RRRRRRRRRR.",
                      ".RRmmmmmmRR.", ".RRmWmmWmRR.", "..RRRRRRRR..", "rr.r.rr.r.rr", ".r..r..r..r."], ROOT_PAL);
+const SPROUT = [spr(["..l.l..", "...L...", ".rRRRr.", "rRmRmRr", ".RRRRR.", "r.r.r.r"], ROOT_PAL),
+                spr(["..l.l..", "...L...", ".rRRRr.", "rRmRmRr", ".RRRRR.", ".r.r.r."], ROOT_PAL)];
 const ROOT_HID = spr(["............", "............", "............", "............", "............", "............",
                       "....L..L....", "...LlLLlL...", "....LLLL....", "..rrRRRRrr..", "rr.r.rr.r.rr", ".r..r..r..r."], ROOT_PAL);
 const SHELL_PAL = { a: "#c8d0d8", k: "#1a2a30", K: "#2a4a54", e: "#ff4040", s: "#1e5a64", S: "#3a9aa8", h: "#a8f0f0", l: "#1a2a30" };
@@ -682,6 +688,7 @@ const ET = {
   bram:   { hp: 3, r: 5, spd: 17, xp: 3, em: 1, pts: 20, cost: 1, from: 1 },
   wisp:   { hp: 3, r: 4, spd: 24, xp: 6, em: 2, pts: 50, cost: 3, from: 2 },
   root:   { hp: 4, r: 6, spd: 0,  xp: 8, em: 2, pts: 60, cost: 3, from: 3 },
+  sprout: { hp: 1, r: 3, spd: 40, xp: 1, em: 0, pts: 10, cost: 99, from: 999 },   // only a Rootling makes these
   weaver: { hp: 3, r: 6, spd: 38, xp: 8, em: 2, pts: 60, cost: 3, from: 4 },
   shell:  { hp: 6, r: 6, spd: 15, xp: 10, em: 3, pts: 100, cost: 4, from: 6 },
 };
@@ -742,6 +749,7 @@ function updateFoe(e, dt) {
       break;
     }
     case "bram": moveFoe(e, Math.cos(a) * sp, Math.sin(a) * sp, dt); break;
+    case "sprout": { e.ph += dt * 9; const w = a + Math.sin(e.ph) * 0.35; moveFoe(e, Math.cos(w) * sp, Math.sin(w) * sp, dt); break; }
     case "wisp": {
       e.mt -= dt;
       if (e.mode === "drift") {
@@ -749,9 +757,12 @@ function updateFoe(e, dt) {
         moveFoe(e, Math.cos(a) * sp, Math.sin(a) * sp + Math.sin(e.ph) * 10, dt);
         if (e.mt <= 0) { e.mode = "fade"; e.mt = 0.6; }
       } else if (e.mode === "fade" && e.mt <= 0) {
-        for (let k = 0; k < 20; k++) {
-          const x = rand(RX0, RX1), y = rand(RY0, RY1), dd = dist(x, y, hero.x, hero.y);
-          if (dd > 50 && dd < 100) { e.x = x; e.y = y; break; }
+        // it comes back close behind Wick (opposite the way he faces), so standing still is never safe
+        const back = Math.atan2(-hero.fy, -hero.fx);
+        for (let k = 0; k < 12; k++) {
+          const a2 = back + rand(-0.5, 0.5) + (k > 5 ? (k % 2 ? 1.6 : -1.6) : 0), d2 = rand(HOLLOW_NEAR, HOLLOW_FAR);
+          const x = clamp(hero.x + Math.cos(a2) * d2, RX0, RX1), y = clamp(hero.y - 6 + Math.sin(a2) * d2, RY0, RY1);
+          if (dist(x, y, hero.x, hero.y - 6) >= HOLLOW_NEAR - 4) { e.x = x; e.y = y; break; }
         }
         e.mode = "appear"; e.mt = 0.5;
       } else if (e.mode === "appear" && e.mt <= 0) { e.mode = "drift"; e.mt = rand(3, 4.5); }
@@ -761,9 +772,9 @@ function updateFoe(e, dt) {
       e.mt -= dt;
       if (e.mode === "hid" && e.mt <= 0) {
         e.mode = "up"; e.mt = 1.8; sfx.pop();
-        const off = Math.random() < 0.5 ? 0 : Math.PI / 4;
-        for (let k = 0; k < 4; k++) foeShoot(e.x, e.y - 3, off + k * Math.PI / 2, 52 * spdMul(), "seed");
-        if (floorNo >= 3) for (let k = 0; k < 4; k++) foeShoot(e.x, e.y - 3, off + Math.PI / 4 + k * Math.PI / 2, 40 * spdMul(), "seed");
+        // it sends out little Sproutlings that chase Wick
+        const n = Math.min(floorNo >= 3 ? 3 : SPROUTS_PER_POP, SPROUTS_MAX - alive().filter(f => f.t === "sprout").length);
+        for (let k = 0; k < n; k++) { const f = makeFoe("sprout", clamp(e.x + (k - (n - 1) / 2) * 8, RX0, RX1), clamp(e.y + 6, RY0, RY1)); f.spawn = 0.35; foes.push(f); }
       } else if (e.mode === "up" && e.mt <= 0) { e.mode = "hid"; e.mt = rand(1.8, 2.6); }
       break;
     }
@@ -829,7 +840,7 @@ function killFoe(e) {
   gainXP(d.xp * roomMul.xp);
   gainEmbers(Math.round(d.em * roomMul.ember), e.x, e.y);
   chargeFlare(1);
-  puff(e.x, e.y, e.t === "moth" ? "#b86cff" : e.t === "wisp" ? "#c8f4ff" : e.t === "shell" ? "#3a9aa8" : e.t === "weaver" ? "#c84a6a" : e.t === "root" ? "#9cd06a" : "#e0b070");
+  puff(e.x, e.y, e.t === "moth" ? "#b86cff" : e.t === "wisp" ? "#c8f4ff" : e.t === "shell" ? "#3a9aa8" : e.t === "weaver" ? "#c84a6a" : e.t === "root" || e.t === "sprout" ? "#9cd06a" : "#e0b070");
   sfx.kill();
   if (e.t === "shell") unlock("outflank");
 }
@@ -939,6 +950,7 @@ function updateHero(dt) {
   const firing = (ptr && ptr.fire) || cabFireHeld() || keys.Space;
   if (firing && fireCd <= 0 && h.dashT <= 0) { fireCd = fireGap(); volley(); }
   // leaving through a door
+  if (cleared && !trans && pendingLevels > 0 && (h.y < 24 || h.x > 230)) { openLevelUp(); return; }   // boons first, then out the door
   if (cleared && !trans) {
     if (h.y < 24 && Math.abs(h.x - 120) < 14) goDoor(0);
     else if (h.x > 230 && !isBossRoom(room)) goDoor(1);
@@ -1104,7 +1116,10 @@ function addScore(n) {
 function gainXP(n) {
   n = Math.round(n);
   xp += n; runXP += n; rankXP += n; progDirty = true;
-  while (xp >= xpNeed(level)) { xp -= xpNeed(level); level++; pendingLevels++; if (level >= 10) unlock("level10"); }
+  while (xp >= xpNeed(level)) {
+    xp -= xpNeed(level); level++; pendingLevels++; if (level >= 10) unlock("level10");
+    if (hero && state === "play") { popup(hero.x, hero.y - 24, "LEVEL UP!", "#9cf27a"); sfx.charged(); }
+  }
 }
 function gainEmbers(n, x, y) {
   if (n <= 0) return;
@@ -1296,7 +1311,8 @@ function update(dt) {
     nextKinds = rollDoors();
     saveProgress();
   }
-  if (pendingLevels > 0 && state === "play" && !trans) openLevelUp();
+  // level-ups wait until the room is clear, so a fight is never interrupted (Connor, 2026-12-06)
+  if (pendingLevels > 0 && state === "play" && !trans && cleared && bannerT <= LEVELUP_DELAY) openLevelUp();
 }
 
 // ---------- drawing ----------
@@ -1326,6 +1342,7 @@ function drawStatus() {
     return;
   }
   text("LV" + level, 3, 250, "#9cf27a");
+  if (pendingLevels > 0 && Math.floor(time * 3) % 2) text("+", 3 + ("LV" + level).length * 4, 250, "#ffd040");   // a boon waits for the room's end
   const bw = 120, f = clamp(xp / xpNeed(level), 0, 1);
   ctx.fillStyle = "#333"; ctx.fillRect(24, 251, bw, 3);
   ctx.fillStyle = "#4fd060"; ctx.fillRect(24, 251, Math.round(bw * f), 3);
@@ -1345,6 +1362,7 @@ function foeSprite(e) {
     case "bram": return BRAM[fr];
     case "wisp": return WISP[fr];
     case "root": return e.mode === "hid" ? ROOT_HID : ROOT_UP;
+    case "sprout": return SPROUT[fr];
     case "weaver": return WEAVER[fr];
     case "shell": {
       const turn = e.fy < 0 ? 0 : e.fx > 0 ? 1 : e.fy > 0 ? 2 : 3;
@@ -2216,7 +2234,7 @@ const MENU = {
     ] },
     { title: "GROWING STRONGER", text: [
       "#LEVEL UP",
-      "Every creature gives XP. Each level lets you pick 1 of 3 boons for this run: more bolts, piercing bolts, orbiting embers, faster fire and more.",
+      "Every creature gives XP. When the room is clear, each level you gained lets you pick 1 of 3 boons for this run: more bolts, piercing bolts, orbiting embers, faster fire and more. A + by your level means a boon is waiting.",
       "Boons stack. REROLL deals 3 new cards (the Lucky Charm gives rerolls).",
       "#EMBERS",
       "Creatures and cleared rooms give embers, saved for good as you earn them. Spend them at the EMBER FORGE on the title screen: Heartwood, Keen Edge, Deep Quiver, Swift Boots, Bright Wick and Lucky Charm.",
@@ -2228,10 +2246,11 @@ const MENU = {
     { title: "THE CREATURES", cards: [
       { name: "GLOOMWING", pts: "30", art: () => MOTH, fps: 10, lines: ["FLUTTERS AT YOU AND SPITS SLOW PURPLE ORBS."] },
       { name: "BRAMBLET", pts: "20", art: () => BRAM, fps: 4, lines: ["SLOW THORN CRAWLER. COMES IN PAIRS."] },
-      { name: "HOLLOW", pts: "50", art: () => WISP, fps: 4, lines: ["FADES OUT AND COMES BACK NEAR YOU. ONLY HITTABLE WHILE SOLID."] },
+      { name: "HOLLOW", pts: "50", art: () => WISP, fps: 4, lines: ["FADES OUT AND COMES BACK RIGHT BEHIND YOU. KEEP MOVING. ONLY HITTABLE WHILE SOLID."] },
     ] },
     { title: "THE CREATURES", cards: [
-      { name: "ROOTLING", pts: "60", art: () => [ROOT_HID, ROOT_UP], fps: 1, lines: ["HIDES AS A SPROUT, POPS UP AND FIRES SEEDS. HIT IT WHILE IT'S UP."] },
+      { name: "ROOTLING", pts: "60", art: () => [ROOT_HID, ROOT_UP], fps: 1, lines: ["HIDES AS A SPROUT, POPS UP AND SENDS OUT SPROUTLINGS. HIT IT WHILE IT'S UP."] },
+      { name: "SPROUTLING", pts: "10", art: () => SPROUT, fps: 6, lines: ["SMALL AND QUICK. CHASES YOU. ONE HIT."] },
       { name: "WEBSPINNER", pts: "60", art: () => WEAVER, fps: 4, lines: ["LEAVES WEBS THAT SLOW YOU DOWN. A FLARE BURNS THEM."] },
       { name: "SHELLBACK", pts: "100", art: () => SHELL[2], fps: 4, lines: ["LINES UP AND CHARGES. ITS FRONT SHELL BLOCKS BOLTS, SO HIT IT FROM THE SIDE OR BEHIND."] },
     ] },
