@@ -1132,6 +1132,13 @@ requestAnimationFrame(frame);
 // A button can also give its own spot as fractions of the panel (x, y, w, h),
 // be disabled (drawn dim, taps do nothing), or be passive (drawn only: touches
 // pass through to the game, e.g. a joystick zone).
+// Ability slots (optional): CAB.pad.slots = 1 to 3 puts a row of small slots
+// above the fire button, which keeps most of its half. A slot stays dim and does
+// nothing until the game fills it: CAB.ability(i) returns null (empty) or
+// { label, icon: [pixel rows] or draw(g, x, y, w, h, col), ready, count, charge (0-1) },
+// and a tap (or key 1, 2, 3) calls CAB.useAbility(i). Call cabDraw() whenever a
+// slot changes. With ONE PAD, the slot row sits along the top of the pad, and
+// only once a game has filled a slot.
 const CAB_DECK_MIN = 0.30;       // portrait: keep at least this share of the height for thumbs
 const CAB = {
   title: "PRISM POUNDER",
@@ -1207,6 +1214,29 @@ window.addEventListener("pointerdown", e => {
   cabDraw();
 }, { capture: true, passive: false });
 function cabDeck() { try { return CAB.deck ? CAB.deck() : null; } catch (e) { return null; } }
+// ability slots: how many this game has, and what fills each (null = empty)
+const cabSlotCount = () => { const n = CAB.pad && CAB.pad.slots; return Number.isInteger(n) ? clamp(n, 0, 3) : 0; };
+function cabSlots() {
+  const out = [];
+  for (let i = 0; i < cabSlotCount(); i++) {
+    let a = null;
+    try { a = CAB.ability ? CAB.ability(i) : null; } catch (e) { a = null; }
+    out.push(a && typeof a === "object" ? a : null);
+  }
+  return out;
+}
+function cabUseSlot(i) {
+  if (window.arcadeMenuOpen) return;
+  const a = cabSlots()[i];
+  if (!a || a.ready === false) return;
+  try { if (CAB.useAbility) CAB.useAbility(i); } catch (e) {}
+  cabDraw();
+}
+window.addEventListener("keydown", e => {
+  const i = ["1", "2", "3"].indexOf(e.key);
+  if (i < 0 || i >= cabSlotCount() || e.repeat) return;
+  cabUseSlot(i);
+});
 function cabHalfAt(x, y) {
   return cabHalfRects.findIndex(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
 }
@@ -1370,8 +1400,9 @@ function cabDraw() {
   try { col = CAB.colors(); } catch (e) { return; }
   const cset = cabSettings(), trim = CAB_TRIMS[cset.trim];
   col = { a: col.a, b: col.b, c: trim || col.c, rim: trim || col.a };
-  const halves = padHalves();
-  const key = col.a + col.b + col.c + G.vw + "x" + G.vh + (deck ? "|" + deck.key : "") + JSON.stringify(cset) + halves.join();
+  const halves = padHalves(), slots = cabSlots();
+  const slotKey = slots.map(a => a ? [a.label, a.ready, a.count, a.charge == null ? "" : Math.round(a.charge * 20)].join("/") : "-").join();
+  const key = col.a + col.b + col.c + G.vw + "x" + G.vh + (deck ? "|" + deck.key : "") + JSON.stringify(cset) + halves.join() + slotKey;
   if (key === cabKey) return;
   cabKey = key;
   cabButtons = []; cabHalfRects = []; cabHapRects = [];
@@ -1432,6 +1463,25 @@ function cabDraw() {
   cabGlow.forEach(d => { d.style.display = "none"; });
   if (hasPad && deck) cabDeckDraw(g, deck, whole, 0, u, col);
   else if (hasPad) {
+    // ability slots take a row at the top of the fire half (or of the pad, with ONE PAD once one is filled)
+    if (slots.length) {
+      const fi = halves.indexOf("fire");
+      const host = fi >= 0 ? (G.land ? rects[fi] : { x: rects[fi].x + (fi ? 2 : 0), y: rects[fi].y, w: rects[fi].w - 2, h: rects[fi].h })
+        : slots.some(a => a) ? (G.land ? rects[1] : whole) : null;
+      if (host) {
+        const gap = 2, n = slots.length;
+        const sw = Math.floor((host.w - gap * (n - 1)) / n);
+        const sh = Math.max(10, Math.min(sw, Math.round(host.h * (fi >= 0 ? 0.28 : 0.22)), 40));
+        if (sw >= 10 && host.h - sh - gap > 24) {
+          slots.forEach((a, i) => cabSlotDraw(g, { x: host.x + i * (sw + gap), y: host.y, w: i === n - 1 ? host.w - i * (sw + gap) : sw, h: sh }, a, i, u, col));
+          const cut = sh + gap;
+          const trim = r => { r.y += cut; r.h -= cut; };
+          if (fi >= 0) trim(rects[fi]);
+          else if (G.land) trim(rects[1]);
+          else { rects.forEach(trim); trim(whole); }
+        }
+      }
+    }
     const shown = cabJoined ? [whole] : rects.map((r, i) =>
       G.land ? r : { x: r.x + (i ? 2 : 0), y: r.y, w: r.w - 2, h: r.h });   // a seam between two different halves
     shown.forEach((r, i) => {
@@ -1463,6 +1513,41 @@ function cabDraw() {
   B.lineWidth = 2; B.strokeStyle = col.rim; cabRoundRect(B, bx + 1, by + 1, bw - 2, bh - 2, rad - 1); B.stroke();
   B.lineWidth = 1; B.strokeStyle = "rgba(255,255,255,0.18)"; cabRoundRect(B, bx + 4, by + 4, bw - 8, bh - 8, rad - 3); B.stroke();
   B.fillStyle = "#000000"; B.fillRect(G.x - 2, G.y - 2, G.gw + 4, G.gh + 4);
+}
+// one ability slot: a dim socket while empty, the game's icon once filled
+function cabSlotDraw(g, r, a, i, u, col) {
+  const { x, y, w, h } = r;
+  const ready = a && a.ready !== false;
+  g.fillStyle = a ? cabMix(col.a, "#000000", ready ? 0.7 : 0.82) : "#0a0a0a";
+  g.fillRect(x + 1, y, w - 2, h); g.fillRect(x, y + 1, w, h - 2);
+  g.fillStyle = !a ? cabMix(col.c, "#000000", 0.75) : ready ? col.c : cabMix(col.c, "#000000", 0.5);
+  g.fillRect(x + 1, y, w - 2, 1); g.fillRect(x + 1, y + h - 1, w - 2, 1); g.fillRect(x, y + 1, 1, h - 2); g.fillRect(x + w - 1, y + 1, 1, h - 2);
+  if (!a) {                                         // empty: its number, faint
+    const sc = h >= 22 ? 2 : 1;
+    cabText(g, String(i + 1), Math.round(x + (w - cabTextW("1", sc)) / 2), Math.round(y + (h - 5 * sc) / 2), cabMix("#ffffff", "#000000", 0.78), sc);
+    cabButtons.push({ x: x * u, y: y * u, w: w * u, h: h * u, on: () => {}, off: true });
+    return;
+  }
+  const ix = x + 2, iw = w - 4;
+  let ih = h - 4;
+  const lab = a.label ? cabFit([String(a.label)], iw, 1) : null;
+  if (lab && h >= 20) ih -= 6;
+  if (typeof a.draw === "function") { try { a.draw(g, ix, y + 2, iw, ih, ready ? col : Object.assign({}, col, { a: "#555555", c: "#444444" })); } catch (e) {} }
+  else if (Array.isArray(a.icon) && a.icon.length) {
+    const k = Math.max(1, Math.floor(Math.min(iw / a.icon[0].length, ih / a.icon.length)));
+    const ox = Math.round(ix + (iw - a.icon[0].length * k) / 2), oy = Math.round(y + 2 + (ih - a.icon.length * k) / 2);
+    a.icon.forEach((row, ry) => [...row].forEach((ch, rx) => {
+      if (ch === ".") return;
+      g.fillStyle = !ready ? "#555555" : ch === "W" ? "#ffffff" : ch === "D" ? cabMix(col.a, "#000000", 0.45) : ch === "C" ? col.c : col.a;
+      g.fillRect(ox + rx * k, oy + ry * k, k, k);
+    }));
+  }
+  if (lab && h >= 20) cabText(g, lab.lines[0], Math.round(x + (w - cabTextW(lab.lines[0], 1)) / 2), y + h - 7, ready ? "#ffffff" : "#777777", 1);
+  if (a.count > 1) cabText(g, String(a.count), x + w - 2 - cabTextW(String(a.count), 1), y + 2, "#ffffff", 1);
+  if (!ready && a.charge != null) {                 // recharging: a bar along the bottom
+    g.fillStyle = col.c; g.fillRect(x + 1, y + h - 2, Math.round((w - 2) * clamp(a.charge, 0, 1)), 1);
+  }
+  cabButtons.push({ x: x * u, y: y * u, w: w * u, h: h * u, on: () => cabUseSlot(i), off: !ready });
 }
 // the custom deck: a grid of buttons filling the touchpad panel
 function cabDeckDraw(g, deck, padR, th, u, col) {
@@ -2090,7 +2175,12 @@ function drawPadPage(col) {
     const halves = PAD_LAYOUTS[b.o].halves, px = b.x + 5, py = b.y + 5, pw = b.w - 10, ph = 24;
     const slab = (x, w, kind) => {
       mg.fillStyle = cabMix(col, "#000000", 0.8); mg.fillRect(x, py, w, ph);
-      padMiniIcon(kind === "fire" ? CAB_FIRE_ICON : CAB_ICON, Math.round(x + (w - 13) / 2), py + 6, on ? col : "#888888");
+      const n = kind === "fire" ? cabSlotCount() : 0;   // ability slots above the button
+      for (let i = 0; i < n; i++) {
+        const sw = Math.floor((w - 2 - (n - 1)) / n);
+        mg.fillStyle = on ? cabMix(col, "#000000", 0.45) : "#444444"; mg.fillRect(x + 1 + i * (sw + 1), py + 1, sw, 4);
+      }
+      padMiniIcon(kind === "fire" ? CAB_FIRE_ICON : CAB_ICON, Math.round(x + (w - 13) / 2), py + (n ? 9 : 6), on ? col : "#888888");
     };
     if (halves[0] !== "fire" && halves[1] !== "fire") slab(px, pw, halves[0]);
     else { const hw = Math.floor((pw - 2) / 2); slab(px, hw, halves[0]); slab(px + hw + 2, pw - hw - 2, halves[1]); }
@@ -2102,7 +2192,8 @@ function drawPadPage(col) {
   const tips = { pad: CAB.pad && CAB.pad.fire ? "DRAG ON THE PAD TO MOVE. A HELD FINGER ALSO " + CAB.pad.fire + (/[SH]$/.test(CAB.pad.fire) ? "ES." : "S.") : "DRAG OR SWIPE ON THE PAD TO MOVE.",
     movefire: "DRAG ON THE LEFT HALF. HOLD THE BUTTON ON THE RIGHT TO " + ((CAB.pad && CAB.pad.fire) || "FIRE") + ".",
     firemove: "DRAG ON THE RIGHT HALF. HOLD THE BUTTON ON THE LEFT TO " + ((CAB.pad && CAB.pad.fire) || "FIRE") + "." };
-  const tip = cabWrap([tips[cur] || ""], 52);
+  const slotTip = cabSlotCount() && padHalves().includes("fire") ? " THE SMALL SLOTS ABOVE IT HOLD SPECIALS (KEYS 1-" + cabSlotCount() + ")." : "";
+  const tip = cabWrap([(tips[cur] || "") + slotTip], 52);
   tip.forEach((l, i) => mText(l, W / 2, sy + 18 + i * 8, "#ffffff", 1, "center"));
   mText("LAYOUT IS SAVED FOR THIS GAME.", W / 2, SUB.y + SUB.h - 18, "#888888", 1, "center");
   mText("SENSITIVITY IS SHARED BY EVERY GAME.", W / 2, SUB.y + SUB.h - 10, "#888888", 1, "center");
