@@ -53,7 +53,8 @@ const BLOCK_TIME = 0.75, BLOCK_TIME_PER_LVL = 0.04, BLOCK_TIME_MIN = 0.35;
 const TACKLE_R = 6.5, CATCH_R = 9, PICK_R = 7;
 const INT_CHANCE = 0.3, INT_CHANCE_PER_LVL = 0.03, INT_CHANCE_MAX = 0.6;
 const TAP_MS = 280, TAP_MOVE = 10;      // a tap is shorter and stiller than this (ms, css px)
-const HUDDLE_AUTO = 8;                  // seconds before the ball is hiked on its own
+const HUDDLE_AUTO = 8;                  // seconds after picking a play before the ball is hiked on its own
+const HUDDLE_PICK_AUTO = 20;            // ...or with the highlighted play if none is picked
 const START_YARD = 25;                  // every drive starts on your own 25
 const PTS_YARD = 10, PTS_FIRST = 500, PTS_CATCH = 100;
 const PTS_TD = 4000, PTS_TD_LVL = 1000, PTS_TD_MAX = 20000;
@@ -411,7 +412,8 @@ function drawAchToast() {
 
 // ---------- playbook ----------
 // Routes for the left (L) and right (R) receivers: waypoints in px from where
-// they line up (negative y = up the field). Drag in the huddle to pick a play.
+// they line up (negative y = up the field). In the huddle the touchpad becomes a
+// grid of plays; swiping left or right on the screen also flips through them.
 const PLAYS = [
   { name:"SLANTS",     L:[[0,-16],[44,-56],[70,-120]],  R:[[0,-16],[-44,-56],[-70,-120]] },
   { name:"GO DEEP",    L:[[0,-60],[12,-220]],           R:[[0,-60],[-12,-220]] },
@@ -429,7 +431,7 @@ let score = 0, lives = 3, level = 1, nextLife = EXTRA_LIFE_EVERY;
 let scores = loadScores(), hi = scores[0] || 0, isBest = false, goTimer = 0;
 let los = START_YARD, firstDown = START_YARD + 10, down = 1, spotX = 120, losY = yToWorld(START_YARD);
 let playIdx = 0, offense = [], defense = [], qb = null, ball = null, target = null;
-let qbRan = false, blitz = false, driveClean = true, tdCount = 0;
+let qbRan = false, blitz = false, driveClean = true, tdCount = 0, chosen = false;
 let camY = 0, particles = [], popups = [];
 let touchDX = 0, touchDY = 0, pendX = 0, pendY = 0, ptr = null, huddleDX = 0;
 const keys = {};
@@ -470,22 +472,54 @@ function setupPlay() {
   pendX = pendY = touchDX = touchDY = huddleDX = 0;
   phase = "huddle"; phaseT = 0;
 }
+function startHuddle() {                          // a new play: the deck shows the playbook
+  setupPlay(); chosen = false;
+  deckChanged();
+}
+function deckChanged() { try { cabDraw(); } catch (e) {} }   // the cabinet frame loads last
 function newDrive() {
   los = START_YARD; firstDown = los + 10; down = 1; spotX = 120; driveClean = true;
-  setupPlay();
+  startHuddle();
 }
 function hike() {
   if (phase !== "huddle") return;
   phase = "live"; phaseT = 0;
   blitz = Math.random() < Math.min(0.45, 0.07 * level);
   pendX = pendY = touchDX = touchDY = 0;
+  chosen = true;
   sfx.hike();
+  deckChanged();
 }
 function pickPlay(step) {
   if (phase !== "huddle") return;
   playIdx = (playIdx + step + PLAYS.length) % PLAYS.length;
   setupPlay(); phaseT = 0.3;
   sfx.pick();
+  deckChanged();
+}
+function choosePlay(i) {                          // a tap on the play grid
+  if (state !== "game" || phase !== "huddle") return;
+  playIdx = i; setupPlay(); chosen = true; phaseT = 0;
+  sfx.pick();
+  deckChanged();
+}
+// a play's routes drawn small, for its button on the play grid
+function drawRouteIcon(g, play, x, y, w, h, col) {
+  const kx = w * 0.42 / 150, ky = h / 230, base = y + h - 1;
+  const starts = [x + w * 0.22, x + w * 0.78];
+  g.fillStyle = col.c; g.fillRect(x, base + 1, w, 1);
+  g.fillStyle = "#ffffff";
+  [play.L, play.R].forEach((pts, side) => {
+    let ax = starts[side], ay = base;
+    g.fillRect(Math.round(ax) - 1, Math.round(ay) - 1, 2, 2);
+    for (const [dx, dy] of pts) {
+      const bx = clamp(starts[side] + dx * kx, x, x + w - 1), by = clamp(base + dy * ky, y, base);
+      const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay)));
+      for (let i = 1; i <= n; i++) g.fillRect(Math.round(ax + (bx - ax) * i / n), Math.round(ay + (by - ay) * i / n), 1, 1);
+      ax = bx; ay = by;
+    }
+    g.fillStyle = col.a; g.fillRect(Math.round(ax) - 1, Math.round(ay) - 1, 3, 3); g.fillStyle = "#ffffff";
+  });
 }
 
 // ---------- moving people ----------
@@ -742,10 +776,10 @@ function afterDead() {
   if (state !== "game") {                         // attract mode just keeps playing
     if (deadNext !== "huddle") { los = 20 + ((Math.random() * 40) | 0); firstDown = los + 10; down = 1; spotX = 120; }
     playIdx = (Math.random() * PLAYS.length) | 0;
-    setupPlay();
+    startHuddle();
     return;
   }
-  if (deadNext === "huddle") { setupPlay(); return; }
+  if (deadNext === "huddle") { startHuddle(); return; }
   if (deadNext === "td") {
     level++;
     newDrive();
@@ -801,6 +835,7 @@ function gameOver() {
   queueForWorld(score);
   syncWorld();
   sfx.over();
+  deckChanged();
 }
 
 // ---------- main update ----------
@@ -822,7 +857,7 @@ function update(dt) {
   if (phase === "huddle") {
     touchDX = touchDY = 0;
     if (state !== "game" && phaseT > 1.3) hike();
-    if (state === "game" && phaseT > HUDDLE_AUTO) hike();
+    if (state === "game" && phaseT > (chosen ? HUDDLE_AUTO : HUDDLE_PICK_AUTO)) hike();
     return;
   }
   if (phase === "dead") {
@@ -1000,7 +1035,7 @@ function draw() {
     panel(40, 26, 160, intro ? 42 : 34);
     text(ordinal(down) + " & " + togo, W / 2, 30, p.hud, 2, "center");
     text("< " + PLAYS[playIdx].name + " >", W / 2, 44, "#ffffff", 1, "center");
-    if (Math.floor(time * 2) % 2 === 0) text("TAP TO HIKE", W / 2, 52, "#cccccc", 1, "center");
+    if (Math.floor(time * 2) % 2 === 0) text(chosen || !cabButtons.length ? "TAP TO HIKE" : "OR PICK A PLAY", W / 2, 52, "#cccccc", 1, "center");
     if (intro) text("LEVEL " + level + "  VS " + p.team, W / 2, 61, p.hud, 1, "center");
   } else if (phase === "dead" && deadText) {
     panel(20, 104, 200, deadSub ? 34 : 24);
@@ -1134,12 +1169,22 @@ requestAnimationFrame(frame);
 // a touchpad under the game; landscape puts the touchpad in the right panel.
 // The touchpad is a guide: a drag works anywhere. It lights up while a finger
 // is down.
+// Custom deck (optional): a game can give CAB a deck() that returns null for the
+// touchpad, or { key, title, cols, buttons: [{ label, active, on(), draw(g, x, y, w, h, col) }] }
+// to show a grid of buttons in the touchpad's place (key changes whenever the
+// buttons should be redrawn). A tap on a button calls its on() and never reaches
+// the game. Call cabDraw() after anything that changes the deck.
 const CAB_DECK_MIN = 0.30;       // portrait: keep at least this share of the height for thumbs
 const CAB_ART_SCALE = 2;         // side-art sprites are this many times the backdrop pixel size
 const CAB_GHOST = 0.2;           // how strongly the art shows through the touchpad
 const CAB = {
   title: "TURF THUNDER",
   hint: ["DRAG TO RUN", "TAP TO HIKE AND THROW"],
+  // in the huddle the touchpad becomes the playbook; picking a play brings the touchpad back
+  deck: () => state === "game" && phase === "huddle" && !chosen ? {
+    key: "plays" + playIdx, title: "PICK A PLAY",
+    buttons: PLAYS.map((pl, i) => ({ label: pl.name, active: i === playIdx, on: () => choosePlay(i),
+      draw: (g, x, y, w, h, col) => drawRouteIcon(g, pl, x, y, w, h, col) })) } : null,
   seed: 23,
   colors: () => { const p = pal(); return { a: US.H, b: p.field2, c: p.hud }; },
   art: () => { const p = pal(); return [sprite("us0", p, false, "us0"), sprite("them1", p, false, "them1"), sprite("us1", p, false, "us2"),
@@ -1154,6 +1199,16 @@ const cabSafe = document.createElement("div");
 cabSafe.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;" +
   "padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)";
 document.body.appendChild(cabSafe);
+let cabButtons = [];             // the custom deck's buttons, in css px
+window.addEventListener("pointerdown", e => {
+  const b = cabButtons.find(b => e.clientX >= b.x && e.clientX < b.x + b.w && e.clientY >= b.y && e.clientY < b.y + b.h);
+  if (!b) return;
+  e.stopImmediatePropagation(); e.preventDefault();
+  try { unlockAudio(); } catch (err) {}
+  try { b.on(); } catch (err) {}
+  cabDraw();
+}, { capture: true, passive: false });
+function cabDeck() { try { return CAB.deck ? CAB.deck() : null; } catch (e) { return null; } }
 const cabGlow = document.createElement("div");   // lights the touchpad edge while a finger is down
 cabGlow.style.cssText = "position:fixed;z-index:0;pointer-events:none;opacity:0;transition:opacity .12s;display:none";
 document.body.appendChild(cabGlow);
@@ -1245,10 +1300,13 @@ function cabDraw() {
   const G = cabGeo;
   if (!G) return;
   let col, art;
-  try { col = CAB.colors(); art = CAB.art(); } catch (e) { return; }
-  const key = col.a + col.b + col.c + G.vw + "x" + G.vh;
+  const deck = cabDeck();
+  try { col = CAB.colors(); } catch (e) { return; }
+  const key = col.a + col.b + col.c + G.vw + "x" + G.vh + (deck ? "|" + deck.key : "");
   if (key === cabKey) return;
   cabKey = key;
+  try { art = CAB.art(); } catch (e) { return; }
+  cabButtons = [];
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
   cabBg.width = Math.round(G.vw * dpr); cabBg.height = Math.round(G.vh * dpr);
   cabBg.style.width = G.vw + "px"; cabBg.style.height = G.vh + "px";
@@ -1369,11 +1427,13 @@ function cabDraw() {
     g.fillRect(px + 3, py + 2, pw - 6, 1); g.fillRect(px + 3, py + ph - 3, pw - 6, 1);
     g.fillRect(px + 2, py + 3, 1, ph - 6); g.fillRect(px + pw - 3, py + 3, 1, ph - 6);
     // "TOUCHPAD" tab on the top edge
-    const tabSc = pw > 120 ? 2 : 1, tab = "TOUCHPAD";
+    const tabSc = pw > 120 ? 2 : 1, tab = deck ? String(deck.title || "PICK ONE") : "TOUCHPAD";
     const tw = cabTextW(tab, tabSc) + 6 * tabSc, th = 5 * tabSc + 4 * tabSc;
     const tx = Math.round(px + (pw - tw) / 2), tyy = py - Math.floor(th / 2);
     g.fillStyle = col.c; g.fillRect(tx, tyy, tw, th);
     cabText(g, tab, tx + 3 * tabSc, tyy + 2 * tabSc, "#000000", tabSc);
+    if (deck) cabDeckDraw(g, deck, padR, th, u, col);
+    else {
     // icon + hints, centred in the pad
     const hint = cabFit(CAB.hint, pw - 12, Math.min(2, titleBig));
     const hH = hint.lines.length * 7 * hint.sc - 2 * hint.sc;
@@ -1399,6 +1459,8 @@ function cabDraw() {
     Object.assign(cabGlow.style, { display: "block", left: px * u + "px", top: py * u + "px",
       width: pw * u + "px", height: ph * u + "px", boxSizing: "border-box",
       border: (2 * u) + "px solid " + col.c, boxShadow: "0 0 " + (6 * u) + "px " + col.c + ", inset 0 0 " + (8 * u) + "px " + col.c });
+    }
+    if (deck) cabGlow.style.display = "none";
   } else cabGlow.style.display = "none";
 
   // upscale the pixels, then the smooth bezel on top
@@ -1417,6 +1479,38 @@ function cabDraw() {
   B.lineWidth = 2; B.strokeStyle = col.a; cabRoundRect(B, bx + 1, by + 1, bw - 2, bh - 2, rad - 1); B.stroke();
   B.lineWidth = 1; B.strokeStyle = "rgba(255,255,255,0.18)"; cabRoundRect(B, bx + 4, by + 4, bw - 8, bh - 8, rad - 3); B.stroke();
   B.fillStyle = "#000000"; B.fillRect(G.x - 2, G.y - 2, G.gw + 4, G.gh + 4);
+}
+// the custom deck: a grid of buttons filling the touchpad panel
+function cabDeckDraw(g, deck, padR, th, u, col) {
+  const btns = deck.buttons || [];
+  if (!btns.length) return;
+  const { x: px, y: py, w: pw, h: ph } = padR;
+  const ix = px + 6, iy = py + Math.ceil(th / 2) + 4, iw = pw - 12, ih = ph - Math.ceil(th / 2) - 10;
+  const gap = 3, cell = c => {
+    const r = Math.ceil(btns.length / c);
+    return { c, r, w: Math.floor((iw - gap * (c - 1)) / c), h: Math.floor((ih - gap * (r - 1)) / r) };
+  };
+  // columns: the caller's choice, else the most square buttons whose longest word fits
+  const word = Math.max(...btns.map(b => Math.max(...String(b.label || "").split(" ").map(w => cabTextW(w, 1)))));
+  let best = cell(deck.cols || 1);
+  if (!deck.cols) for (let c = 2; c <= 4; c++) {
+    const k = cell(c), fits = k.w - 4 >= word, bestFits = best.w - 4 >= word;
+    if ((fits && !bestFits) || (fits === bestFits && Math.min(k.w, k.h) > Math.min(best.w, best.h))) best = k;
+  }
+  const cols = best.c, bw = best.w, bh = best.h;
+  if (bw < 8 || bh < 8) return;
+  const sc = Math.min(...btns.map(b => cabFit([String(b.label || "")], bw - 4, 2).sc));   // one text size for all
+  btns.forEach((b, i) => {
+    const bx = ix + (i % cols) * (bw + gap), by = iy + Math.floor(i / cols) * (bh + gap);
+    g.fillStyle = b.active ? cabMix(col.c, "#000000", 0.55) : "#000000"; g.fillRect(bx, by, bw, bh);
+    g.fillStyle = b.active ? "#ffffff" : col.c;
+    g.fillRect(bx, by, bw, 1); g.fillRect(bx, by + bh - 1, bw, 1); g.fillRect(bx, by, 1, bh); g.fillRect(bx + bw - 1, by, 1, bh);
+    const lab = cabFit([String(b.label || "")], bw - 4, sc);
+    const lh = lab.lines.length * 6 * lab.sc;
+    lab.lines.forEach((l, j) => cabText(g, l, Math.round(bx + (bw - cabTextW(l, lab.sc)) / 2), by + bh - lh - 2 + j * 6 * lab.sc, "#ffffff", lab.sc));
+    if (b.draw && bh - lh - 8 > 6) { try { b.draw(g, bx + 3, by + 3, bw - 6, bh - lh - 8, col); } catch (e) {} }
+    cabButtons.push({ x: bx * u, y: by * u, w: bw * u, h: bh * u, on: b.on || (() => {}) });
+  });
 }
 // the palette changes with the wave, so check now and then whether to repaint
 setInterval(() => { if (!document.hidden) cabDraw(); }, 500);

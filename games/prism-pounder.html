@@ -1113,6 +1113,11 @@ requestAnimationFrame(frame);
 // a touchpad under the game; landscape puts the touchpad in the right panel.
 // The touchpad is a guide: a drag works anywhere. It lights up while a finger
 // is down.
+// Custom deck (optional): a game can give CAB a deck() that returns null for the
+// touchpad, or { key, title, cols, buttons: [{ label, active, on(), draw(g, x, y, w, h, col) }] }
+// to show a grid of buttons in the touchpad's place (key changes whenever the
+// buttons should be redrawn). A tap on a button calls its on() and never reaches
+// the game. Call cabDraw() after anything that changes the deck.
 const CAB_DECK_MIN = 0.30;       // portrait: keep at least this share of the height for thumbs
 const CAB_ART_SCALE = 2;         // side-art sprites are this many times the backdrop pixel size
 const CAB_GHOST = 0.2;           // how strongly the art shows through the touchpad
@@ -1132,6 +1137,16 @@ const cabSafe = document.createElement("div");
 cabSafe.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;" +
   "padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)";
 document.body.appendChild(cabSafe);
+let cabButtons = [];             // the custom deck's buttons, in css px
+window.addEventListener("pointerdown", e => {
+  const b = cabButtons.find(b => e.clientX >= b.x && e.clientX < b.x + b.w && e.clientY >= b.y && e.clientY < b.y + b.h);
+  if (!b) return;
+  e.stopImmediatePropagation(); e.preventDefault();
+  try { unlockAudio(); } catch (err) {}
+  try { b.on(); } catch (err) {}
+  cabDraw();
+}, { capture: true, passive: false });
+function cabDeck() { try { return CAB.deck ? CAB.deck() : null; } catch (e) { return null; } }
 const cabGlow = document.createElement("div");   // lights the touchpad edge while a finger is down
 cabGlow.style.cssText = "position:fixed;z-index:0;pointer-events:none;opacity:0;transition:opacity .12s;display:none";
 document.body.appendChild(cabGlow);
@@ -1223,10 +1238,13 @@ function cabDraw() {
   const G = cabGeo;
   if (!G) return;
   let col, art;
-  try { col = CAB.colors(); art = CAB.art(); } catch (e) { return; }
-  const key = col.a + col.b + col.c + G.vw + "x" + G.vh;
+  const deck = cabDeck();
+  try { col = CAB.colors(); } catch (e) { return; }
+  const key = col.a + col.b + col.c + G.vw + "x" + G.vh + (deck ? "|" + deck.key : "");
   if (key === cabKey) return;
   cabKey = key;
+  try { art = CAB.art(); } catch (e) { return; }
+  cabButtons = [];
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
   cabBg.width = Math.round(G.vw * dpr); cabBg.height = Math.round(G.vh * dpr);
   cabBg.style.width = G.vw + "px"; cabBg.style.height = G.vh + "px";
@@ -1347,11 +1365,13 @@ function cabDraw() {
     g.fillRect(px + 3, py + 2, pw - 6, 1); g.fillRect(px + 3, py + ph - 3, pw - 6, 1);
     g.fillRect(px + 2, py + 3, 1, ph - 6); g.fillRect(px + pw - 3, py + 3, 1, ph - 6);
     // "TOUCHPAD" tab on the top edge
-    const tabSc = pw > 120 ? 2 : 1, tab = "TOUCHPAD";
+    const tabSc = pw > 120 ? 2 : 1, tab = deck ? String(deck.title || "PICK ONE") : "TOUCHPAD";
     const tw = cabTextW(tab, tabSc) + 6 * tabSc, th = 5 * tabSc + 4 * tabSc;
     const tx = Math.round(px + (pw - tw) / 2), tyy = py - Math.floor(th / 2);
     g.fillStyle = col.c; g.fillRect(tx, tyy, tw, th);
     cabText(g, tab, tx + 3 * tabSc, tyy + 2 * tabSc, "#000000", tabSc);
+    if (deck) cabDeckDraw(g, deck, padR, th, u, col);
+    else {
     // icon + hints, centred in the pad
     const hint = cabFit(CAB.hint, pw - 12, Math.min(2, titleBig));
     const hH = hint.lines.length * 7 * hint.sc - 2 * hint.sc;
@@ -1377,6 +1397,8 @@ function cabDraw() {
     Object.assign(cabGlow.style, { display: "block", left: px * u + "px", top: py * u + "px",
       width: pw * u + "px", height: ph * u + "px", boxSizing: "border-box",
       border: (2 * u) + "px solid " + col.c, boxShadow: "0 0 " + (6 * u) + "px " + col.c + ", inset 0 0 " + (8 * u) + "px " + col.c });
+    }
+    if (deck) cabGlow.style.display = "none";
   } else cabGlow.style.display = "none";
 
   // upscale the pixels, then the smooth bezel on top
@@ -1395,6 +1417,38 @@ function cabDraw() {
   B.lineWidth = 2; B.strokeStyle = col.a; cabRoundRect(B, bx + 1, by + 1, bw - 2, bh - 2, rad - 1); B.stroke();
   B.lineWidth = 1; B.strokeStyle = "rgba(255,255,255,0.18)"; cabRoundRect(B, bx + 4, by + 4, bw - 8, bh - 8, rad - 3); B.stroke();
   B.fillStyle = "#000000"; B.fillRect(G.x - 2, G.y - 2, G.gw + 4, G.gh + 4);
+}
+// the custom deck: a grid of buttons filling the touchpad panel
+function cabDeckDraw(g, deck, padR, th, u, col) {
+  const btns = deck.buttons || [];
+  if (!btns.length) return;
+  const { x: px, y: py, w: pw, h: ph } = padR;
+  const ix = px + 6, iy = py + Math.ceil(th / 2) + 4, iw = pw - 12, ih = ph - Math.ceil(th / 2) - 10;
+  const gap = 3, cell = c => {
+    const r = Math.ceil(btns.length / c);
+    return { c, r, w: Math.floor((iw - gap * (c - 1)) / c), h: Math.floor((ih - gap * (r - 1)) / r) };
+  };
+  // columns: the caller's choice, else the most square buttons whose longest word fits
+  const word = Math.max(...btns.map(b => Math.max(...String(b.label || "").split(" ").map(w => cabTextW(w, 1)))));
+  let best = cell(deck.cols || 1);
+  if (!deck.cols) for (let c = 2; c <= 4; c++) {
+    const k = cell(c), fits = k.w - 4 >= word, bestFits = best.w - 4 >= word;
+    if ((fits && !bestFits) || (fits === bestFits && Math.min(k.w, k.h) > Math.min(best.w, best.h))) best = k;
+  }
+  const cols = best.c, bw = best.w, bh = best.h;
+  if (bw < 8 || bh < 8) return;
+  const sc = Math.min(...btns.map(b => cabFit([String(b.label || "")], bw - 4, 2).sc));   // one text size for all
+  btns.forEach((b, i) => {
+    const bx = ix + (i % cols) * (bw + gap), by = iy + Math.floor(i / cols) * (bh + gap);
+    g.fillStyle = b.active ? cabMix(col.c, "#000000", 0.55) : "#000000"; g.fillRect(bx, by, bw, bh);
+    g.fillStyle = b.active ? "#ffffff" : col.c;
+    g.fillRect(bx, by, bw, 1); g.fillRect(bx, by + bh - 1, bw, 1); g.fillRect(bx, by, 1, bh); g.fillRect(bx + bw - 1, by, 1, bh);
+    const lab = cabFit([String(b.label || "")], bw - 4, sc);
+    const lh = lab.lines.length * 6 * lab.sc;
+    lab.lines.forEach((l, j) => cabText(g, l, Math.round(bx + (bw - cabTextW(l, lab.sc)) / 2), by + bh - lh - 2 + j * 6 * lab.sc, "#ffffff", lab.sc));
+    if (b.draw && bh - lh - 8 > 6) { try { b.draw(g, bx + 3, by + 3, bw - 6, bh - lh - 8, col); } catch (e) {} }
+    cabButtons.push({ x: bx * u, y: by * u, w: bw * u, h: bh * u, on: b.on || (() => {}) });
+  });
 }
 // the palette changes with the wave, so check now and then whether to repaint
 setInterval(() => { if (!document.hidden) cabDraw(); }, 500);
