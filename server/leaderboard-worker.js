@@ -32,7 +32,7 @@ const GAMES = {
   "spore-storm": { max: 5000000, maxRate: 520, grace: 21000 },      // upgrades + warp start (2026-12-06)
   "hive-heist":  { max: 5000000, maxRate: 600, grace: 10000 },
   "dusk-defender": { max: 5000000, maxRate: 400, grace: 19000 },    // upgrades + warp start (2026-12-06)
-  "prism-pounder": { max: 5000000, maxRate: 200, grace: 10000 },
+  "prism-pounder": { max: 5000000, maxRate: 280, grace: 50000 },
   "vortex-vanguard": { max: 5000000, maxRate: 650, grace: 60000 },  // upgrades + warp start (2026-12-06)
   "meteor-mayhem": { max: 5000000, maxRate: 300, grace: 5000 },
   "lantern-lair": { max: 5000000, maxRate: 400, grace: 10000 },
@@ -61,6 +61,7 @@ const ACHIEVEMENTS = {
   "prism-pounder": {
     bronze: [10000, 0], silver: [30000, 0], gold: [80000, 0],
     clean: [500, 20], triple: [200, 10], capsules: [1000, 60], creep: [500, 20], level8: [5000, 300],
+    beambreak: [200, 10], facet: [0, 0], mastercut: [0, 0],
   },
   "meteor-mayhem": {
     bronze: [10000, 0], silver: [40000, 0], gold: [100000, 0],

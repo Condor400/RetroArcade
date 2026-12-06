@@ -172,6 +172,9 @@ const ALL_GAMES = [
       { id: "capsules", name: "FULL SPECTRUM", desc: "CATCH ALL 5 CAPSULE TYPES IN ONE GAME" },
       { id: "creep", name: "WALL STOPPER", desc: "SHATTER A CREEPING WALL" },
       { id: "level8", name: "GEODE DIVER", desc: "REACH LEVEL 8" },
+      { id: "beambreak", name: "BEAM BREAKER", desc: "BREAK 12 CRYSTALS WITH ONE PRISM BEAM" },
+      { id: "facet", name: "FIRST FACET", desc: "BUY AN UPGRADE AT THE CUTTER'S BENCH, THEN CLEAR A LEVEL" },
+      { id: "mastercut", name: "MASTER CUTTER", desc: "MAX EVERY CUTTER'S BENCH UPGRADE, THEN CLEAR A LEVEL" },
     ],
     relic: { name: "HEART PRISM",
       rows: ["....W....", "...WRW...", "..WROOW..", ".WROOYYW.", "WROOYYGGW", ".OOYYGGB.", "..YYGGB..", "...GGB...", "....B...."],
@@ -351,7 +354,7 @@ const GAMES = ALL_GAMES.filter(g => !g.shelved);
 // <guides> (made by tools/sync-guides.js: edit the games, then run it)
 const GUIDES = {
   "spore-storm": [
-    { title: "SHOP & RANK", text: [
+    { title: "SHOP AND RANK", text: [
       "#SPORE DUST",
       "Everything you score earns Spore Dust: 1 for every 80 points, plus extra for every wave, clean waves, 900 spiders, scorpions and every 100 mushrooms. Nothing drops it: you earn it by playing.",
       "It is saved at the end of every wave and at game over, so dying never loses it.",
@@ -516,7 +519,7 @@ const GUIDES = {
     ] },
   ],
   "dusk-defender": [
-    { title: "SHOP & RANK", text: [
+    { title: "SHOP AND RANK", text: [
       "#MOONGLASS",
       "Everything you score earns Moonglass: 1 for every 40 points, plus extra for clean waves, mini-bosses, the Gloam Mother, good accuracy and a 300 comet hit. Nothing drops it: you earn it by playing.",
       "It is saved at the end of every wave and at game over, so dying never loses it.",
@@ -651,11 +654,28 @@ const GUIDES = {
       "#CONTROLS",
       "Drag on the touchpad to slide the deflector. It follows your finger but never sits under it.",
       "Hold a finger down to launch the spark. It also launches by itself after a few seconds.",
-      "Keyboard: arrows or A/D, Space launches, P pauses, Esc opens this menu, M mutes.",
+      "The two small slots are your abilities: 1 PRISM BEAM and 2 LIGHT NET. With ONE PAD they sit along the top of the pad once charged. Tap one to use it.",
+      "Keyboard: arrows or A/D, Space launches, 1 and 2 use the abilities, P pauses, Esc opens this menu, M mutes.",
       "#SCORING",
       "Points are multiplied by the sparks in play, up to x3. Each level clear is worth 500 per level (up to 5000).",
       "The spark speeds up the longer it stays in play, and when it reaches the top rows.",
       "Extra life every 10000 points.",
+      "#EARN YOUR POWER",
+      "Clear a level without losing a life to raise your FOCUS rank (up to 3, shown at the top) and win a Guard Prism. Losing a life drops one rank.",
+      "FOCUS 1: a wider deflector. FOCUS 2: tough crystals take 2 per hit. FOCUS 3: every serve launches two sparks.",
+    ] },
+    { title: "SHOP AND RANK", text: [
+      "#GLINTS",
+      "Everything you score earns Glints: 1 for every 60 points, plus extra for clean levels, creeping walls, capsules and 3 sparks at once. Nothing drops them: you earn them by playing.",
+      "They are saved at every level clear and at game over, so losing a life never loses them.",
+      "#THE CUTTER'S BENCH",
+      "Tap SHOP on the title or game-over screen. Tap an upgrade once to see it, again to buy it. Upgrades last forever.",
+      "CHARMS are items: buy one once, then equip it (tap it). One at a time, two from Cutter Rank 10.",
+      "#CUTTER RANK",
+      "Every crystal also fills your Cutter Rank, which never goes down. It unlocks charms (rank 2), warp starts (rank 4, 15, 20), new boon cards (6), Spark Storm for slot 1 (8) and Slow Time for slot 2 (12).",
+      "WARP START begins a game at level 5, 9 or 17 with bonus points, focus 1, a Guard Prism and a free boon card. Each needs its rank and a best level that high.",
+      "#BOON CARDS",
+      "Crystals fill your level (LV, at the top). Each level up gives a card to pick from 3, opened only between levels. Boons last the whole game. You get one reroll per game.",
     ] },
     { title: "LEVEL TYPES", text: [
       "#PRISM WALL",
@@ -695,6 +715,20 @@ const GUIDES = {
           "...............A|..............ABA|...............A||||.CCAAAAAAAAAAAAAAAAAAAAAAAAAACC|DDDCCCCCCCCCCCCCCCCCCCCCCCCCCDDD|DDDCCCCCCCCCCCCCCCCCCCCCCCCCCDDD|DDDCCCCCCCCCCCCCCCCCCCCCCCCCCDDD|EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE",
         ] } },
     ] },
+    { title: "ABILITIES", cards: [
+      { name: "1  PRISM BEAM", pts: "1 CHARGE PER 40 CRYSTALS", scale: 3, lines: ["A BEAM FROM THE DEFLECTOR CHEWS UP THE 3 COLUMNS ABOVE IT. OBSIDIAN STOPS IT. HOLD UP TO 2. YOU START WITH 1."],
+        art: { colors: {"A":"#ffffff","B":"#9ff0ff"}, frames: [
+          "..AAA|..ABA|..ABA|..ABA|..ABA|.BBBBB|BBBBBBB",
+        ] } },
+      { name: "2  LIGHT NET", pts: "8 SECONDS   RECHARGES IN 30", scale: 3, lines: ["A NET UNDER THE DEFLECTOR BOUNCES BACK EVERY SPARK THAT REACHES IT."],
+        art: { colors: {"A":"#9ff0ff","B":"#ffffff"}, frames: [
+          "A.A.A.A|.B.B.B|A.A.A.A|.B.B.B|A.A.A.A||BBBBBBB",
+        ] } },
+      { name: "GUARD PRISM", pts: "UP TO 2", scale: 4, lines: ["EARNED BY A CLEAN LEVEL. IT DRIFTS ALONG THE FLOOR AND SAVES ONE MISSED SPARK, THEN SHATTERS."],
+        art: { colors: {"A":"#ffffff","B":"#9ff0ff","C":"#3a8aa0"}, frames: [
+          "...A|..ABA|.ABBBA|..CCC",
+        ] } },
+    ] },
     { title: "CAPSULES", cards: [
       { name: "WIDE", pts: "50", lines: ["A LONGER DEFLECTOR FOR 15 SECONDS."],
         art: { colors: {"A":"#4fd8ff","B":"#ffffff","C":"#000000"}, frames: [
@@ -719,7 +753,7 @@ const GUIDES = {
     ] },
   ],
   "vortex-vanguard": [
-    { title: "SHOP & RANK", text: [
+    { title: "SHOP AND RANK", text: [
       "#FLUX",
       "Everything you score earns Flux: 1 for every 150 points, plus extra for clean waves, rescues, no-dive clears and perfect bonus runs. Nothing drops it: you earn it by playing.",
       "It is saved at the end of every wave and at game over, so losing a ship never loses it.",
