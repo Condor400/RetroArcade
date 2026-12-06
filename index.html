@@ -1554,8 +1554,22 @@ const pal = () => PALETTES[Math.floor(time / PALETTE_SECONDS) % PALETTES.length]
 const listViewH = () => H - LIST_TOP - 14;
 // the grid under the logo: pages of 2x2 tiles, side by side
 const PER_PAGE = GRID_COLS * GRID_ROWS;
+// Where each game sits: slots fill page 1 left to right, top to bottom, then page 2.
+// null is a COMING SOON tile. A live game missing here takes the next free slot.
+const HUB_SLOTS = [
+  "dusk-defender", "prism-pounder",      // page 1
+  "vortex-vanguard", "spore-storm",
+  "meteor-mayhem", null,                 // page 2
+  null, "hive-heist",
+];
+const SLOT_OF = (() => {                         // GAMES index -> slot
+  const out = GAMES.map(g => HUB_SLOTS.indexOf(g.id));
+  let next = HUB_SLOTS.length;
+  return out.map(s => (s >= 0 ? s : next++));
+})();
+const slotGame = s => SLOT_OF.indexOf(s);        // slot -> GAMES index, or -1 for an empty slot
 const gridCols = () => GRID_COLS;
-const listPages = () => Math.max(1, Math.ceil(GAMES.length / PER_PAGE));
+const listPages = () => Math.max(1, Math.ceil((Math.max(-1, ...SLOT_OF) + 1) / PER_PAGE));
 const tileW = () => Math.floor((W - 2 * GRID_X - (GRID_COLS - 1) * TILE_GAP) / GRID_COLS);
 const tileH = () => Math.floor((listViewH() - (GRID_ROWS - 1) * TILE_GAP) / GRID_ROWS);
 const maxListScroll = () => (listPages() - 1) * W;
@@ -1564,12 +1578,14 @@ function goPage(n) {
   n = clamp(n, 0, listPages() - 1);
   if (n !== listPage()) sfx.move();
   scrollTarget = n * W;
-  if (Math.floor(sel / PER_PAGE) !== n) sel = Math.min(GAMES.length - 1, n * PER_PAGE);
+  if (Math.floor(SLOT_OF[sel] / PER_PAGE) !== n) {   // select the first game on that page
+    for (let k = n * PER_PAGE; k < (n + 1) * PER_PAGE; k++) if (slotGame(k) >= 0) { sel = slotGame(k); break; }
+  }
 }
 
 function selectGame(i) {
   sel = clamp(i, 0, GAMES.length - 1);
-  scrollTarget = Math.floor(sel / PER_PAGE) * W;   // show the selected tile's page
+  scrollTarget = Math.floor(SLOT_OF[sel] / PER_PAGE) * W;   // show the selected tile's page
 }
 function openInfo(i) { selectGame(i); screen = "info"; tab = 0; manPage = 0; refreshScores(); sfx.open(); }
 function backToList() { screen = "list"; refreshScores(); sfx.back(); }
@@ -1873,8 +1889,9 @@ function drawStars(p) {
 }
 
 // top-left corner of slot i in the grid (slides sideways with the page)
-function tileX(i) { return GRID_X + Math.floor(i / PER_PAGE) * W + (i % GRID_COLS) * (tileW() + TILE_GAP) - Math.round(scrollY); }
-function tileY(i) { return LIST_TOP + Math.floor((i % PER_PAGE) / GRID_COLS) * (tileH() + TILE_GAP); }
+function slotX(k) { return GRID_X + Math.floor(k / PER_PAGE) * W + (k % GRID_COLS) * (tileW() + TILE_GAP) - Math.round(scrollY); }
+function slotY(k) { return LIST_TOP + Math.floor((k % PER_PAGE) / GRID_COLS) * (tileH() + TILE_GAP); }
+const tileX = i => slotX(SLOT_OF[i]), tileY = i => slotY(SLOT_OF[i]);   // game i's tile
 
 // achievements earned per game, re-read from saves about once a second
 let awardBook = {}, awardStamp = -1;
@@ -1933,14 +1950,14 @@ function drawList(p) {
 
   ctx.save();
   ctx.beginPath(); ctx.rect(0, LIST_TOP - 2, W, listViewH() + 4); ctx.clip();
-  for (let i = 0; i < listPages() * PER_PAGE; i++) {
-    const x = tileX(i);
+  for (let k = 0; k < listPages() * PER_PAGE; k++) {
+    const x = slotX(k), y = slotY(k), gi = slotGame(k);
     if (x > W || x + tileW() < 0) continue;
-    if (i < GAMES.length) { drawTile(GAMES[i], i, p); continue; }
-    // an empty slot on the last page
-    frameRect(x, tileY(i), tileW(), tileH(), "#333333");
-    text("COMING", x + tileW() / 2, tileY(i) + tileH() / 2 - 6, "#444444", 1, "center");
-    text("SOON", x + tileW() / 2, tileY(i) + tileH() / 2 + 2, "#444444", 1, "center");
+    if (gi >= 0) { drawTile(GAMES[gi], gi, p); continue; }
+    // an empty slot: COMING SOON (not playable)
+    frameRect(x, y, tileW(), tileH(), "#333333");
+    text("COMING", x + tileW() / 2, y + tileH() / 2 - 6, "#444444", 1, "center");
+    text("SOON", x + tileW() / 2, y + tileH() / 2 + 2, "#444444", 1, "center");
   }
   ctx.restore();
 
@@ -2223,12 +2240,18 @@ window.addEventListener("keydown", e => {
     if (c === "KeyY" && LEADERBOARD_URL) { if (player) openProfile(); else openName(); return; }
     const cols = GRID_COLS;
     const step = { ArrowUp: -cols, KeyW: -cols, ArrowDown: cols, KeyS: cols, ArrowLeft: -1, KeyA: -1, ArrowRight: 1, KeyD: 1 }[c];
-    if (step) {
-      let to = sel + step;
-      if (Math.abs(step) === 1 && sel % cols === (step > 0 ? cols - 1 : 0)) to = sel + step * (PER_PAGE - cols + 1);   // across the page edge
-      else if (Math.floor(to / PER_PAGE) !== Math.floor(sel / PER_PAGE)) to = -1;                                       // up/down stays on the page
-      if (to >= GAMES.length && Math.floor(to / PER_PAGE) > Math.floor(sel / PER_PAGE)) to = Math.min(GAMES.length - 1, Math.floor(to / PER_PAGE) * PER_PAGE);
-      if (to >= 0 && to < GAMES.length) { selectGame(to); sfx.move(); }
+    if (step) {                                  // move between slots, hopping over COMING SOON tiles
+      const last = listPages() * PER_PAGE;
+      let k = SLOT_OF[sel], to = -1;
+      for (let n = 0; n < last; n++) {
+        let nk = k + step;
+        if (Math.abs(step) === 1 && k % cols === (step > 0 ? cols - 1 : 0)) nk = k + step * (PER_PAGE - cols + 1);   // across the page edge
+        else if (Math.floor(nk / PER_PAGE) !== Math.floor(k / PER_PAGE)) break;                                       // up/down stays on the page
+        if (nk < 0 || nk >= last) break;
+        k = nk;
+        if (slotGame(k) >= 0) { to = slotGame(k); break; }
+      }
+      if (to >= 0) { selectGame(to); sfx.move(); }
     }
     else if (c === "PageDown" || c === "BracketRight") goPage(listPage() + 1);
     else if (c === "PageUp" || c === "BracketLeft") goPage(listPage() - 1);
