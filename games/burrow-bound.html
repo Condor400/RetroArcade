@@ -42,7 +42,11 @@ const SPEEDUP_PER_LEVEL = 0.11;    // traffic and river +11% per level...
 const MAX_SPEEDUP = 1.9;           // ...up to this much
 const SENS = 1.25;                 // touch drag sensitivity
 const HOP_DRAG = 9;                // logical px of drag for one hop
-const TAP_SECS = 0.3;              // a touch shorter than this (and still) hops forward
+const PAD_REPEAT_DELAY = 0.3;      // holding an arrow: first repeat hop after this many seconds...
+const PAD_REPEAT_EVERY = 0.17;     // ...then one hop this often
+const PAD_SIZE = 0.92;             // arrow pad size, as a share of the touchpad panel
+const PAD_WIDEN = 1.45;            // arrow buttons may be up to this much wider than tall
+const HAPTICS = true;              // buzz on each arrow press where the device allows it
 const START_LIVES = 4;
 const EXTRA_LIFE_EVERY = 10000;
 const STEP_POINTS = 10;            // each new row reached
@@ -710,7 +714,7 @@ function resetPlayer() {
 }
 function hop(dir) {
   if (state !== "play" || paused || !player) return;
-  if (player.hop) { if (player.hop.t > 0.45) player.queued = dir; return; }
+  if (player.hop) { player.queued = dir; return; }      // one hop waits its turn
   const [dx, dy] = DIRV[dir];
   let toRow = player.row + dy, toX = player.x + dx * TILE;
   player.face = dir;
@@ -1125,7 +1129,7 @@ function draw() {
     text("+" + CARROT_POINTS, 136, 111, "#ffffff");
     ctx.drawImage(sprite("clover", p), 164, 110);
     text("+" + CLOVER_POINTS, 175, 111, "#ffffff");
-    text("SWIPE TO HOP ANY WAY. TAP HOPS AHEAD.", W / 2, 130, "#cccccc", 1, "center");
+    text("PRESS THE ARROW PAD (OR SWIPE) TO HOP", W / 2, 130, "#cccccc", 1, "center");
     text("RIDE LOGS AND LEAVES. FILL ALL 5 BURROWS.", W / 2, 138, "#cccccc", 1, "center");
     text("KEYBOARD: ARROWS OR WASD", W / 2, 146, "#cccccc", 1, "center");
     text("TOP SCORES", W / 2, 160, p.accent, 1, "center");
@@ -1150,8 +1154,9 @@ function draw() {
 }
 
 // ---------- input ----------
-// Touch: tap anywhere hops ahead; swipe or drag hops that way (a long drag
-// keeps hopping). Keyboard: arrows/WASD hop, Space hops ahead.
+// Touch: the four-arrow pad under the screen (hold an arrow to keep hopping);
+// a swipe or drag anywhere else also hops that way. Keyboard: arrows/WASD hop,
+// Space hops ahead.
 const inGameState = () => state !== "title" && state !== "gameover";
 function toggleMute() {
   muted = !muted;
@@ -1167,6 +1172,7 @@ function toLogical(cx, cy) {
 }
 window.addEventListener("pointerdown", e => {
   unlockAudio();
+  if (e.target && e.target.closest && e.target.closest(".arrowpad")) return;   // the pad handles its own presses
   const lp = toLogical(e.clientX, e.clientY);
   if (lp.y >= -12 && lp.y < 18) {
     if (lp.x > W - 26) { toggleMute(); return; }
@@ -1193,7 +1199,6 @@ window.addEventListener("pointermove", e => {
 });
 const endPtr = e => {
   if (ptr && e.pointerId === ptr.id) {
-    if (e.type === "pointerup" && !ptr.moved && !ptr.noTap && performance.now() - ptr.t < TAP_SECS * 1000) hop(0);
     ptr = null;
   }
   unlockAudio();
@@ -1221,6 +1226,114 @@ window.addEventListener("keydown", e => {
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && inGameState()) paused = true;
 });
+
+// ---------- arrow pad (touch controls) ----------
+// Four big arrow buttons laid over the touchpad panel by the cabinet frame
+// (CAB.pad). A press hops at once; holding keeps hopping. Each button carries an
+// invisible native switch control: on iPhone, Safari gives a light haptic tick
+// when a finger toggles one (the only haptic Safari offers web pages). Android
+// buzzes through navigator.vibrate.
+const ARROW_ROWS = ["....#....", "...###...", "..#####..", ".#######.", "#########", "...###...", "...###...", "...###..."];
+const arrowUrls = new Map();
+function arrowUrl(turns, color) {
+  const k = turns + color;
+  if (arrowUrls.has(k)) return arrowUrls.get(k);
+  let url = "";
+  try {
+    const rows = rotRows(ARROW_ROWS, turns), c = document.createElement("canvas");
+    c.width = Math.max(...rows.map(r => r.length)); c.height = rows.length;
+    const g = c.getContext("2d");
+    g.fillStyle = color;
+    rows.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === "#") g.fillRect(x, y, 1, 1); }));
+    url = c.toDataURL("image/png");
+  } catch (e) {}
+  arrowUrls.set(k, url);
+  return url;
+}
+const padEl = document.createElement("div");
+padEl.className = "arrowpad";
+padEl.style.cssText = "position:fixed;z-index:2;display:none;touch-action:none;-webkit-user-select:none;user-select:none";
+document.body.appendChild(padEl);
+const padHub = document.createElement("div");
+padHub.style.cssText = "position:absolute;pointer-events:none;box-sizing:border-box";
+padEl.appendChild(padHub);
+let padCol = { a: "#ffffff", c: "#ffffff" }, padHeld = null;
+// [direction, column, row] in a 3x3 cross; directions match hop(): 0 up, 1 right, 2 down, 3 left
+const padBtns = [[0, 1, 0], [3, 0, 1], [1, 2, 1], [2, 1, 2]].map(([dir, cx, cy]) => {
+  const b = document.createElement("div");
+  b.style.cssText = "position:absolute;box-sizing:border-box;background-repeat:no-repeat;background-position:center;" +
+    "image-rendering:pixelated;image-rendering:crisp-edges;overflow:hidden;touch-action:none";
+  const sw = document.createElement("input");     // the haptic switch: invisible, covers the whole button
+  sw.type = "checkbox";
+  sw.setAttribute("switch", "");
+  sw.setAttribute("aria-label", ["Hop up", "Hop right", "Hop down", "Hop left"][dir]);
+  sw.tabIndex = -1;
+  sw.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;margin:0;opacity:0.011;cursor:pointer;touch-action:none";
+  if (!HAPTICS) sw.style.display = "none";
+  b.appendChild(sw);
+  padEl.appendChild(b);
+  const btn = { el: b, dir, cx, cy, down: false };
+  const press = e => {
+    unlockAudio();
+    btn.down = true; paintPadButton(btn);
+    if (HAPTICS) { try { if (navigator.vibrate) navigator.vibrate(12); } catch (err) {} }
+    if (state === "title" || (state === "gameover" && goTimer <= 0)) { startGame(); return; }
+    if (paused) { paused = false; return; }
+    hop(dir);
+    padHeld = { btn, id: e.pointerId, wait: PAD_REPEAT_DELAY };
+  };
+  const release = e => {
+    btn.down = false; paintPadButton(btn);
+    if (padHeld && padHeld.btn === btn) padHeld = null;
+  };
+  b.addEventListener("pointerdown", press);
+  b.addEventListener("pointerup", release);
+  b.addEventListener("pointercancel", release);
+  b.addEventListener("lostpointercapture", release);
+  sw.addEventListener("keydown", e => e.preventDefault());   // keyboard play never toggles it
+  return btn;
+});
+function paintPadButton(btn) {
+  const s = btn.el.style, on = btn.down;
+  s.background = on ? padCol.c : "#000000";
+  s.backgroundImage = "url(" + arrowUrl(btn.dir, on ? "#000000" : "#ffffff") + ")";
+  s.backgroundRepeat = "no-repeat"; s.backgroundPosition = "center";
+  s.backgroundSize = padArrowPx + "px auto";
+  s.border = padEdge + "px solid " + (on ? "#ffffff" : padCol.c);
+  s.boxShadow = on ? "0 0 " + (padEdge * 4) + "px " + padCol.c : "inset 0 -" + padEdge + "px 0 " + padCol.a;
+}
+let padArrowPx = 27, padEdge = 3;
+// called by the cabinet frame whenever it lays out or repaints the touchpad
+function placeArrowPad(r, col) {
+  if (!r) { padEl.style.display = "none"; return; }
+  padCol = col;
+  const availH = r.h - r.tab / 2 - 8, availW = r.w - 8;
+  const ch = Math.floor(Math.min(availH, 360) * PAD_SIZE / 3);              // button height
+  const cw = Math.floor(Math.min(availW * PAD_SIZE / 3, ch * PAD_WIDEN));   // wider buttons where there is room
+  const gap = Math.max(3, Math.round(ch * 0.05)), fw = cw * 3, fh = ch * 3;
+  padEl.style.display = "block";
+  padEl.style.left = Math.round(r.x + (r.w - fw) / 2) + "px";
+  padEl.style.top = Math.round(r.y + r.tab / 2 + 4 + (availH - fh) / 2) + "px";
+  padEl.style.width = fw + "px"; padEl.style.height = fh + "px";
+  padEdge = Math.max(2, Math.round(ch / 30));
+  padArrowPx = Math.round(Math.min(cw, ch) * 0.45 / 9) * 9 || 9;     // whole multiples of the 9px arrow
+  for (const btn of padBtns) {
+    Object.assign(btn.el.style, { left: btn.cx * cw + gap / 2 + "px", top: btn.cy * ch + gap / 2 + "px",
+      width: cw - gap + "px", height: ch - gap + "px" });
+    paintPadButton(btn);
+  }
+  const hub = Math.min(cw, ch) - gap * 4;
+  Object.assign(padHub.style, { left: Math.round(cw * 1.5 - hub / 2) + "px", top: Math.round(ch * 1.5 - hub / 2) + "px", width: hub + "px",
+    height: hub + "px", background: "#000000", border: padEdge + "px solid " + col.a, borderRadius: "50%" });
+}
+// holding an arrow keeps hopping
+function padTick(dt) {
+  if (!padHeld) return;
+  if (state !== "play" || paused) return;
+  padHeld.wait -= dt;
+  if (padHeld.wait <= 0) { padHeld.wait += PAD_REPEAT_EVERY; hop(padHeld.btn.dir); }
+}
+window.addEventListener("blur", () => { padHeld = null; padBtns.forEach(b => { b.down = false; paintPadButton(b); }); });
 
 // ---------- Home Screen icon (generated from the bunny and a car) ----------
 (function makeIcon() {
@@ -1252,6 +1365,7 @@ function frame(now) {
   if (!(dt > 0)) dt = 0;
   if (dt > 0.05) dt = 0.05;
   if (!paused) update(dt);
+  if (!paused) padTick(dt);
   if (!paused) updateAchToasts(dt);
   draw();
   drawAchToast();
@@ -1271,12 +1385,17 @@ requestAnimationFrame(frame);
 // to show a grid of buttons in the touchpad's place (key changes whenever the
 // buttons should be redrawn). A tap on a button calls its on() and never reaches
 // the game. Call cabDraw() after anything that changes the deck.
+// Own controls (optional): a game can give CAB a pad(rect, col) to lay out its own
+// on-screen controls (DOM elements) over the touchpad; rect is the panel in css px
+// ({ x, y, w, h, tab }) or null when there is no panel. padTitle renames the tab.
 const CAB_DECK_MIN = 0.30;       // portrait: keep at least this share of the height for thumbs
 const CAB_ART_SCALE = 2;         // side-art sprites are this many times the backdrop pixel size
 const CAB_GHOST = 0.2;           // how strongly the art shows through the touchpad
 const CAB = {
   title: "BURROW BOUND",
-  hint: ["SWIPE TO HOP ANY WAY", "TAP TO HOP AHEAD"],
+  hint: ["PRESS THE ARROWS TO HOP"],
+  padTitle: "ARROW PAD",
+  pad: (r, col) => placeArrowPad(r, col),
   seed: 31,
   colors: () => { const p = pal(); return { a: p.grassHi, b: p.waterHi, c: p.accent }; },
   art: () => { const p = pal(); return [sprite("bun0", p), sprite("car", p, false, 0), sprite("tractor", p, false, 1), sprite("racer", p, true, 2), sprite("van", p, false, 3), sprite("leaf", p), sprite("carrot", p), sprite("clover", p), sprite("fox", p)]; },
@@ -1518,12 +1637,13 @@ function cabDraw() {
     g.fillRect(px + 3, py + 2, pw - 6, 1); g.fillRect(px + 3, py + ph - 3, pw - 6, 1);
     g.fillRect(px + 2, py + 3, 1, ph - 6); g.fillRect(px + pw - 3, py + 3, 1, ph - 6);
     // "TOUCHPAD" tab on the top edge
-    const tabSc = pw > 120 ? 2 : 1, tab = deck ? String(deck.title || "PICK ONE") : "TOUCHPAD";
+    const tabSc = pw > 120 ? 2 : 1, tab = deck ? String(deck.title || "PICK ONE") : (CAB.padTitle || "TOUCHPAD");
     const tw = cabTextW(tab, tabSc) + 6 * tabSc, th = 5 * tabSc + 4 * tabSc;
     const tx = Math.round(px + (pw - tw) / 2), tyy = py - Math.floor(th / 2);
     g.fillStyle = col.c; g.fillRect(tx, tyy, tw, th);
     cabText(g, tab, tx + 3 * tabSc, tyy + 2 * tabSc, "#000000", tabSc);
     if (deck) cabDeckDraw(g, deck, padR, th, u, col);
+    else if (CAB.pad) cabGlow.style.display = "none";
     else {
     // icon + hints, centred in the pad
     const hint = cabFit(CAB.hint, pw - 12, Math.min(2, titleBig));
@@ -1553,6 +1673,9 @@ function cabDraw() {
     }
     if (deck) cabGlow.style.display = "none";
   } else cabGlow.style.display = "none";
+  if (CAB.pad) {
+    try { CAB.pad(hasPad && !deck ? { x: padR.x * u, y: padR.y * u, w: padR.w * u, h: padR.h * u, tab: 9 * u } : null, col); } catch (e) {}
+  }
 
   // upscale the pixels, then the smooth bezel on top
   const B = cabBg.getContext("2d");
