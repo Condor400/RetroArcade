@@ -310,15 +310,21 @@ const GUIDES = {
       "#CONTROLS",
       "Drag on the touchpad to move. Your shooter follows your finger but never sits under it. You can roam the bottom eight rows.",
       "Hold a finger down to keep firing. Only one shot flies at a time, so close shots fire faster.",
-      "Keyboard: arrows or WASD, Space fires, P pauses, Esc opens this menu, M mutes.",
+      "The two small slots are your abilities: 1 SEEDSHOT and 2 BARK SHELL. Tap one to use it.",
+      "Keyboard: arrows or WASD, Space fires, 1 and 2 use the abilities, P pauses, Esc opens this menu, M mutes.",
+      "#EARN YOUR POWER",
+      "Clear a wave without losing a life to raise your weapon RANK (up to 3, shown at the top) and win a Sporeling. Losing a life drops one rank.",
+      "RANK 1: two shots at a time. RANK 2: faster shots. RANK 3: shots chip through two mushrooms.",
+      "Hit a spider up close for 900 and another Sporeling joins you.",
       "#TIPS",
       "Mushrooms block your shots and steer the bug. Clear a lane near the bottom so you can shoot straight up.",
       "A bug that sits in your zone too long calls new heads in from the sides.",
       "When you lose a life, damaged and poisoned mushrooms are restored for 5 points each.",
       "Extra life every 12000 points (up to 6).",
+      "From wave 9 some body parts wear a shell and take two hits, and every 8 waves the crawler grows longer.",
     ] },
     { title: "THE CRAWLER", cards: [
-      { name: "THE CRAWLER", pts: "HEAD 100   BODY 10", boss: true, fps: 8, lines: ["12 PARTS ON WAVE 1. EACH WAVE SWAPS A BODY PART FOR A LONE FAST HEAD."],
+      { name: "THE CRAWLER", pts: "HEAD 100   BODY 10", boss: true, fps: 8, lines: ["12 PARTS ON WAVE 1. EACH WAVE SWAPS A BODY PART FOR A LONE FAST HEAD. FROM WAVE 9 IT GROWS LONGER AND SOME PARTS WEAR A SHELL (2 HITS, 20)."],
         art: { colors: {"A":"#7dff4f","B":"#ffe14f","C":"#ffffff","D":"#000000"}, frames: [
           "..AAAA....AAAA....AAAA....AAAA....AAAA|.AAAAAA..AAAAAA..AAAAAA..AAAAAA..AAAAAA|AABAABAAAABAABAAAABAABAAAABAABAAAAAAACCA|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACDA|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA|AABAABAAAABAABAAAABAABAAAABAABAAAAAAAAAA|.AAAAAA..AAAAAA..AAAAAA..AAAAAA..AAAAAA|B..BB..B.B....B.B..BB..B.B....B..B....B",
           "..AAAA....AAAA....AAAA....AAAA....AAAA|.AAAAAA..AAAAAA..AAAAAA..AAAAAA..AAAAAA|AABAABAAAABAABAAAABAABAAAABAABAAAAAAACCA|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACDA|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA|AABAABAAAABAABAAAABAABAAAABAABAAAAAAAAAA|.AAAAAA..AAAAAA..AAAAAA..AAAAAA..AAAAAA|.B....B.B..BB..B.B....B.B..BB..BB..BB..B",
@@ -335,7 +341,7 @@ const GUIDES = {
         ] } },
     ] },
     { title: "THE FIELD", cards: [
-      { name: "YOU", lines: ["THE SPORE SHOOTER. ONE SHOT ON SCREEN AT A TIME."],
+      { name: "YOU", lines: ["THE SPORE SHOOTER. ONE SHOT ON SCREEN AT A TIME UNTIL YOUR RANK GROWS."],
         art: { colors: {"A":"#ffffff","B":"#4fd8ff","C":"#ff4f9a"}, frames: [
           "...AA|...AA|..BAAB|.BBAABB|BBCCCCBB|B.CCCC.B|..C..C|",
         ] } },
@@ -359,9 +365,24 @@ const GUIDES = {
           "...AA|..AAAA|.AABAAA|.AAAAAAB|AAAAAAA|.A.A.A|A.A.A.A|",
           "...AA|..AAAA|.AABAAA|.AAAAAAB|AAAAAAA|A.A.A.A|.A.A.A|",
         ] } },
-      { name: "SCORPION", pts: "1000", lines: ["FROM WAVE 3. CREEPS ACROSS THE TOP AND POISONS EVERY MUSHROOM IT PASSES."],
+      { name: "SCORPION", pts: "1000", lines: ["FROM WAVE 3. CREEPS ACROSS THE TOP AND POISONS EVERY MUSHROOM IT PASSES. A KILL CHARGES SEEDSHOT."],
         art: { colors: {"A":"#ffe14f","B":"#ff4f9a"}, frames: [
           "..AA|.A..A|.A...A|..A...BBBBBBB|...ABBBBBBBBBBA|....BBBBBBBBBBBB|.....B.B.B.B.B|....B.B.B.B.B",
+        ] } },
+    ] },
+    { title: "ABILITIES", cards: [
+      { name: "1  SEEDSHOT", pts: "8 SECONDS", scale: 3, lines: ["EVERY SHOT THAT HITS A MUSHROOM BURSTS INTO THREE SEEDS, LEFT, UP AND RIGHT. 20 KILLS EARN A CHARGE (A SCORPION GIVES ONE). HOLD UP TO 2. YOU START WITH 1."],
+        art: { colors: {"A":"#ffffff","B":"#ff4f9a"}, frames: [
+          "...A|.A.A.A|..AAA|...B|..BBB|.BBBBB|...B",
+        ] } },
+      { name: "2  BARK SHELL", pts: "10 SECONDS   RECHARGES IN 30", scale: 3, lines: ["A WOODEN SHELL THAT TAKES ONE HIT FOR YOU. IT BLINKS WHEN IT IS ABOUT TO RUN OUT."],
+        art: { colors: {"A":"#4fd8ff"}, frames: [
+          ".AAAAA|AA.A.AA|A.AAA.A|AA.A.AA|A.AAA.A|.A.A.A|..AAA",
+        ] } },
+      { name: "SPORELING", pts: "UP TO 2", scale: 4, lines: ["A LITTLE ALLY AT YOUR SIDE. IT FIRES WITH YOU AND IS LOST IF ANYTHING TOUCHES IT. EARNED BY A CLEAN WAVE OR A 900 SPIDER."],
+        art: { colors: {"A":"#ff4f9a","B":"#ffffff","C":"#4fd8ff"}, frames: [
+          "..AA|.AAAA|ABAABA|.CCCC|..CC|.C..C",
+          "..AA|.AAAA|ABAABA|.CCCC|..CC|C....C",
         ] } },
     ] },
   ],
