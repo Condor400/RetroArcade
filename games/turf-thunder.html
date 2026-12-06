@@ -53,8 +53,11 @@ const BLOCK_TIME = 0.75, BLOCK_TIME_PER_LVL = 0.04, BLOCK_TIME_MIN = 0.35;
 const TACKLE_R = 6.5, CATCH_R = 9, PICK_R = 7;
 const INT_CHANCE = 0.3, INT_CHANCE_PER_LVL = 0.03, INT_CHANCE_MAX = 0.6;
 const TAP_MS = 280, TAP_MOVE = 10;      // a tap is shorter and stiller than this (ms, css px)
-const HUDDLE_AUTO = 8;                  // seconds after picking a play before the ball is hiked on its own
-const HUDDLE_PICK_AUTO = 20;            // ...or with the highlighted play if none is picked
+const HUDDLE_AUTO = 8;                  // seconds at the line before the ball is snapped on its own
+const HUDDLE_PICK_AUTO = 20;            // seconds in the huddle before it breaks with the shown play
+const SETUP_SPEED = 60;                 // players jogging from the huddle to their spots, px/s
+const STICK_R = 44;                     // joystick throw in css px (full speed at this distance)
+const STICK_DEAD = 5;                   // joystick dead zone in css px
 const START_YARD = 25;                  // every drive starts on your own 25
 const PTS_YARD = 10, PTS_FIRST = 500, PTS_CATCH = 100;
 const PTS_TD = 4000, PTS_TD_LVL = 1000, PTS_TD_MAX = 20000;
@@ -212,6 +215,8 @@ const sfx = {
   whistle: () => { for (let i = 0; i < 7; i++) tone(i % 2 ? 2350 : 2650, 0.045, "sine", 0.05, null, i * 0.04); },
   hike:    () => { tone(170, 0.07, "square", 0.07, 110); tone(170, 0.07, "square", 0.07, 110, 0.16); },
   pick:    () => tone(660, 0.05, "square", 0.035, 880),
+  clap:    () => { noise(0.06, 0.18, 1800); tone(330, 0.06, "square", 0.04); },
+  set:     () => tone(988, 0.06, "square", 0.04),
   throw:   () => tone(420, 0.2, "triangle", 0.07, 1250),
   catch:   () => { tone(150, 0.07, "square", 0.08, 80); noise(0.06, 0.1, 900); },
   block:   () => noise(0.07, 0.09, 1300),
@@ -431,7 +436,9 @@ let score = 0, lives = 3, level = 1, nextLife = EXTRA_LIFE_EVERY;
 let scores = loadScores(), hi = scores[0] || 0, isBest = false, goTimer = 0;
 let los = START_YARD, firstDown = START_YARD + 10, down = 1, spotX = 120, losY = yToWorld(START_YARD);
 let playIdx = 0, offense = [], defense = [], qb = null, ball = null, target = null;
-let qbRan = false, blitz = false, driveClean = true, tdCount = 0, chosen = false;
+let qbRan = false, blitz = false, driveClean = true, tdCount = 0, previewed = false;
+let stick = null, lastCanPass = null;   // the joystick finger; whether PASS was lit last frame
+let aimSide = 0;                        // -1 / 1: the side the joystick last pointed, 0 = not yet
 let camY = 0, particles = [], popups = [];
 let touchDX = 0, touchDY = 0, pendX = 0, pendY = 0, ptr = null, huddleDX = 0;
 const keys = {};
@@ -454,9 +461,6 @@ function setupPlay() {
   const wl = mkPlayer("us", "wr", clamp(bx - 74, LX + 10, RX - 10), ly + 4, 1);
   const wr = mkPlayer("us", "wr", clamp(bx + 74, LX + 10, RX - 10), ly + 4, 2);
   offense = [qb, mkPlayer("us", "ol", bx - 10, ly + 5, 3), mkPlayer("us", "ol", bx + 10, ly + 5, 4), wl, wr];
-  const play = PLAYS[playIdx];
-  const route = (p, pts) => pts.map(([dx, dy]) => ({ x: clamp(p.x + dx, LX + 6, RX - 6), y: Math.max(4, p.y + dy) }));
-  wl.route = route(wl, play.L); wr.route = route(wr, play.R);
   const top = y => Math.max(6, y);
   defense = [
     mkPlayer("them", "dl", bx - 9, ly - 8, 5), mkPlayer("them", "dl", bx + 9, ly - 8, 6),
@@ -468,12 +472,29 @@ function setupPlay() {
   const k = { dl: 0.88, lb: 0.95, db: 1, s: 1.02 };
   for (const d of defense) d.spdK = k[d.role];
   ball = { mode: "held", carrier: qb };
-  target = null; qbRan = false; blitz = false;
+  target = null; qbRan = false; blitz = false; stick = null; previewed = false; aimSide = 0;
   pendX = pendY = touchDX = touchDY = huddleDX = 0;
-  phase = "huddle"; phaseT = 0;
+  for (const o of offense.concat(defense)) { o.fx = o.x; o.fy = o.y; }     // their spots in formation
+  applyRoutes();
+  if (state === "game") {                         // everyone starts in a huddle: you behind the line, them in front
+    offense.forEach((o, i) => { const a = Math.PI / 2 + i * Math.PI * 2 / offense.length;
+      o.x = bx + Math.cos(a) * 9; o.y = ly + 32 + Math.sin(a) * 7; });
+    defense.forEach((o, i) => { const a = -Math.PI / 2 + i * Math.PI * 2 / defense.length;
+      o.x = bx + Math.cos(a) * 10; o.y = Math.max(8, ly - 34) + Math.sin(a) * 7; });
+    phase = "huddle";
+  } else phase = "ready";                         // attract mode skips the huddle
+  phaseT = 0;
+}
+function applyRoutes() {                          // the shown play's routes, from the receivers' spots
+  const play = PLAYS[playIdx];
+  const route = (p, pts) => pts.map(([dx, dy]) => ({ x: clamp(p.fx + dx, LX + 6, RX - 6), y: Math.max(4, p.fy + dy) }));
+  const wrs = offense.filter(o => o.role === "wr");
+  wrs[0].route = route(wrs[0], play.L); wrs[1].route = route(wrs[1], play.R);
+  for (const o of wrs) o.ri = 0;
 }
 function startHuddle() {                          // a new play: the deck shows the playbook
-  setupPlay(); chosen = false;
+  setupPlay();
+  try { showStick(); } catch (e) {}               // (defined with the input code, after boot)
   deckChanged();
 }
 function deckChanged() { try { cabDraw(); } catch (e) {} }   // the cabinet frame loads last
@@ -481,27 +502,52 @@ function newDrive() {
   los = START_YARD; firstDown = los + 10; down = 1; spotX = 120; driveClean = true;
   startHuddle();
 }
-function hike() {
-  if (phase !== "huddle") return;
+function hike() {                                 // SNAP: the play is on
+  if (phase !== "ready") return;
   phase = "live"; phaseT = 0;
   blitz = Math.random() < Math.min(0.45, 0.07 * level);
   pendX = pendY = touchDX = touchDY = 0;
-  chosen = true;
   sfx.hike();
   deckChanged();
 }
-function pickPlay(step) {
+function breakHuddle() {                          // the shown play is the call: jog to the line
+  if (phase !== "huddle") return;
+  phase = "setup"; phaseT = 0; previewed = true;
+  sfx.clap();
+  deckChanged();
+}
+function pickPlay(step) {                         // swipe or arrow keys in the huddle
   if (phase !== "huddle") return;
   playIdx = (playIdx + step + PLAYS.length) % PLAYS.length;
-  setupPlay(); phaseT = 0.3;
+  previewed = true; applyRoutes();
   sfx.pick();
   deckChanged();
 }
-function choosePlay(i) {                          // a tap on the play grid
+function choosePlay(i) {                          // a tap on the play grid: show it, a second tap calls it
   if (state !== "game" || phase !== "huddle") return;
-  playIdx = i; setupPlay(); chosen = true; phaseT = 0;
+  if (previewed && i === playIdx) { breakHuddle(); return; }
+  playIdx = i; previewed = true; applyRoutes();
   sfx.pick();
   deckChanged();
+}
+const canPass = () => phase === "live" && preThrow();
+// the joystick zone and the pass button, for the deck
+function drawStickIcon(g, x, y, w, h, col) {
+  const r = Math.max(3, Math.floor(Math.min(w, h) / 2) - 1), cx = Math.round(x + w / 2), cy = Math.round(y + h / 2);
+  g.fillStyle = col.c;
+  for (let a = 0; a < 64; a++) g.fillRect(Math.round(cx + Math.cos(a / 64 * Math.PI * 2) * r), Math.round(cy + Math.sin(a / 64 * Math.PI * 2) * r), 1, 1);
+  const k = Math.max(2, Math.round(r / 2.6));
+  g.fillStyle = col.a;
+  for (let yy = -k; yy <= k; yy++) for (let xx = -k; xx <= k; xx++) if (xx * xx + yy * yy <= k * k) g.fillRect(cx + xx, cy + yy, 1, 1);
+}
+function drawPassIcon(g, x, y, w, h, col) {
+  const rx = Math.max(3, Math.floor(Math.min(w, h * 1.6) / 2) - 1), ry = Math.max(2, Math.round(rx * 0.6));
+  const cx = Math.round(x + w / 2), cy = Math.round(y + h / 2), off = col.c === "#444444";
+  g.fillStyle = off ? "#3a3a3a" : "#9a5220";
+  for (let yy = -ry; yy <= ry; yy++) for (let xx = -rx; xx <= rx; xx++) if ((xx * xx) / (rx * rx) + (yy * yy) / (ry * ry) <= 1) g.fillRect(cx + xx, cy + yy, 1, 1);
+  g.fillStyle = off ? "#5a5a5a" : "#ffffff";
+  g.fillRect(cx - Math.round(rx / 2), cy, Math.round(rx), 1);
+  for (let i = -2; i <= 2; i++) g.fillRect(cx + Math.round(i * rx / 5), cy - 1, 1, 3);
 }
 // a play's routes drawn small, for its button on the play grid
 function drawRouteIcon(g, play, x, y, w, h, col) {
@@ -531,10 +577,22 @@ function steer(p, tx, ty, speed, dt) {
   p.x += p.vx * dt; p.y += p.vy * dt;
 }
 function moveCarrier(c, dt) {
+  if (stick) {                                    // joystick: speed grows with how far the finger moved
+    const dx = stick.x - stick.ax, dy = stick.y - stick.ay, m = Math.hypot(dx, dy);
+    const sp = (c === qb ? QB_SPEED : RUN_SPEED) * clamp((m - STICK_DEAD) / (STICK_R - STICK_DEAD), 0, 1);
+    const mx = m > 0 ? dx / m * sp * dt : 0, my = m > 0 ? dy / m * sp * dt : 0;
+    if (Math.abs(dx) > STICK_DEAD * 1.5) aimSide = Math.sign(dx);   // PASS throws to this side
+    c.x += mx; c.y = clamp(c.y + my, 0, WORLD_H);
+    c.vx = dt > 0 ? mx / dt : 0; c.vy = dt > 0 ? my / dt : 0;
+    touchDX = touchDY = pendX = pendY = 0;
+    return;
+  }
   pendX += touchDX; pendY += touchDY; touchDX = touchDY = 0;
   const kx = ((keys.ArrowRight || keys.KeyD) ? 1 : 0) - ((keys.ArrowLeft || keys.KeyA) ? 1 : 0);
   const ky = ((keys.ArrowDown || keys.KeyS) ? 1 : 0) - ((keys.ArrowUp || keys.KeyW) ? 1 : 0);
   pendX += kx * RUN_SPEED * dt; pendY += ky * RUN_SPEED * dt;
+  if (kx) aimSide = kx;
+  else if (Math.abs(touchDX) + Math.abs(pendX) > 0.5) aimSide = Math.sign(pendX + touchDX) || aimSide;
   const pm = Math.hypot(pendX, pendY);
   if (pm > 28) { pendX *= 28 / pm; pendY *= 28 / pm; }        // don't bank a long swipe
   let mx = pendX, my = pendY;
@@ -657,7 +715,8 @@ function openness(r) {
 }
 function updateTarget() {
   if (!preThrow()) { target = null; return; }
-  const wrs = offense.filter(o => o.role === "wr");
+  const wrs = offense.filter(o => o.role === "wr").sort((a, b) => a.x - b.x);
+  if (aimSide) { target = aimSide < 0 ? wrs[0] : wrs[1]; return; }   // the side you last pushed toward
   if (!target) target = wrs[0];
   const other = wrs[0] === target ? wrs[1] : wrs[0];
   if (openness(other) > openness(target) + 8) target = other;
@@ -718,6 +777,7 @@ function updateBall(dt) {
 function endPlay(reason, sub) {
   if (phase !== "live") return;
   phase = "dead"; phaseT = 0; deadTimer = 1.6; deadNext = "huddle";
+  lastCanPass = null; deckChanged();
   deadSub = ""; deadColor = "#ffffff";
   const demo = state !== "game";
   if (reason === "tackle" || reason === "out" || reason === "td") {
@@ -841,7 +901,7 @@ function gameOver() {
 // ---------- main update ----------
 function camGoal() {
   let fy;
-  if (phase === "huddle" || !ball) fy = losY + 10;
+  if (phase === "huddle" || phase === "setup" || phase === "ready" || !ball) fy = losY + 10;
   else fy = ballPos().y;
   return clamp(fy - VIEW_H * 0.64, 0, WORLD_H - VIEW_H);
 }
@@ -856,8 +916,26 @@ function update(dt) {
 
   if (phase === "huddle") {
     touchDX = touchDY = 0;
+    for (const o of offense.concat(defense)) o.vx = o.vy = 0;
+    if (phaseT > HUDDLE_PICK_AUTO) breakHuddle();
+    return;
+  }
+  if (phase === "setup") {                        // jog out of the huddles to the line
+    touchDX = touchDY = 0;
+    let away = 0;
+    for (const o of offense.concat(defense)) { steer(o, o.fx, o.fy, SETUP_SPEED, dt); away = Math.max(away, Math.hypot(o.fx - o.x, o.fy - o.y)); }
+    if (away < 0.6 || phaseT > 3) {
+      for (const o of offense.concat(defense)) { o.x = o.fx; o.y = o.fy; o.vx = o.vy = 0; o.cx = o.x; o.cy = o.y; }
+      phase = "ready"; phaseT = 0;
+      sfx.set();
+      deckChanged();
+    }
+    return;
+  }
+  if (phase === "ready") {
+    touchDX = touchDY = 0;
     if (state !== "game" && phaseT > 1.3) hike();
-    if (state === "game" && phaseT > (chosen ? HUDDLE_AUTO : HUDDLE_PICK_AUTO)) hike();
+    if (state === "game" && phaseT > HUDDLE_AUTO) hike();
     return;
   }
   if (phase === "dead") {
@@ -868,6 +946,7 @@ function update(dt) {
     return;
   }
   // --- live play ---
+  if (canPass() !== lastCanPass) { lastCanPass = canPass(); deckChanged(); }   // PASS lights or dims
   const c = ball.mode === "held" ? ball.carrier : null;
   if (c) {
     if (state === "game") moveCarrier(c, dt); else autopilot(c, dt);
@@ -935,10 +1014,15 @@ function drawPlayField(p) {
     ctx.fillStyle = "#4fd8ff"; ctx.fillRect(LX, losY, RX - LX, 1);
     if (firstDown < 100) { ctx.fillStyle = "#ffe14f"; ctx.fillRect(LX, yToWorld(firstDown), RX - LX, 1); }
   }
-  if (phase === "huddle") {                       // show the play's routes as dotted lines
+  if ((phase === "huddle" && previewed) || phase === "setup" || (phase === "ready" && state === "game")) {   // the play art: routes as dotted lines
+    if (phase === "huddle") {                     // and X marks where each player lines up
+      ctx.fillStyle = "rgba(255,255,255,0.6)";
+      for (const o of offense) { const x = Math.round(o.fx), y = Math.round(o.fy);
+        ctx.fillRect(x - 1, y - 1, 1, 1); ctx.fillRect(x + 1, y - 1, 1, 1); ctx.fillRect(x, y, 1, 1); ctx.fillRect(x - 1, y + 1, 1, 1); ctx.fillRect(x + 1, y + 1, 1, 1); }
+    }
     ctx.fillStyle = "rgba(255,255,255,0.75)";
     for (const o of offense) if (o.route) {
-      let ax = o.x, ay = o.y;
+      let ax = o.fx, ay = o.fy;
       for (const w of o.route) {
         const n = Math.ceil(Math.hypot(w.x - ax, w.y - ay) / 4);
         for (let i = 1; i <= n; i++) ctx.fillRect(Math.round(ax + (w.x - ax) * i / n), Math.round(ay + (w.y - ay) * i / n), 1, 1);
@@ -1012,9 +1096,9 @@ function draw() {
     ctx.drawImage(sprite("bolt", p), 40, 40, 15, 18); ctx.drawImage(sprite("bolt", p, true), 185, 40, 15, 18);
     text("A GRIDIRON ARCADE GAME", W / 2, 86, "#ffffff", 1, "center");
     if (Math.floor(time * 2) % 2 === 0) text("TOUCH TO PLAY", W / 2, 100, p.hud, 2, "center");
-    text("DRAG IN THE HUDDLE TO PICK A PLAY", W / 2, 120, "#cccccc", 1, "center");
-    text("TAP TO HIKE, DRAG TO RUN", W / 2, 128, "#cccccc", 1, "center");
-    text("TAP TO THROW TO THE MARKED RECEIVER", W / 2, 136, "#cccccc", 1, "center");
+    text("HUDDLE: TAP A PLAY, TAP AGAIN TO CALL IT", W / 2, 120, "#cccccc", 1, "center");
+    text("TAP SNAP, THEN LEFT JOYSTICK RUNS", W / 2, 128, "#cccccc", 1, "center");
+    text("PASS THROWS TO THE SIDE YOU STEERED", W / 2, 136, "#cccccc", 1, "center");
     text("KEYBOARD: ARROWS + SPACE", W / 2, 144, "#cccccc", 1, "center");
     text("TOP SCORES", W / 2, 162, US.H, 1, "center");
     for (let i = 0; i < 5; i++) {
@@ -1029,14 +1113,18 @@ function draw() {
     if (isBest && Math.floor(time * 3) % 2 === 0) text("NEW HIGH SCORE!", W / 2, 138, p.hud, 1, "center");
     if (beatWorld) text("BEATS THE WORLD RECORD!", W / 2, 146, "#4f8aff", 1, "center");
     if (goTimer <= 0) text("TOUCH TO PLAY AGAIN", W / 2, 158, "#cccccc", 1, "center");
-  } else if (phase === "huddle") {
+  } else if (phase === "huddle" || phase === "setup") {
     const togo = firstDown >= 100 ? "GOAL" : firstDown - los;
     const intro = level > 1 && down === 1 && los === START_YARD;   // a new level: say who you face
-    panel(40, 26, 160, intro ? 42 : 34);
+    panel(30, 26, 180, intro ? 42 : 34);
     text(ordinal(down) + " & " + togo, W / 2, 30, p.hud, 2, "center");
-    text("< " + PLAYS[playIdx].name + " >", W / 2, 44, "#ffffff", 1, "center");
-    if (Math.floor(time * 2) % 2 === 0) text(chosen || !cabButtons.length ? "TAP TO HIKE" : "OR PICK A PLAY", W / 2, 52, "#cccccc", 1, "center");
+    text(previewed ? "< " + PLAYS[playIdx].name + " >" : "HUDDLE UP", W / 2, 44, "#ffffff", 1, "center");
+    const tip = phase === "setup" ? "BREAK!" : !cabButtons.length ? "TAP TO BREAK THE HUDDLE"
+      : previewed ? "TAP THE PLAY AGAIN TO BREAK" : "PICK A PLAY";
+    if (phase === "setup" || Math.floor(time * 2) % 2 === 0) text(tip, W / 2, 52, "#cccccc", 1, "center");
     if (intro) text("LEVEL " + level + "  VS " + p.team, W / 2, 61, p.hud, 1, "center");
+  } else if (phase === "ready" && state === "game") {
+    if (Math.floor(time * 3) % 3) { panel(78, 26, 84, 20); text("SNAP", W / 2, 30, p.hud, 3, "center"); }
   } else if (phase === "dead" && deadText) {
     panel(20, 104, 200, deadSub ? 34 : 24);
     text(deadText, W / 2, 108, deadColor, 2, "center");
@@ -1063,10 +1151,29 @@ function toLogical(cx, cy) {
   const r = cvs.getBoundingClientRect();
   return { x: (cx - r.left) * W / r.width, y: (cy - r.top) * H / r.height };
 }
-function act() {                                  // a tap: hike in the huddle, throw during the play
+function act(key) {                              // a tap on the field (or Space): break, snap, or throw
   if (state !== "game" || paused) return;
-  if (phase === "huddle" && phaseT > 0.25) hike();
-  else if (phase === "live") throwBall();
+  const deck = cabButtons.length > 0;
+  if (phase === "huddle" && phaseT > 0.25 && (key || !deck || previewed)) breakHuddle();
+  else if (phase === "ready" && phaseT > 0.1) hike();
+  else if (phase === "live" && (key || !deck)) throwBall();    // with the deck, PASS throws
+}
+// joystick: a finger down anywhere but PASS during a play steers from where it landed
+const stickRing = document.createElement("div"), stickKnob = document.createElement("div");
+stickRing.style.cssText = "position:fixed;z-index:3;pointer-events:none;display:none;border-radius:50%;box-sizing:border-box;border:3px solid rgba(255,210,63,0.75)";
+stickKnob.style.cssText = "position:fixed;z-index:3;pointer-events:none;display:none;border-radius:50%;background:rgba(255,210,63,0.9);box-shadow:0 0 8px #ffd23f";
+document.body.appendChild(stickRing); document.body.appendChild(stickKnob);
+function startStick(e) {                          // this finger becomes the joystick (the snap finger too)
+  if (stick || !e || phase !== "live") return;
+  stick = { id: e.pointerId, ax: e.clientX, ay: e.clientY, x: e.clientX, y: e.clientY };
+  showStick();
+}
+function showStick() {
+  if (!stick) { stickRing.style.display = stickKnob.style.display = "none"; return; }
+  let dx = stick.x - stick.ax, dy = stick.y - stick.ay; const m = Math.hypot(dx, dy);
+  if (m > STICK_R) { dx *= STICK_R / m; dy *= STICK_R / m; }
+  Object.assign(stickRing.style, { display: "block", left: stick.ax - STICK_R + "px", top: stick.ay - STICK_R + "px", width: 2 * STICK_R + "px", height: 2 * STICK_R + "px" });
+  Object.assign(stickKnob.style, { display: "block", left: stick.ax + dx - 16 + "px", top: stick.ay + dy - 16 + "px", width: "32px", height: "32px" });
 }
 window.addEventListener("pointerdown", e => {
   unlockAudio();
@@ -1078,10 +1185,16 @@ window.addEventListener("pointerdown", e => {
   }
   if (paused) { paused = false; return; }
   if (state === "title" || (state === "gameover" && goTimer <= 0)) { startGame(); return; }
-  if (ptr) { act(); return; }                     // a second finger throws right away
+  if (state === "game" && phase === "ready" && cabButtons.length) hike();   // the snap finger can steer at once
+  if (state === "game" && phase === "live" && cabButtons.length) {
+    startStick(e);
+    return;
+  }
+  if (ptr) { act(); return; }                     // without the deck a second finger throws right away
   ptr = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), moved: 0 };
 }, { passive: false });
 window.addEventListener("pointermove", e => {
+  if (stick && e.pointerId === stick.id) { stick.x = e.clientX; stick.y = e.clientY; showStick(); return; }
   if (!ptr || e.pointerId !== ptr.id) return;
   const r = cvs.getBoundingClientRect();
   const k = W / r.width * SENS;
@@ -1093,8 +1206,25 @@ window.addEventListener("pointermove", e => {
   } else { touchDX += dx * k; touchDY += dy * k; }
   ptr.x = e.clientX; ptr.y = e.clientY;
 });
+// Safari can stop pointer events for a finger held on a button (the snap finger),
+// so the joystick also follows the raw touch nearest to it, and only a lifted
+// finger lets it go.
+const nearStick = t => Math.hypot(t.clientX - stick.x, t.clientY - stick.y);
+window.addEventListener("touchmove", e => {
+  if (!stick || !e.touches.length) return;
+  let best = null, bd = 1e9;
+  for (const t of e.touches) { const d = nearStick(t); if (d < bd) { bd = d; best = t; } }
+  if (best && bd < 140) { stick.x = best.clientX; stick.y = best.clientY; showStick(); }
+}, { capture: true, passive: true });
+const touchLift = e => {
+  if (!stick) return;
+  if (![...e.touches].some(t => nearStick(t) < 70)) { stick = null; showStick(); }
+};
+window.addEventListener("touchend", touchLift, { capture: true, passive: true });
+window.addEventListener("touchcancel", touchLift, { capture: true, passive: true });
 const endPtr = e => {
   unlockAudio();
+  if (stick && e.pointerId === stick.id) { if (e.type === "pointerup") { stick = null; showStick(); } return; }
   if (!ptr || e.pointerId !== ptr.id) return;
   if (e.type === "pointerup" && performance.now() - ptr.t < TAP_MS && ptr.moved < TAP_MOVE) act();
   ptr = null; huddleDX = 0;
@@ -1119,7 +1249,7 @@ window.addEventListener("keydown", e => {
     if (e.code === "ArrowLeft" || e.code === "KeyA") pickPlay(-1);
     if (e.code === "ArrowRight" || e.code === "KeyD") pickPlay(1);
   }
-  if (e.code === "Space" || e.code === "Enter") act();
+  if (e.code === "Space" || e.code === "Enter") act(true);
 });
 window.addEventListener("keyup", e => { keys[e.code] = false; });
 document.addEventListener("visibilitychange", () => {
@@ -1172,19 +1302,30 @@ requestAnimationFrame(frame);
 // Custom deck (optional): a game can give CAB a deck() that returns null for the
 // touchpad, or { key, title, cols, buttons: [{ label, active, on(), draw(g, x, y, w, h, col) }] }
 // to show a grid of buttons in the touchpad's place (key changes whenever the
-// buttons should be redrawn). A tap on a button calls its on() and never reaches
+// buttons should be redrawn). A tap on a button calls its on(event) and never reaches
 // the game. Call cabDraw() after anything that changes the deck.
+// A button can also give its own spot as fractions of the panel (x, y, w, h),
+// be disabled (drawn dim, taps do nothing), or be passive (drawn only: touches
+// pass through to the game, e.g. a joystick zone).
 const CAB_DECK_MIN = 0.30;       // portrait: keep at least this share of the height for thumbs
 const CAB_ART_SCALE = 2;         // side-art sprites are this many times the backdrop pixel size
 const CAB_GHOST = 0.2;           // how strongly the art shows through the touchpad
 const CAB = {
   title: "TURF THUNDER",
-  hint: ["DRAG TO RUN", "TAP TO HIKE AND THROW"],
-  // in the huddle the touchpad becomes the playbook; picking a play brings the touchpad back
-  deck: () => state === "game" && phase === "huddle" && !chosen ? {
-    key: "plays" + playIdx, title: "PICK A PLAY",
-    buttons: PLAYS.map((pl, i) => ({ label: pl.name, active: i === playIdx, on: () => choosePlay(i),
-      draw: (g, x, y, w, h, col) => drawRouteIcon(g, pl, x, y, w, h, col) })) } : null,
+  hint: ["TOUCH TO PLAY", "JOYSTICK + PASS"],
+  // the deck follows the play: playbook in the huddle, SNAP at the line, joystick + PASS during the play
+  deck: () => {
+    if (state !== "game") return null;
+    if (phase === "huddle") return { key: "plays" + playIdx + previewed, title: previewed ? "TAP AGAIN" : "PICK A PLAY",
+      buttons: PLAYS.map((pl, i) => ({ label: pl.name, active: previewed && i === playIdx, on: () => choosePlay(i),
+        draw: (g, x, y, w, h, col) => drawRouteIcon(g, pl, x, y, w, h, col) })) };
+    if (phase === "setup") return { key: "setup", title: "BREAK!", buttons: [{ label: "LINING UP", x: 0, y: 0, w: 1, h: 1, disabled: true }] };
+    if (phase === "ready") return { key: "ready", title: "READY", buttons: [{ label: "SNAP", x: 0, y: 0, w: 1, h: 1, active: true, on: e => { hike(); startStick(e); } }] };
+    const pass = canPass();
+    return { key: "play" + pass, title: "CONTROLS", buttons: [
+      { label: "MOVE", x: 0, y: 0, w: 0.5, h: 1, passive: true, draw: drawStickIcon },
+      { label: "PASS", x: 0.5, y: 0, w: 0.5, h: 1, disabled: !pass, on: throwBall, draw: drawPassIcon }] };
+  },
   seed: 23,
   colors: () => { const p = pal(); return { a: US.H, b: p.field2, c: p.hud }; },
   art: () => { const p = pal(); return [sprite("us0", p, false, "us0"), sprite("them1", p, false, "them1"), sprite("us1", p, false, "us2"),
@@ -1218,7 +1359,7 @@ window.addEventListener("pointerdown", e => {
   e.stopImmediatePropagation();
   if (!(e.target && e.target.dataset && e.target.dataset.hap)) e.preventDefault();   // a haptic switch must still toggle
   try { unlockAudio(); } catch (err) {}
-  try { b.on(); } catch (err) {}
+  try { b.on(e); } catch (err) {}
   cabDraw();
 }, { capture: true, passive: false });
 function cabDeck() { try { return CAB.deck ? CAB.deck() : null; } catch (e) { return null; } }
@@ -1503,6 +1644,7 @@ function cabDeckDraw(g, deck, padR, th, u, col) {
   if (!btns.length) return;
   const { x: px, y: py, w: pw, h: ph } = padR;
   const ix = px + 6, iy = py + Math.ceil(th / 2) + 4, iw = pw - 12, ih = ph - Math.ceil(th / 2) - 10;
+  if (btns.some(b => b.w)) return cabDeckFree(g, btns, ix, iy, iw, ih, u, col);
   const gap = 3, cell = c => {
     const r = Math.ceil(btns.length / c);
     return { c, r, w: Math.floor((iw - gap * (c - 1)) / c), h: Math.floor((ih - gap * (r - 1)) / r) };
@@ -1527,6 +1669,28 @@ function cabDeckDraw(g, deck, padR, th, u, col) {
     lab.lines.forEach((l, j) => cabText(g, l, Math.round(bx + (bw - cabTextW(l, lab.sc)) / 2), by + bh - lh - 2 + j * 6 * lab.sc, "#ffffff", lab.sc));
     if (b.draw && bh - lh - 8 > 6) { try { b.draw(g, bx + 3, by + 3, bw - 6, bh - lh - 8, col); } catch (e) {} }
     cabButtons.push({ x: bx * u, y: by * u, w: bw * u, h: bh * u, on: b.on || (() => {}) });
+  });
+}
+// deck buttons placed by fractions of the panel
+function cabDeckFree(g, btns, ix, iy, iw, ih, u, col) {
+  const gap = 3;
+  btns.forEach(b => {
+    const bx = Math.round(ix + (b.x || 0) * (iw + gap)), by = Math.round(iy + (b.y || 0) * (ih + gap));
+    const bw = Math.round((b.w || 1) * (iw + gap)) - gap, bh = Math.round((b.h || 1) * (ih + gap)) - gap;
+    if (bw < 8 || bh < 8) return;
+    const edge = b.disabled ? cabMix(col.c, "#000000", 0.7) : b.active ? "#ffffff" : col.c;
+    g.fillStyle = b.disabled ? "#0a0a0a" : b.active ? cabMix(col.c, "#000000", 0.55) : b.passive ? cabMix(col.a, "#000000", 0.84) : "#000000";
+    g.fillRect(bx, by, bw, bh);
+    g.fillStyle = edge;
+    g.fillRect(bx, by, bw, 1); g.fillRect(bx, by + bh - 1, bw, 1); g.fillRect(bx, by, 1, bh); g.fillRect(bx + bw - 1, by, 1, bh);
+    const lab = cabFit([String(b.label || "")], bw - 6, 4);
+    const lh = lab.lines.length * 6 * lab.sc;
+    const room = bh - lh - 8;
+    const ly = b.draw && room > 10 ? by + bh - lh - 3 : Math.round(by + (bh - lh) / 2);
+    lab.lines.forEach((l, j) => cabText(g, l, Math.round(bx + (bw - cabTextW(l, lab.sc)) / 2), ly + j * 6 * lab.sc,
+      b.disabled ? cabMix("#ffffff", "#000000", 0.65) : "#ffffff", lab.sc));
+    if (b.draw && room > 10) { try { b.draw(g, bx + 3, by + 3, bw - 6, room, b.disabled ? Object.assign({}, col, { a: "#555555", c: "#444444" }) : col); } catch (e) {} }
+    if (!b.passive) cabButtons.push({ x: bx * u, y: by * u, w: bw * u, h: bh * u, on: b.disabled ? () => {} : b.on || (() => {}), off: !!b.disabled });
   });
 }
 // the palette changes with the wave, so check now and then whether to repaint
@@ -1665,7 +1829,7 @@ function hapSync() {
   if (!HAPTICS_ON || hapFingers > 0 || performance.now() < hapHoldUntil) return;
   const r = cvs.getBoundingClientRect(), k = r.width / W;
   const boxes = hapRects.map(([x, y, w, h]) => [r.left + x * k, r.top + y * k, w * k, h * k]);
-  if (!mnu.open) for (const b of cabButtons) boxes.push([b.x, b.y, b.w, b.h]);    // a game's own deck buttons
+  if (!mnu.open) for (const b of cabButtons) if (!b.off) boxes.push([b.x, b.y, b.w, b.h]);    // a game's own deck buttons
   const key = boxes.map(b => b.map(Math.round).join(",")).join(";");
   if (key === hapLast) return;
   hapLast = key;
