@@ -40,8 +40,9 @@ const SCORE_KEY = "arcade." + GAME_ID + ".scores";
 const SENS = 1.3;                             // touch drag sensitivity
 const KEY_SPEED = 130;                        // keyboard move speed, px/s
 const SHIP_Y = 230;                           // top of the player's ship
-const BOLT_SPEED = 300;                       // px per second
-const FIRE_GAP = 0.26, TWIN_FIRE_GAP = 0.2;   // seconds between shots while holding
+const BOLT_SPEED = 330;                       // normal bolt, px per second
+const TWIN_BOLT_SPEED = 300;                  // Twin shot bolts, px per second
+const FIRE_GAP = 0.52, TWIN_FIRE_GAP = 0.2;   // seconds between shots while holding
 const MAX_BOLTS = 2, MAX_TWIN_BOLTS = 4;
 const TWIN_SECS = 10;                         // how long Twin shot lasts
 const START_LIVES = 3;
@@ -820,7 +821,7 @@ function boltHit(b) {
 }
 function updateBolts(dt) {
   for (const b of bolts) {
-    let rem = BOLT_SPEED * dt;
+    let rem = (b.twin ? TWIN_BOLT_SPEED : BOLT_SPEED) * dt;
     while (rem > 0 && !b.dead) {
       const st = Math.min(3, rem); rem -= st; b.y -= st;
       if (b.y < 9) { b.dead = true; break; }
@@ -1195,7 +1196,7 @@ requestAnimationFrame(frame);
 const CAB_DECK_MIN = 0.30;       // portrait: keep at least this share of the height for thumbs
 const CAB = {
   title: "DUSK DEFENDER",
-  pad: { fire: "FIRE", layouts: ["pad", "movefire", "firemove"] },   // touchpad layouts for the CONTROLS page (PAD_LAYOUTS), the first is the default
+  pad: { fire: "FIRE", layouts: ["movefire", "pad", "firemove"] },   // touchpad layouts for the CONTROLS page (PAD_LAYOUTS), the first is the default
   seed: 33,
   colors: () => { const p = pal(); return { a: p.r2, b: p.swoop, c: p.shard }; },
 };
@@ -1605,8 +1606,8 @@ const MENU = {
       "A swarm marches back and forth and creeps down toward the moon. Shoot every invader to clear the wave before they land.",
       "Four floating rocks give you cover, but shots chip them away, yours and theirs.",
       "#CONTROLS",
-      "Drag on the touchpad to slide your ship. It follows your finger but never sits under it.",
-      "Hold a finger down to keep firing. Two bolts fly at a time.",
+      "Drag on the left half of the touchpad to slide your ship. It follows your finger but never sits under it.",
+      "Hold the button on the right to keep firing. Two bolts fly at a time. Swap or merge the halves on the CONTROLS page.",
       "Keyboard: arrows or A/D, Space fires, P pauses, Esc opens this menu, M mutes.",
       "#WAVES",
       "Every even wave brings a mini-boss. Every 5th wave the Gloam Mother comes down, and on wave 10 a mini-boss escorts her.",
