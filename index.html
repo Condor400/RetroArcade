@@ -1465,7 +1465,6 @@ let sel = 0;                // selected game
 let tab = 0;                // 0 = how to play, 1 = my scores, 2 = world board, 3 = achievements
 let nameLetters = [0, 0, 0], nameCur = 0, nameBack = "list";   // initials editor
 let scrollY = 0, scrollTarget = 0;   // list scroll
-let infoScroll = 0;         // how-to-play scroll
 let time = 0, launchTimer = 0, launchWait = 0, errorTimer = 0;
 let ptr = null;
 const stars = [];
@@ -1488,7 +1487,7 @@ function selectGame(i) {
   if (top + tileH() > scrollTarget + listViewH()) scrollTarget = top + tileH() - listViewH();
   scrollTarget = clamp(scrollTarget, 0, maxListScroll());
 }
-function openInfo(i) { selectGame(i); screen = "info"; tab = 0; infoScroll = 0; refreshScores(); sfx.open(); }
+function openInfo(i) { selectGame(i); screen = "info"; tab = 0; manPage = 0; refreshScores(); sfx.open(); }
 function backToList() { screen = "list"; refreshScores(); sfx.back(); }
 function setTab(t) {
   t = (t + 4) % 4;
@@ -1562,16 +1561,18 @@ function openPage(path) {
   try { location.href = fresh; } catch (e) {}
 }
 
-// ---------- how-to-play layout ----------
-// The HOW TO tab is one scrolling column of the game's own HOW TO PLAY pages
-// (see GUIDES): each page gets a title bar, then its text or its cards, laid out
-// the way the game's menu lays them out (same 224px width, same font).
-const INFO_TOP = 58;
-let INFO_BOTTOM = 222;                       // grows with DH
-const GUIDE_X = 8, GUIDE_W = W - 16;         // the info panel, as wide as a game's How to Play page
-const GUIDE_CARD_GAP = 6;                    // space between two small cards (px)
-const GUIDE_BOSS_BIG = 56;                   // most height of a big card's picture when it shares a page
-const GUIDE_BOSS_ALONE = 110;                // ... when it has the page to itself
+// ---------- the game manual (HOW TO tab) ----------
+// The same manual as HOW TO PLAY in each game's menu, page for page: a title bar,
+// a page the size of the game's (224 x 206 px; shorter only when the screen is
+// too short to hold it, and then a page that doesn't fit is split in two), and
+// PREV / NEXT with page dots under it. Tap the right or left half of the page,
+// or swipe, to turn pages. Pages come from GUIDES.
+const INFO_TOP = 61;
+let INFO_BOTTOM = 224;                       // grows with DH
+const MAN_PAGE_H = 206;                      // a page in the games' manual (their HT.h)
+const MAN_BAR = 17;                          // title bar, as in the games
+const MAN_FOOT = 26;                         // PREV / NEXT row, as in the games
+let manPage = 0;                             // the page shown
 const guideCache = new Map();
 function guidePages(g) {
   return GUIDES[g.id] || [{ title: "HOW TO PLAY", text: g.howTo || [] }];
@@ -1584,97 +1585,153 @@ function guideFrames(key, art) {
   spriteCache.set(key, fr);
   return fr;
 }
-function guideLayout(g) {
-  let L = guideCache.get(g.id);
-  if (L) return L;
-  const items = [];
-  let y = 2;
+// where the manual sits: at the top of the info panel, as tall as the game's when there's room
+function manBox() {
+  const top = INFO_TOP + 1, room = INFO_BOTTOM + 2 - top;
+  const h = Math.min(MAN_PAGE_H, room - MAN_BAR - MAN_FOOT - 6);
+  return { x: 8, y: top + MAN_BAR + 6, w: W - 16, h, top };
+}
+const manKOf = (c, img) => c.scale || Math.max(1, Math.min(4, Math.floor(36 / img.width), Math.floor(30 / img.height)));
+// height a set of cards needs, laid out like the game does (smallest gaps)
+function cardsH(cards, B) {
+  const bosses = cards.filter(o => o.c.boss), rest = cards.filter(o => !o.c.boss);
+  let h = 2;
+  for (const o of bosses) {
+    if (o.fr) {
+      const img = o.fr[0], big = rest.length || bosses.length > 1 ? 56 : 110;
+      const k = Math.max(1, Math.min(8, Math.floor((B.w - 20) / img.width), Math.floor(big / img.height)));
+      h += img.height * k + 12;
+    }
+    h += 12 + (o.c.pts ? 8 : 0) + wrapAll(o.c.lines, 52).length * 7 + 6;
+  }
+  if (rest.length) {
+    const artW = Math.max(40, ...rest.map(o => o.fr ? o.fr[0].width * manKOf(o.c, o.fr[0]) + 6 : 0));
+    const chars = Math.floor((B.w - artW - 10) / 4);
+    for (const o of rest) h += Math.max(28, 7 + wrapAll(o.c.lines, chars).length * 7 + 4, o.fr ? o.fr[0].height * manKOf(o.c, o.fr[0]) + 6 : 0) + 2;
+  }
+  return h;
+}
+const wrapAll = (lines, n) => [].concat(...(lines || []).map(l => wrap(l, n)));
+function manPages(g) {
+  const B = manBox(), key = g.id + "/" + B.h;
+  let out = guideCache.get(key);
+  if (out) return out;
+  out = [];
   guidePages(g).forEach((pg, pi) => {
-    if (pi) y += 6;
-    items.push({ kind: "title", t: pg.title || "HOW TO PLAY", y }); y += 16;
     if (pg.text) {
-      let first = true;
+      // lay the text out, then cut it into pages, before a heading where possible (as the games do)
+      const rows = [];
       for (const line of pg.text) {
-        if (line[0] === "#") { if (!first) y += 4; items.push({ kind: "head", t: line.slice(1), y }); y += 9; }
-        else { for (const l of wrap(line, Math.floor((GUIDE_W - 12) / 4))) { items.push({ kind: "line", t: l, y }); y += 7; } y += 3; }
-        first = false;
+        if (line[0] === "#") { if (rows.length) rows.push({ gap: 4 }); rows.push({ head: line.slice(1) }); }
+        else for (const l of wrap(line, Math.floor((B.w - 4) / 4))) rows.push({ t: l });
+        if (line[0] !== "#") rows.push({ gap: 3 });
       }
+      const rowH = r => r.head ? 9 : r.gap ? r.gap : 7;
+      let cur = [], h = 0;
+      const flush = () => { while (cur.length && cur[cur.length - 1].gap) cur.pop(); if (cur.length) out.push({ title: pg.title, rows: cur }); cur = []; h = 0; };
+      rows.forEach((r, i) => {
+        if (!cur.length && r.gap) return;
+        const need = r.head ? rowH(r) + 7 * Math.min(3, rows.slice(i + 1).findIndex(x => x.head || x.gap) + 1 || 3) : rowH(r);
+        if (h + need > B.h - 4) flush();
+        if (!cur.length && r.gap) return;
+        cur.push(r); h += rowH(r);
+      });
+      flush();
       return;
     }
     const cards = (pg.cards || []).map((c, ci) => ({ c, fr: c.art ? guideFrames(g.id + "/" + pi + "/" + ci, c.art) : null }));
-    const bosses = cards.filter(o => o.c.boss), rest = cards.filter(o => !o.c.boss);
-    for (const o of bosses) {                     // bosses: big, animated, gently bobbing
-      const it = { kind: "boss", c: o.c, fr: o.fr, y };
-      if (o.fr) {
-        const img = o.fr[0], big = rest.length || bosses.length > 1 ? GUIDE_BOSS_BIG : GUIDE_BOSS_ALONE;
-        it.k = Math.max(1, Math.min(8, Math.floor((GUIDE_W - 20) / img.width), Math.floor(big / img.height)));
-        it.artH = img.height * it.k + 12;
-      } else it.artH = 0;
-      it.rows = [].concat(...(o.c.lines || []).map(l => wrap(l, 52)));
-      it.h = it.artH + 12 + (o.c.pts ? 8 : 0) + it.rows.length * 7 + 6;
-      y += it.h;
-      items.push(it);
+    // a page of cards stays whole when it fits (it always does at the game's size)
+    let cur = [];
+    for (const o of cards) {
+      if (cur.length && cardsH(cur.concat(o), B) > B.h) { out.push({ title: pg.title, cards: cur }); cur = []; }
+      cur.push(o);
     }
-    if (!rest.length) return;
-    // one art column for the page, wide enough for the widest picture
-    const kOf = (c, img) => c.scale || Math.max(1, Math.min(4, Math.floor(36 / img.width), Math.floor(30 / img.height)));
-    const artW = Math.max(40, ...rest.map(o => o.fr ? o.fr[0].width * kOf(o.c, o.fr[0]) + 6 : 0));
-    const chars = Math.floor((GUIDE_W - artW - 14) / 4);
-    for (const o of rest) {
-      const rows = [].concat(...(o.c.lines || []).map(l => wrap(l, chars)));
-      const k = o.fr ? kOf(o.c, o.fr[0]) : 1;
-      const h = Math.max(28, 7 + rows.length * 7 + 4, o.fr ? o.fr[0].height * k + 6 : 0);
-      items.push({ kind: "card", c: o.c, fr: o.fr, k, rows, artW, h, y });
-      y += h + GUIDE_CARD_GAP;
-    }
+    if (cur.length) out.push({ title: pg.title, cards: cur });
   });
-  L = { items, h: y };
-  guideCache.set(g.id, L);
-  return L;
+  guideCache.set(key, out);
+  return out;
 }
-const guideFrame = (it) => it.fr[Math.floor(time * (it.c.fps || 4)) % it.fr.length];
-function drawGuide(g, top) {
-  const L = guideLayout(g), x0 = GUIDE_X;
-  for (const it of L.items) {
-    const y = top + it.y;
-    const h = it.h || 16;
-    if (y > INFO_BOTTOM + 4 || y + h < INFO_TOP - 4) continue;
-    const col = it.c && it.c.col || g.color;
-    if (it.kind === "title") {
-      ctx.fillStyle = cabMix(g.color, "#000000", 0.82); ctx.fillRect(x0 + 1, y, GUIDE_W - 2, 12);
-      ctx.fillStyle = g.color; ctx.fillRect(x0 + 1, y + 12, GUIDE_W - 2, 1);
-      text(it.t, W / 2, y + 4, "#ffffff", 1, "center");
-    } else if (it.kind === "head") {
-      text(it.t, x0 + 4, y, g.color2);
-      ctx.fillStyle = cabMix(g.color2, "#000000", 0.5); ctx.fillRect(x0 + 4, y + 6, textWidth(it.t), 1);
-    } else if (it.kind === "line") {
-      text(it.t, x0 + 4, y, "#ffffff");
-    } else if (it.kind === "boss") {
-      let yy = y;
-      if (it.fr) {
-        const img = guideFrame(it), bw = img.width * it.k, bh = img.height * it.k, bx = Math.round(W / 2 - bw / 2);
-        const bob = Math.round(Math.sin(time * 3) * 2);
-        ctx.globalAlpha = 0.14 + 0.08 * Math.sin(time * 5); ctx.fillStyle = col; ctx.fillRect(bx - 4, yy + 2, bw + 8, bh + 4); ctx.globalAlpha = 1;
-        ctx.drawImage(img, bx, yy + 4 + bob, bw, bh);
-        yy += it.artH;
-      }
-      text(it.c.name, W / 2, yy, col, 2, "center"); yy += 12;
-      if (it.c.pts) { text(it.c.pts, W / 2, yy, "#ffffff", 1, "center"); yy += 8; }
-      for (const l of it.rows) { text(l, W / 2, yy, "#cccccc", 1, "center"); yy += 7; }
-    } else {
-      ctx.fillStyle = cabMix(col, "#000000", 0.8); ctx.fillRect(x0 + 2, y, it.artW, it.h - 2);
-      if (it.fr) {
-        const img = guideFrame(it), k = it.k;
-        ctx.drawImage(img, Math.round(x0 + 2 + it.artW / 2 - img.width * k / 2), Math.round(y + (it.h - 2) / 2 - img.height * k / 2), img.width * k, img.height * k);
-      }
-      const tx = x0 + it.artW + 8;
-      text(it.c.name, tx, y + 1, col);
-      if (it.c.pts) text(it.c.pts, x0 + GUIDE_W - 6, y + 1, "#ffffff", 1, "right");
-      it.rows.forEach((l, j) => text(l, tx, y + 9 + j * 7, "#cccccc"));
+const guideFrame = o => o.fr[Math.floor(time * (o.c.fps || 4)) % o.fr.length];
+// the game's drawCards, on the hub's canvas
+function drawManCards(cards, col, B) {
+  const colOf = o => o.c.col || col;
+  const bosses = cards.filter(o => o.c.boss), rest = cards.filter(o => !o.c.boss);
+  let y = B.y + 2;
+  for (const o of bosses) {                       // bosses: big, animated, gently bobbing
+    if (o.fr) {
+      const img = guideFrame(o), big = rest.length || bosses.length > 1 ? 56 : 110;
+      const k = Math.max(1, Math.min(8, Math.floor((B.w - 20) / img.width), Math.floor(big / img.height)));
+      const bw = img.width * k, bh = img.height * k, bx = Math.round(W / 2 - bw / 2);
+      const bob = Math.round(Math.sin(time * 3) * 2);
+      ctx.globalAlpha = 0.14 + 0.08 * Math.sin(time * 5); ctx.fillStyle = colOf(o); ctx.fillRect(bx - 4, y + 2, bw + 8, bh + 4); ctx.globalAlpha = 1;
+      ctx.drawImage(img, bx, y + 4 + bob, bw, bh);
+      y += bh + 12;
     }
+    text(o.c.name, W / 2, y, colOf(o), 2, "center"); y += 12;
+    if (o.c.pts) { text(o.c.pts, W / 2, y, "#ffffff", 1, "center"); y += 8; }
+    for (const l of wrapAll(o.c.lines, 52)) { text(l, W / 2, y, "#cccccc", 1, "center"); y += 7; }
+    y += 6;
+  }
+  const n = rest.length;
+  if (!n) return;
+  // one art column for the page, wide enough for the widest picture
+  const artW = Math.max(40, ...rest.map(o => o.fr ? o.fr[0].width * manKOf(o.c, o.fr[0]) + 6 : 0));
+  const room = B.y + B.h - y;
+  const chars = Math.floor((B.w - artW - 10) / 4);
+  const hOf = o => Math.max(28, 7 + wrapAll(o.c.lines, chars).length * 7 + 4, o.fr ? o.fr[0].height * manKOf(o.c, o.fr[0]) + 6 : 0);
+  const total = rest.reduce((t, o) => t + hOf(o), 0);
+  const gap = Math.max(2, Math.min(10, Math.floor((room - total) / n)));
+  for (const o of rest) {
+    const h = hOf(o);
+    ctx.fillStyle = cabMix(colOf(o), "#000000", 0.8); ctx.fillRect(B.x + 2, y, artW, h - 2);
+    if (o.fr) {
+      const img = guideFrame(o), k = manKOf(o.c, o.fr[0]);
+      ctx.drawImage(img, Math.round(B.x + 2 + artW / 2 - img.width * k / 2), Math.round(y + (h - 2) / 2 - img.height * k / 2), img.width * k, img.height * k);
+    }
+    const tx = B.x + artW + 8;
+    text(o.c.name, tx, y + 1, colOf(o));
+    if (o.c.pts) text(o.c.pts, B.x + B.w - 2, y + 1, "#ffffff", 1, "right");
+    wrapAll(o.c.lines, chars).forEach((l, j) => text(l, tx, y + 9 + j * 7, "#cccccc"));
+    y += h + gap;
   }
 }
-const maxInfoScroll = g => Math.max(0, guideLayout(g).h - (INFO_BOTTOM - INFO_TOP));
+function drawManual(g) {
+  const pages = manPages(g), n = pages.length, B = manBox(), col = g.color;
+  manPage = clamp(manPage, 0, Math.max(0, n - 1));
+  const pg = pages[manPage] || { title: "HOW TO PLAY", rows: [] };
+  // title bar
+  ctx.fillStyle = cabMix(col, "#000000", 0.82); ctx.fillRect(B.x, B.top, B.w, MAN_BAR - 1);
+  ctx.fillStyle = col; ctx.fillRect(B.x, B.top + MAN_BAR - 1, B.w, 1);
+  text(pg.title || "HOW TO PLAY", W / 2, B.top + 6, "#ffffff", 1, "center");
+  // the page
+  if (pg.rows) {
+    let y = B.y + 2;
+    for (const r of pg.rows) {
+      if (r.head) { text(r.head, B.x + 2, y, col); ctx.fillStyle = cabMix(col, "#000000", 0.5); ctx.fillRect(B.x + 2, y + 6, textWidth(r.head), 1); y += 9; }
+      else if (r.gap) y += r.gap;
+      else { text(r.t, B.x + 2, y, "#ffffff"); y += 7; }
+    }
+  } else if (pg.cards) drawManCards(pg.cards, col, B);
+  // footer: page arrows and dots
+  const fy = B.y + B.h + 2;
+  ctx.fillStyle = col; ctx.fillRect(B.x, fy, B.w, 1);
+  button(B.x + 2, fy + 4, 52, 18, "< PREV", col, false);
+  button(B.x + B.w - 54, fy + 4, 52, 18, "NEXT >", col, false);
+  if (manPage === 0) { ctx.fillStyle = "rgba(0,0,0,0.7)"; ctx.fillRect(B.x + 2, fy + 4, 52, 18); }
+  if (manPage >= n - 1) { ctx.fillStyle = "rgba(0,0,0,0.7)"; ctx.fillRect(B.x + B.w - 54, fy + 4, 52, 18); }
+  const dw = Math.min(10, Math.floor(100 / Math.max(1, n)));
+  for (let i = 0; i < n; i++) { ctx.fillStyle = i === manPage ? "#ffffff" : cabMix(col, "#000000", 0.4); ctx.fillRect(Math.round(W / 2 - n * dw / 2 + i * dw + 1), fy + 8, dw - 3, 3); }
+  text((manPage + 1) + "/" + n, W / 2, fy + 15, "#888888", 1, "center");
+}
+function turnPage(d) {
+  const n = manPages(GAMES[sel]).length, to = clamp(manPage + d, 0, n - 1);
+  if (to !== manPage) { manPage = to; sfx.move(); }
+}
+function manualTap(q) {
+  const B = manBox(), fy = B.y + B.h + 2;
+  if (q.y >= fy) { if (q.x < W / 2 - 30) turnPage(-1); else if (q.x > W / 2 + 30) turnPage(1); return; }
+  if (q.y >= B.top && q.y < fy) turnPage(q.x > W / 2 ? 1 : -1);   // right half: next, left half: back
+}
 
 // ---------- update ----------
 function update(dt) {
@@ -1835,21 +1892,11 @@ function drawInfo(p) {
   text("HI " + (best != null ? String(best).padStart(6, "0") : "------"), 52, 38, g.color2);
 
   // tabs
-  ["HOW TO", "SCORES", "WORLD", "ACHIEVEMENTS"].forEach((t, i) => button(12 + i * 55, 48, 51, 9, t, g.color, tab === i));
+  ["HOW TO", "SCORES", "WORLD", "ACHIEVEMENTS"].forEach((t, i) => button(12 + i * 55, 47, 51, 12, t, g.color, tab === i));
 
   panel(8, INFO_TOP - 1, W - 16, INFO_BOTTOM - INFO_TOP + 4);
   if (tab === 0) {
-    ctx.save();
-    ctx.beginPath(); ctx.rect(8, INFO_TOP + 1, W - 16, INFO_BOTTOM - INFO_TOP); ctx.clip();
-    drawGuide(g, INFO_TOP + 1 - Math.round(infoScroll));
-    ctx.restore();
-    if (maxInfoScroll(g) > 0) {                   // scroll bar
-      const trackH = INFO_BOTTOM - INFO_TOP;
-      const barH = Math.max(10, trackH * trackH / (trackH + maxInfoScroll(g)));
-      const barY = INFO_TOP + 1 + (trackH - barH) * (infoScroll / maxInfoScroll(g));
-      ctx.fillStyle = "#333"; ctx.fillRect(W - 11, INFO_TOP + 1, 2, trackH);
-      ctx.fillStyle = g.color; ctx.fillRect(W - 11, Math.round(barY), 2, Math.round(barH));
-    }
+    drawManual(g);
   } else if (tab === 2) {
     drawWorld(g);
   } else if (tab === 3) {
@@ -1868,10 +1915,9 @@ function drawInfo(p) {
     if (!sc.length) text("NO SCORES YET. GO SET ONE!", W / 2, INFO_BOTTOM - 14, "#cccccc", 1, "center");
   }
 
-  // bottom buttons
-  button(12, 230 + DH, 72, 18, "< BACK", "#cccccc", false);
+  // PLAY, alone on the bottom row (the arrow at the top left goes back)
   const blink = Math.floor(time * 2) % 2 === 0;
-  button(92, 230 + DH, 136, 18, "PLAY >", g.color, blink);
+  button(12, 230 + DH, W - 24, 21, "PLAY >", g.color, blink);
 }
 
 function drawWorld(g) {
@@ -1999,9 +2045,10 @@ function handleTap(q) {
       for (let i = 0; i < GAMES.length; i++)
         if (inBox(q, tileX(i), tileY(i), tileW(), tileH())) { openInfo(i); return; }
   } else if (screen === "info") {
-    if ((q.y < 18 && q.x < 26) || inBox(q, 8, 226 + DH, 80, 30)) { backToList(); return; }
-    if (inBox(q, 88, 226 + DH, 152, 30)) { launch(); return; }
-    if (q.y >= 44 && q.y < 58) { const t = Math.floor((q.x - 10) / 55); if (t >= 0 && t < 4) setTab(t); return; }
+    if (q.y < 18 && q.x < 26) { backToList(); return; }
+    if (inBox(q, 8, 227 + DH, W - 16, 29)) { launch(); return; }
+    if (q.y >= 44 && q.y < 61) { const t = Math.floor((q.x - 10) / 55); if (t >= 0 && t < 4) setTab(t); return; }
+    if (tab === 0) { manualTap(q); return; }
     if (tab === 2 && LEADERBOARD_URL && inBox(q, 8, INFO_BOTTOM - 10, W - 16, 14)) { if (player) openProfile(); else openName(); return; }
     if (tab === 2) {                             // tap a name on the world board to see that player
       const i = Math.floor((q.y - (INFO_TOP + 19)) / 14), e = (worldBook[GAMES[sel].id] || [])[i];
@@ -2016,7 +2063,7 @@ function handleTap(q) {
 window.addEventListener("pointerdown", e => {
   unlockAudio();
   const q = toLogical(e.clientX, e.clientY);
-  ptr = { id: e.pointerId, x: e.clientX, y: e.clientY, start: q, moved: 0, acc: 0 };
+  ptr = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, start: q, moved: 0, acc: 0 };
 }, { passive: false });
 window.addEventListener("pointermove", e => {
   if (!ptr || e.pointerId !== ptr.id) return;
@@ -2034,16 +2081,16 @@ window.addEventListener("pointermove", e => {
     return;
   }
   if (screen === "list") { scrollTarget = clamp(scrollTarget - dy, 0, maxListScroll()); scrollY = scrollTarget; }
-  else if (screen === "info" && tab === 0) infoScroll = clamp(infoScroll - dy, 0, maxInfoScroll(GAMES[sel]));
   else if (screen === "profile") pScroll = clamp(pScroll - dy, 0, maxPScroll());
 });
 const endPtr = e => {
   unlockAudio();
   if (!ptr || e.pointerId !== ptr.id) return;
   const wasTap = ptr.moved < TAP_SLOP && e.type === "pointerup";
-  const q = ptr.start;
+  const q = ptr.start, r = cvs.getBoundingClientRect(), dx = (ptr.x - ptr.sx) * W / r.width;
   ptr = null;
   if (wasTap) handleTap(q);
+  else if (screen === "info" && tab === 0 && Math.abs(dx) > 24) turnPage(dx < 0 ? 1 : -1);   // swipe to turn pages
 };
 window.addEventListener("pointerup", endPtr);
 window.addEventListener("pointercancel", endPtr);
@@ -2051,9 +2098,10 @@ window.addEventListener("touchend", unlockAudio);
 document.addEventListener("touchmove", e => e.preventDefault(), { passive: false });
 document.addEventListener("gesturestart", e => e.preventDefault());
 document.addEventListener("contextmenu", e => e.preventDefault());
+let wheelAcc = 0;
 window.addEventListener("wheel", e => {
   if (screen === "list") scrollTarget = clamp(scrollTarget + e.deltaY * 0.3, 0, maxListScroll());
-  else if (screen === "info" && tab === 0) infoScroll = clamp(infoScroll + e.deltaY * 0.3, 0, maxInfoScroll(GAMES[sel]));
+  else if (screen === "info" && tab === 0) { wheelAcc += e.deltaY; if (Math.abs(wheelAcc) > 80) { turnPage(Math.sign(wheelAcc)); wheelAcc = 0; } }
   else if (screen === "profile") pScroll = clamp(pScroll + e.deltaY * 0.3, 0, maxPScroll());
 }, { passive: true });
 
@@ -2098,8 +2146,8 @@ window.addEventListener("keydown", e => {
     else if (c === "Enter" || c === "Space") launch();
     else if (c === "ArrowLeft" || c === "KeyA") setTab(tab - 1);
     else if (c === "ArrowRight" || c === "KeyD") setTab(tab + 1);
-    else if ((c === "ArrowUp" || c === "KeyW") && tab === 0) infoScroll = clamp(infoScroll - 16, 0, maxInfoScroll(GAMES[sel]));
-    else if ((c === "ArrowDown" || c === "KeyS") && tab === 0) infoScroll = clamp(infoScroll + 16, 0, maxInfoScroll(GAMES[sel]));
+    else if ((c === "ArrowUp" || c === "KeyW") && tab === 0) turnPage(-1);
+    else if ((c === "ArrowDown" || c === "KeyS") && tab === 0) turnPage(1);
   }
 });
 // coming back from a game (Safari keeps the old page in memory): re-read scores
@@ -2264,7 +2312,7 @@ function cabLayout() {
   if (CAB.fill) {                                // stretch the screen down to the bottom edge
     const h = land ? 256 : Math.max(256, Math.floor((ah - 2 * bez - 2 * pad) / s));
     if (h !== H) { H = h; cvs.height = H; ctx.imageSmoothingEnabled = false; }
-    DH = H - 256; INFO_BOTTOM = 222 + DH; P_BOTTOM = 222 + DH;
+    DH = H - 256; INFO_BOTTOM = 224 + DH; P_BOTTOM = 222 + DH;
   }
   const gw = Math.round(W * s), gh = Math.round(H * s);
   const x = Math.round(sL + (aw - gw) / 2);
