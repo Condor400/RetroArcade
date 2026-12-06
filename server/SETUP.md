@@ -72,10 +72,16 @@ for your initials, each game posts its score at game over, and each game's
   `ACHIEVEMENTS` list and the hub's `awards`). Once that merges into `main`,
   Cloudflare deploys it by itself.
   Scores for unknown games are refused.
-- **Limits** (all in the Worker's settings at the top): scores must be believable
-  for the time played, initials are 3 letters A–Z, and one device can post at most
-  30 scores per 10 minutes. Nobody can fully stop a determined cheater in a browser
-  game, so this is meant for a board shared with friends.
+- **Anti-cheat is OFF for now** (`ANTI_CHEAT = false` at the top of the Worker,
+  since 2026-12-06). Set it to `true` and merge to switch it all back on: scores
+  must then be believable for the time played (each game's `maxRate`/`grace` cap,
+  games up to 4 hours), one device can post at most 30 scores per 10 minutes,
+  a player can earn at most 20 achievements a day, and achievements need their
+  minimum score and play time.
+- **Always checked**, whatever the switch: known game id, initials are 3 letters
+  A–Z, scores are whole positive numbers, and the profile key, so nobody can post
+  under someone else's profile. Nobody can fully stop a determined cheater in a
+  browser game, so this is meant for a board shared with friends.
 - **Free plan:** 100,000 requests and 100,000 database writes a day — far more
   than a group of friends will use.
 

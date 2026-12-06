@@ -16,6 +16,12 @@
    ========================================================= */
 
 // ---------- settings ----------
+// Anti-cheat switch. false = off: no points-per-second caps, no 4-hour game
+// limit, no posting or unlock rate limits, and achievements are taken as the
+// phone reports them. The caps below stay in place: set true to switch it all
+// back on. Always on either way: known game ids, 3-letter A-Z initials, whole
+// positive scores, and the profile key check (nobody can post as someone else).
+const ANTI_CHEAT = false;
 // Sites allowed to use the board from a browser.
 const ALLOWED_ORIGINS = ["https://condor400.github.io"];
 // Every game the board accepts. A score must be no more than
@@ -239,9 +245,12 @@ async function submit(req, env) {
   const good = [];
   for (const e of body.scores.slice(0, MAX_PER_POST)) {
     const s = Number(e && e.s), secs = Number(e && e.secs);
-    if (!Number.isInteger(s) || s <= 0 || s > rules.max) continue;
-    if (!Number.isFinite(secs) || secs < 1 || secs > MAX_PLAY_SECS) continue;
-    if (s > rules.grace + rules.maxRate * secs) continue;      // too many points for the time played
+    if (!Number.isSafeInteger(s) || s <= 0) continue;
+    if (!Number.isFinite(secs) || secs < 0 || secs > 1e9) continue;   // plain data sanity
+    if (ANTI_CHEAT) {
+      if (s > rules.max || secs < 1 || secs > MAX_PLAY_SECS) continue;
+      if (s > rules.grace + rules.maxRate * secs) continue;    // too many points for the time played
+    }
     let t = Number(e.t);
     if (!Number.isFinite(t) || t > now + 60000 || t < now - 60 * 86400000) t = now;
     const z = clampInt(Number(e.z), -900, 900, 0);             // the phone's time zone, in minutes
@@ -251,11 +260,14 @@ async function submit(req, env) {
   if (!good.length) return json(req, 422, { error: "no believable scores", accepted: 0 });
 
   const who = await deviceTag(req);
-  const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM scores WHERE who = ? AND created > ?")
-    .bind(who, now - RATE_WINDOW_MIN * 60000).first();
-  const room = RATE_MAX - ((recent && recent.n) || 0);
-  if (room <= 0) return json(req, 429, { error: "slow down" });
-  const keep = good.slice(0, room);
+  let keep = good;
+  if (ANTI_CHEAT) {
+    const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM scores WHERE who = ? AND created > ?")
+      .bind(who, now - RATE_WINDOW_MIN * 60000).first();
+    const room = RATE_MAX - ((recent && recent.n) || 0);
+    if (room <= 0) return json(req, 429, { error: "slow down" });
+    keep = good.slice(0, room);
+  }
 
   const ops = [];
   const ins = env.DB.prepare("INSERT INTO scores (game, name, score, secs, created, who, pid) VALUES (?, ?, ?, ?, ?, ?, ?)");
@@ -275,7 +287,7 @@ async function submit(req, env) {
       "INSERT OR IGNORE INTO unlocks (pid, game, ach, created, score, secs) VALUES (?, ?, ?, ?, ?, ?)");
     const today = await env.DB.prepare("SELECT COUNT(*) AS n FROM unlocks WHERE pid = ? AND created > ?")
       .bind(me.id, now - 86400000).first();
-    let unlockRoom = UNLOCKS_PER_DAY - ((today && today.n) || 0);
+    let unlockRoom = ANTI_CHEAT ? UNLOCKS_PER_DAY - ((today && today.n) || 0) : Infinity;
     const defs = ACHIEVEMENTS[body.game] || {};
     for (const e of keep) {
       ops.push(statOp.bind(me.id, body.game, e.secs, e.s, now));
@@ -287,7 +299,8 @@ async function submit(req, env) {
       for (const id of Object.keys(defs)) if (["bronze", "silver", "gold"].includes(id) && e.s >= defs[id][0]) wanted.push(id);
       for (const id of new Set(wanted)) {
         const [minScore, minSecs] = defs[id];
-        if (e.s < minScore || e.secs < minSecs || unlockRoom <= 0) continue;
+        if (ANTI_CHEAT && (e.s < minScore || e.secs < minSecs)) continue;
+        if (unlockRoom <= 0) continue;
         ops.push(unlockOp.bind(me.id, body.game, id, now, e.s, e.secs));
         unlocked.push(id); unlockRoom--;
       }
