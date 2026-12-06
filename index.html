@@ -38,9 +38,11 @@
    ========================================================= */
 
 // ---------- tunable settings ----------
-const GRID_COLS = 3;             // game tiles per row on the home screen
+const GRID_COLS = 3;             // game tiles per row on a short screen (landscape, iPad landscape)
+const GRID_COLS_TALL = 2;        // game tiles per row when the screen is tall (phone/iPad portrait)
+const TALL_H = 320;              // logical screen height from which the grid uses GRID_COLS_TALL
 const GRID_X = 10;               // left/right margin of the game grid (px)
-const TILE_H = 82;               // height of one game tile (px)
+const TILE_H = 82;               // least height of one game tile (px); tiles grow to fill the screen
 const TILE_GAP = 5;              // space between tiles, across and down (px)
 const LIST_TOP = 68;             // where the game grid starts (px)
 const PALETTE_SECONDS = 6;       // the logo/background palette changes this often
@@ -71,7 +73,7 @@ const POST_MAX = 5;              // best queued scores posted per game per sync
    - relic:  the prize shown on the trophy case of whoever holds the world record
    - oldScoreKey (optional): a save key the game used before the arcade.* pattern
    Games are listed in the order they appear here. */
-const GAMES = [
+const ALL_GAMES = [
   {
     id: "spore-storm",
     title: "Spore Storm",
@@ -311,6 +313,7 @@ const GAMES = [
   },
   {
     id: "turf-thunder",
+    shelved: true,          // offline for now: delete this line (and move the file back to games/) to bring it back
     title: "Turf Thunder",
     file: "games/turf-thunder.html",
     blurb: "Pick a play, dodge the defense, punch it in.",
@@ -349,6 +352,7 @@ const GAMES = [
   },
   {
     id: "burrow-bound",
+    shelved: true,          // offline for now: delete this line (and move the file back to games/) to bring it back
     title: "Burrow Bound",
     file: "games/burrow-bound.html",
     blurb: "Hop a bunny across traffic and river to its burrows.",
@@ -389,6 +393,8 @@ const GAMES = [
     ],
   },
 ];
+// shelved games stay in ALL_GAMES but are hidden everywhere in the hub
+const GAMES = ALL_GAMES.filter(g => !g.shelved);
 
 // ---------- canvas ----------
 const CELL = 8;
@@ -642,7 +648,7 @@ const AVATARS = [
 ];
 // arcade trophies: the board decides who has them (ids must match the Worker)
 const TROPHIES = [
-  { id: "rookie", name: "COIN-OP ROOKIE", desc: "PLAY ALL 6 GAMES", colors: { A: "#c88a00", B: "#ffd23f" },
+  { id: "rookie", name: "COIN-OP ROOKIE", desc: "PLAY ALL " + GAMES.length + " GAMES", colors: { A: "#c88a00", B: "#ffd23f" },
     rows: ["..AAAAA..", ".ABBBBBA.", "ABBAAABBA", "ABAABAABA", "ABAABAABA", "ABAABAABA", "ABBAAABBA", ".ABBBBBA.", "..AAAAA.."] },
   { id: "regular", name: "REGULAR", desc: "PLAY ON 7 DIFFERENT DAYS", colors: { A: "#cccccc", B: "#ff4f4f", W: "#ffffff", K: "#555555" },
     rows: [".A.....A.", "BBBBBBBBB", "BBBBBBBBB", "WWWWWWWWW", "WKWKWKWKW", "WWWWWWWWW", "WKWKWKWBW", "WWWWWWWWW", "WWWWWWWWW"] },
@@ -1078,16 +1084,19 @@ for (let i = 0; i < STAR_COUNT; i++) stars.push({ x: Math.random() * W, y: 8 + M
 
 const pal = () => PALETTES[Math.floor(time / PALETTE_SECONDS) % PALETTES.length];
 const listViewH = () => H - LIST_TOP - 14;
-const TILE_W = Math.floor((W - 2 * GRID_X - (GRID_COLS - 1) * TILE_GAP) / GRID_COLS);
-const gridRows = () => Math.ceil(GAMES.length / GRID_COLS);
-const maxListScroll = () => Math.max(0, gridRows() * (TILE_H + TILE_GAP) - TILE_GAP - listViewH());
+// the grid fills the space under the logo: fewer, taller columns on a tall screen
+const gridCols = () => (H >= TALL_H ? GRID_COLS_TALL : GRID_COLS);
+const tileW = () => Math.floor((W - 2 * GRID_X - (gridCols() - 1) * TILE_GAP) / gridCols());
+const gridRows = () => Math.ceil(GAMES.length / gridCols());
+const tileH = () => Math.max(TILE_H, Math.floor((listViewH() - (gridRows() - 1) * TILE_GAP) / gridRows()));
+const maxListScroll = () => Math.max(0, gridRows() * (tileH() + TILE_GAP) - TILE_GAP - listViewH());
 
 function selectGame(i) {
   sel = clamp(i, 0, GAMES.length - 1);
   // keep the selected tile's row on screen
-  const top = Math.floor(sel / GRID_COLS) * (TILE_H + TILE_GAP);
+  const top = Math.floor(sel / gridCols()) * (tileH() + TILE_GAP);
   if (top < scrollTarget) scrollTarget = top;
-  if (top + TILE_H > scrollTarget + listViewH()) scrollTarget = top + TILE_H - listViewH();
+  if (top + tileH() > scrollTarget + listViewH()) scrollTarget = top + tileH() - listViewH();
   scrollTarget = clamp(scrollTarget, 0, maxListScroll());
 }
 function openInfo(i) { selectGame(i); screen = "info"; tab = 0; infoScroll = 0; refreshScores(); sfx.open(); }
@@ -1206,8 +1215,12 @@ function drawStars(p) {
 }
 
 // top-left corner of game tile i in the grid (scrolls with the list)
-function tileX(i) { return GRID_X + (i % GRID_COLS) * (TILE_W + TILE_GAP); }
-function tileY(i) { return LIST_TOP + Math.floor(i / GRID_COLS) * (TILE_H + TILE_GAP) - Math.round(scrollY); }
+function tileX(i) {   // a short last row is centered
+  const cols = gridCols(), row = Math.floor(i / cols), inRow = Math.min(cols, GAMES.length - row * cols);
+  const shift = Math.floor((cols - inRow) * (tileW() + TILE_GAP) / 2);
+  return GRID_X + shift + (i % cols) * (tileW() + TILE_GAP);
+}
+function tileY(i) { return LIST_TOP + Math.floor(i / gridCols()) * (tileH() + TILE_GAP) - Math.round(scrollY); }
 
 // achievements earned per game, re-read from saves about once a second
 let awardBook = {}, awardStamp = -1;
@@ -1220,42 +1233,42 @@ function awardsGot(g) {
 }
 
 function drawTile(g, i, p) {
-  const x = tileX(i), y = tileY(i), w = TILE_W, cx = x + Math.floor(w / 2);
+  const x = tileX(i), y = tileY(i), w = tileW(), h = tileH(), cx = x + Math.floor(w / 2);
   const lit = i === sel;
-  panel(x, y, w, TILE_H);
-  frameRect(x, y, w, TILE_H, lit && Math.floor(time * 4) % 2 === 0 ? "#ffffff" : g.color);
-  if (lit) frameRect(x + 1, y + 1, w - 2, TILE_H - 2, g.color);
-  // icon at 4x, bobbing gently on the selected tile
-  const bob = lit ? Math.round(Math.sin(time * 5)) : 0;
-  ctx.drawImage(iconSprite(g), cx - 16, y + 5 + bob, 32, 32);
+  panel(x, y, w, h);
+  frameRect(x, y, w, h, lit && Math.floor(time * 4) % 2 === 0 ? "#ffffff" : g.color);
+  if (lit) frameRect(x + 1, y + 1, w - 2, h - 2, g.color);
   // world-record holder: a little gold crown in the corner
   if (myRelic(g) === "held") {
     ctx.fillStyle = "#ffd23f";
     ctx.fillRect(x + w - 10, y + 4, 7, 3); ctx.fillRect(x + w - 10, y + 2, 1, 2); ctx.fillRect(x + w - 7, y + 2, 1, 2); ctx.fillRect(x + w - 4, y + 2, 1, 2);
   }
-  // title: one line if it fits, else one word per line
-  const lines = textWidth(g.title) <= w - 6 ? [g.title] : wrap(g.title, Math.floor((w - 5) / 4));
-  const ty = lines.length > 1 ? y + 42 : y + 46;
-  lines.slice(0, 2).forEach((l, k) => text(l, cx, ty + k * 7, g.color, 1, "center"));
+  // sizes grow with the tile: icon 4x..10x, text 1x or 2x
+  const k = clamp(Math.floor(Math.min(w - 16, h * 0.42) / 8), 4, 10), isz = k * 8;
+  const ts = w >= 96 && h >= 100 ? 2 : 1;
+  const lines = (textWidth(g.title, ts) <= w - 6 ? [g.title] : wrap(g.title, Math.floor((w - 5) / (4 * ts)))).slice(0, 2);
   const best = (scoreBook[g.id] || [])[0];
-  text("HI " + (best != null ? String(best).padStart(6, "0") : "------"), cx, y + 60, g.color2, 1, "center");
+  const hi = "HI " + (best != null ? String(best).padStart(6, "0") : "------");
+  const hs = textWidth(hi, ts) <= w - 6 ? ts : 1;
+  const ps = ts === 2 ? 5 : 3;                                     // achievement pip size
+  const titleH = lines.length * 5 * ts + (lines.length - 1) * 2 * ts;
+  const body = isz + titleH + 5 * hs + ps;
+  const gap = clamp(Math.floor((h - body) / 5), 3, 6 * ts);
+  let ty = y + Math.floor((h - body - 3 * gap) / 2);
+  // icon, bobbing gently on the selected tile
+  const bob = lit ? Math.round(Math.sin(time * 5) * (ts === 2 ? 2 : 1)) : 0;
+  ctx.drawImage(iconSprite(g), cx - isz / 2, ty + bob, isz, isz);
+  ty += isz + gap;
+  lines.forEach((l, n) => text(l, cx, ty + n * 7 * ts, g.color, ts, "center"));
+  ty += titleH + gap;
+  text(hi, cx, ty, g.color2, hs, "center");
+  ty += 5 * hs + gap;
   // achievement pips: one per award, lit when earned
-  const n = g.awards.length, got = awardsGot(g), pw = n * 4 - 1;
-  for (let k = 0; k < n; k++) {
-    ctx.fillStyle = k < got ? g.color2 : "#333333";
-    ctx.fillRect(cx - Math.floor(pw / 2) + k * 4, y + 71, 3, 3);
+  const n = g.awards.length, got = awardsGot(g), pw = n * (ps + 1) - 1;
+  for (let m = 0; m < n; m++) {
+    ctx.fillStyle = m < got ? g.color2 : "#333333";
+    ctx.fillRect(cx - Math.floor(pw / 2) + m * (ps + 1), ty, ps, ps);
   }
-}
-
-// empty slots at the end of the last row
-function drawSoonTile(i, p) {
-  const x = tileX(i), y = tileY(i), w = TILE_W, cx = x + Math.floor(w / 2);
-  ctx.fillStyle = "#333333";
-  for (let k = 0; k < w; k += 4) { ctx.fillRect(x + k, y, 2, 1); ctx.fillRect(x + k, y + TILE_H - 1, 2, 1); }
-  for (let k = 0; k < TILE_H; k += 4) { ctx.fillRect(x, y + k, 1, 2); ctx.fillRect(x + w - 1, y + k, 1, 2); }
-  text("?", cx, y + 20, Math.floor(time * 1.5 + i) % 2 ? "#444444" : "#666666", 3, "center");
-  text("COMING", cx, y + 50, "#555555", 1, "center");
-  text("SOON", cx, y + 57, "#555555", 1, "center");
 }
 
 function drawList(p) {
@@ -1267,11 +1280,10 @@ function drawList(p) {
 
   ctx.save();
   ctx.beginPath(); ctx.rect(0, LIST_TOP - 2, W, listViewH() + 4); ctx.clip();
-  const slots = gridRows() * GRID_COLS;
-  for (let i = 0; i < slots; i++) {
+  for (let i = 0; i < GAMES.length; i++) {
     const y = tileY(i);
-    if (y > H || y + TILE_H < LIST_TOP - 2) continue;
-    if (i < GAMES.length) drawTile(GAMES[i], i, p); else drawSoonTile(i, p);
+    if (y > H || y + tileH() < LIST_TOP - 2) continue;
+    drawTile(GAMES[i], i, p);
   }
   ctx.restore();
 
@@ -1474,7 +1486,7 @@ function handleTap(q) {
     }
     if (q.y >= LIST_TOP - 2 && q.y < LIST_TOP + listViewH() + 2)
       for (let i = 0; i < GAMES.length; i++)
-        if (inBox(q, tileX(i), tileY(i), TILE_W, TILE_H)) { openInfo(i); return; }
+        if (inBox(q, tileX(i), tileY(i), tileW(), tileH())) { openInfo(i); return; }
   } else if (screen === "info") {
     if ((q.y < 18 && q.x < 26) || inBox(q, 8, 226 + DH, 80, 30)) { backToList(); return; }
     if (inBox(q, 88, 226 + DH, 152, 30)) { launch(); return; }
@@ -1562,10 +1574,11 @@ window.addEventListener("keydown", e => {
   if (screen === "list") {
     if (c === "KeyN" && LEADERBOARD_URL) { openName(); return; }
     if (c === "KeyY" && LEADERBOARD_URL) { if (player) openProfile(); else openName(); return; }
-    const step = { ArrowUp: -GRID_COLS, KeyW: -GRID_COLS, ArrowDown: GRID_COLS, KeyS: GRID_COLS, ArrowLeft: -1, KeyA: -1, ArrowRight: 1, KeyD: 1 }[c];
+    const cols = gridCols();
+    const step = { ArrowUp: -cols, KeyW: -cols, ArrowDown: cols, KeyS: cols, ArrowLeft: -1, KeyA: -1, ArrowRight: 1, KeyD: 1 }[c];
     if (step) {
       let to = sel + step;
-      if (step === GRID_COLS && to >= GAMES.length && Math.floor(sel / GRID_COLS) < gridRows() - 1) to = GAMES.length - 1;   // down onto a short last row
+      if (step === cols && to >= GAMES.length && Math.floor(sel / cols) < gridRows() - 1) to = GAMES.length - 1;   // down onto a short last row
       if (to >= 0 && to < GAMES.length) { selectGame(to); sfx.move(); }
     }
     else if (c === "Enter" || c === "Space") openInfo(sel);
