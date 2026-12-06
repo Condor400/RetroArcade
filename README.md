@@ -12,7 +12,9 @@ games/                one self-contained .html file per game
   dusk-defender.html  Dusk Defender: hold the moon against a marching swarm, mini-bosses and the Gloam Mother
   vortex-vanguard.html Vortex Vanguard: break a diving swarm, dodge snare beams, win back wingmates
   meteor-mayhem.html  Meteor Mayhem: spin, thrust and shatter drifting meteors while dodging alien raiders
-  burrow-bound.html   Burrow Bound: hop a bunny across traffic and a river of logs and lily leaves into its burrows
+_shelved/             games taken offline for now (GitHub Pages doesn't serve folders starting with _)
+  burrow-bound.html   Burrow Bound (Frogger-style)
+  turf-thunder.html   Turf Thunder (football)
 scriptable/           Scriptable launcher that opens the hub on iPhone/iPad
 server/               the shared world high-score board (Cloudflare Worker + D1)
   leaderboard-worker.js
@@ -46,3 +48,10 @@ with the player's initials (`arcade.player`, set in the hub) and saves the top 1
 posted (offline, or no initials yet) wait in the outbox; the hub or the game posts them later.
 The board's address goes in `LEADERBOARD_URL` at the top of `index.html` and of each game.
 See `server/SETUP.md` to set the board up.
+
+## Shelved games
+
+A shelved game is kept ready but hidden. To bring one back:
+1. Move its file from `_shelved/` to `games/`.
+2. In `index.html`, delete the `shelved: true` line from its GAMES entry.
+3. In `server/leaderboard-worker.js`, delete `shelved: true` from its GAMES entry (its scores and achievements were kept).

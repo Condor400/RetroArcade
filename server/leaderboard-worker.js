@@ -20,6 +20,8 @@
 const ALLOWED_ORIGINS = ["https://condor400.github.io"];
 // Every game the board accepts. A score must be no more than
 // maxRate points per second of play plus a head start of grace points.
+// shelved: true = the game is offline for now; its scores are kept, but
+// "every game" trophies only count the live games. Delete the flag to restore.
 const GAMES = {
   "spore-storm": { max: 5000000, maxRate: 400, grace: 5000 },
   "hive-heist":  { max: 5000000, maxRate: 600, grace: 10000 },
@@ -27,8 +29,8 @@ const GAMES = {
   "prism-pounder": { max: 5000000, maxRate: 200, grace: 10000 },
   "vortex-vanguard": { max: 5000000, maxRate: 500, grace: 15000 },
   "meteor-mayhem": { max: 5000000, maxRate: 300, grace: 5000 },
-  "turf-thunder": { max: 5000000, maxRate: 800, grace: 20000 },
-  "burrow-bound": { max: 5000000, maxRate: 200, grace: 5000 },
+  "turf-thunder": { max: 5000000, maxRate: 800, grace: 20000, shelved: true },
+  "burrow-bound": { max: 5000000, maxRate: 200, grace: 5000, shelved: true },
 };
 // Each game's achievements: id -> [least score, least seconds of play] the
 // game it was earned in must show. Must match the ids in each game file.
@@ -373,11 +375,11 @@ async function editProfile(req, env) {
 
 // arcade trophies, worked out here from what the board has accepted
 function trophies(unlocks, stats, dayCount, relicsHeld) {
-  const games = Object.keys(GAMES);
+  const games = Object.keys(GAMES).filter(g => !GAMES[g].shelved);   // live games only
   const has = (g, a) => unlocks.some(u => u.game === g && u.ach === a);
   const played = games.filter(g => stats.some(s => s.game === g && s.plays > 0)).length;
   const secs = stats.reduce((n, s) => n + s.secs, 0);
-  const count = unlocks.filter(u => GAMES[u.game]).length;
+  const count = unlocks.filter(u => games.includes(u.game)).length;
   const total = games.reduce((n, g) => n + Object.keys(ACHIEVEMENTS[g] || {}).length, 0);
   const shelf = tier => games.every(g => has(g, tier));
   const t = [];
