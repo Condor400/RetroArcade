@@ -1136,9 +1136,41 @@ function launch() {
 // Open another page of the arcade. In Scriptable the launcher script watches
 // window.arcadeWant and opens the file itself (its web view won't follow links
 // between local files); in Safari the normal link does the job.
+// ---------- auto-update ----------
+// Phones can keep an old copy of this page. When the hub opens or comes back
+// to the front, it fetches a fresh copy and compares its script with the one
+// running; if they differ it reloads, but only on a quiet screen (never during
+// a launch, name entry or profile settings). Games aren't touched: they keep
+// their version until you're back here, and every game link asks for a fresh copy.
+const UPDATE_GAP = 30;           // seconds between update checks
+let updateURL = null, updateAt = -1e9;
+function hashText(t) { let h = 2166136261; for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); return (h >>> 0).toString(36); }
+const myScript = () => { const sc = document.querySelector("script:not([src])"); return sc ? sc.textContent : ""; };
+async function checkHubUpdate() {
+  const now = Date.now() / 1000;
+  if (updateURL || now - updateAt < UPDATE_GAP || location.protocol === "file:") return;
+  updateAt = now;
+  try {
+    const r = await fetch(location.pathname + "?check=" + Date.now(), { cache: "no-store" });
+    if (!r.ok) return;
+    const doc = new DOMParser().parseFromString(await r.text(), "text/html");
+    const sc = doc.querySelector("script:not([src])");
+    if (!sc) return;
+    const fresh = hashText(sc.textContent);
+    if (fresh !== hashText(myScript())) updateURL = location.pathname + "?v=" + fresh + location.hash;
+  } catch (e) {}
+}
+function applyHubUpdate() {
+  if (!updateURL || document.hidden) return;
+  const quiet = screen === "list" || screen === "info" || (screen === "profile" && ptab !== 2);
+  if (quiet) { const u = updateURL; updateURL = null; try { location.replace(u); } catch (e) {} }
+}
+
 function openPage(path) {
   window.arcadeWant = path;
-  try { location.href = path; } catch (e) {}
+  // a new address each minute, so the phone fetches the latest version of the game
+  const fresh = path.indexOf("games/") === 0 ? path + "?v=" + Math.floor(Date.now() / 60000).toString(36) : path;
+  try { location.href = fresh; } catch (e) {}
 }
 
 // ---------- how-to-play layout ----------
@@ -1593,7 +1625,10 @@ window.addEventListener("keydown", e => {
 });
 // coming back from a game (Safari keeps the old page in memory): re-read scores
 window.addEventListener("pageshow", () => { refreshScores(); if (screen === "launch") screen = "info"; syncWorld(true); });
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { refreshScores(); syncWorld(false); } });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { refreshScores(); syncWorld(false); checkHubUpdate(); } });
+window.addEventListener("pageshow", e => { if (e.persisted) checkHubUpdate(); });
+checkHubUpdate();
+setInterval(applyHubUpdate, 1000);
 window.addEventListener("online", () => syncWorld(true));
 
 // ---------- Home Screen icon (generated from the game icons) ----------
