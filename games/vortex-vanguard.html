@@ -453,6 +453,11 @@ const ACHIEVEMENTS = [
   {id:"perfect", name:"PERFECT RUN", desc:"HIT EVERY TARGET IN A BONUS RUN"},
   {id:"clean", name:"UNTOUCHED", desc:"CLEAR A WAVE WITHOUT LOSING A SHIP"},
   {id:"wave12", name:"EYE OF THE STORM", desc:"REACH WAVE 12"},
+  {id:"fanfare", name:"FAN FARE", desc:"10 KILLS DURING ONE FAN FORMATION"},
+  {id:"chain", name:"CHAIN REACTION", desc:"5 KILLS WITHIN 1 SECOND"},
+  {id:"streak3", name:"FLAWLESS FLIGHT", desc:"CLEAR 3 WAVES IN A ROW WITHOUT LOSING A SHIP"},
+  {id:"streak5", name:"STORM RIDER", desc:"CLEAR 5 WAVES IN A ROW WITHOUT LOSING A SHIP"},
+  {id:"wave20", name:"BEYOND THE VORTEX", desc:"REACH WAVE 20"},
 ];
 const UNLOCK_KEY = "arcade." + GAME_ID + ".unlocks";
 const ACH_TOAST_SECS = 2.8;
@@ -526,6 +531,7 @@ let isBonus = false, bonusHits = 0, bonusTotal = 0, bonusT = 0;
 let clearing = false, clearTimer = 0, bannerText = "", bannerText2 = "", bannerTimer = 0;
 let beamSndT = 0, beamSndFlip = false;
 let touchDX = 0, ptr = null;
+let cleanRun = 0, fanRun = 0, killTimes = [];   // achievement counters: clean waves in a row, kills during a Fan, recent kills
 let rank = 0, fanCharges = FAN_START, fanKills = 0, fanTime = 0, mirrorTime = 0, mirrorCd = 0, dived = false;
 const keys = {};
 
@@ -895,7 +901,12 @@ function hitEnemy(e) {
   const p = pal();
   if (e.hp > 1) { e.hp--; sfx.hurt(); return; }
   e.alive = false;
-  if (e.mode !== "flyby") chargeFan(e.kind === 2 ? 3 : 1);
+  if (e.mode !== "flyby") {
+    chargeFan(e.kind === 2 ? 3 : 1);
+    if (fanTime > 0 && ++fanRun >= 10) unlock("fanfare");
+    killTimes = killTimes.filter(t => time - t < 1); killTimes.push(time);
+    if (killTimes.length >= 5) unlock("chain");
+  }
   const col = [p.mite, p.lan, p.war][e.kind];
   if (e.mode === "flyby") {
     bonusHits++; addScore(100);
@@ -1036,7 +1047,7 @@ function chargeFan(n) {
 const canAct = () => state === "play" && ship.alive && !paused && !clearing;
 function useFan() {
   if (!canAct() || fanCharges <= 0 || fanTime > 0) return;
-  fanCharges--; fanTime = FAN_SECS; sfx.fanUp();
+  fanCharges--; fanTime = FAN_SECS; fanRun = 0; sfx.fanUp();
 }
 function useMirror() {
   if (!canAct() || mirrorCd > 0 || mirrorTime > 0) return;
@@ -1096,7 +1107,7 @@ function startGame() {
   score = 0; lives = START_LIVES; wave = 1; nextLife = EXTRA_LIFE_EVERY; isBest = false;
   ship = { x: W / 2 - 6, alive: true, inv: 0 }; wing = { L: false, R: false, LL: false, RR: false };
   bolts = []; cores = []; rescues = []; particles = []; popups = []; vortexFx = [];
-  rank = 0; fanCharges = FAN_START; fanKills = 0; fanTime = 0; mirrorTime = 0; mirrorCd = 0;
+  rank = 0; cleanRun = 0; killTimes = []; fanCharges = FAN_START; fanKills = 0; fanTime = 0; mirrorTime = 0; mirrorCd = 0;
   capture = null; paused = false; readyTimer = 0; fireCd = 0;
   state = "play";
   spawnWave();
@@ -1111,6 +1122,7 @@ function respawnShip() {
 function shipLost() {
   achStat.died = 1;
   if (rank > 0) { rank--; popup(W / 2, SHIP_Y - 20, "RANK " + rank); }
+  cleanRun = 0;
   lives--;
   if (lives <= 0) gameOver(); else respawnShip();
 }
@@ -1194,6 +1206,9 @@ function update(dt) {
         clearTimer = 2; const notes = [];
         if (!achStat.died) {                                // a clean wave: rank up and a new wingmate
           unlock("clean");
+          cleanRun++;
+          if (cleanRun >= 3) unlock("streak3");
+          if (cleanRun >= 5) unlock("streak5");
           if (rank < RANK_MAX) { rank++; notes.push("RANK " + rank); setTimeout(sfx.rankUp, 300); }
           if (addWingmate()) notes.push("WINGMATE");
         }
@@ -1203,7 +1218,7 @@ function update(dt) {
       }
     } else {
       clearTimer -= dt;
-      if (clearTimer <= 0) { wave++; achStat.died = 0; if (wave >= 12) unlock("wave12"); spawnWave(); }
+      if (clearTimer <= 0) { wave++; achStat.died = 0; if (wave >= 12) unlock("wave12"); if (wave >= 20) unlock("wave20"); spawnWave(); }
     }
   }
 }
@@ -1950,13 +1965,13 @@ const MENU = {
     const lv = lost ? lives - 1 : lives;
     if (lv <= 0) return null;
     return { score, lives: lv, wave: clearing ? wave + 1 : wave, nextLife, wingL: !!wing.L, wingR: !!wing.R, wingLL: !!wing.LL, wingRR: !!wing.RR,
-      rank: lost ? Math.max(0, rank - 1) : rank, fan: fanCharges, fanKills, mirrorCd: Math.ceil(mirrorCd) };
+      rank: lost ? Math.max(0, rank - 1) : rank, run: lost ? 0 : cleanRun, fan: fanCharges, fanKills, mirrorCd: Math.ceil(mirrorCd) };
   },
   load: s => {
     startGame();
     score = s.score; lives = s.lives; wave = s.wave; nextLife = s.nextLife;
     wing = { L: !!s.wingL, R: !!s.wingR, LL: !!s.wingLL, RR: !!s.wingRR };
-    rank = clamp(s.rank | 0, 0, RANK_MAX); fanCharges = clamp(s.fan == null ? FAN_START : s.fan | 0, 0, FAN_MAX);
+    rank = clamp(s.rank | 0, 0, RANK_MAX); cleanRun = Math.max(0, s.run | 0); fanCharges = clamp(s.fan == null ? FAN_START : s.fan | 0, 0, FAN_MAX);
     fanKills = clamp(s.fanKills | 0, 0, FAN_KILLS - 1); mirrorCd = clamp(+s.mirrorCd || 0, 0, MIRROR_RECHARGE);
     clampShip();
     spawnWave();
@@ -2377,9 +2392,19 @@ const ACH_ICON = ["..#..", ".###.", "#####", ".###.", ".#.#."];
 function drawAchPage(col) {
   const got = ACHIEVEMENTS.filter(a => unlocked[a.id]).length;
   menuFrame("ACHIEVEMENTS " + got + "/" + ACHIEVEMENTS.length, col);
-  const rh = 27;
-  ACHIEVEMENTS.forEach((a, i) => {
-    const y = SUB.y + 19 + i * rh, has = !!unlocked[a.id];
+  const rh = 27, per = achPerPage(), pages = Math.ceil(ACHIEVEMENTS.length / per);
+  mnu.page = clamp(mnu.page, 0, pages - 1);
+  if (pages > 1) {                                  // more than fit: pages with arrows at the bottom
+    const fy = SUB.y + SUB.h - 20;
+    mButton(SUB.x + 6, fy, 52, 16, "< PREV", col, false);
+    mButton(SUB.x + SUB.w - 58, fy, 52, 16, "NEXT >", col, false);
+    if (mnu.page === 0) { mg.fillStyle = "rgba(0,0,0,0.7)"; mg.fillRect(SUB.x + 6, fy, 52, 16); }
+    if (mnu.page >= pages - 1) { mg.fillStyle = "rgba(0,0,0,0.7)"; mg.fillRect(SUB.x + SUB.w - 58, fy, 52, 16); }
+    mText((mnu.page + 1) + "/" + pages, W / 2, fy + 6, "#888888", 1, "center");
+  }
+  ACHIEVEMENTS.slice(mnu.page * per, mnu.page * per + per).forEach((a, k) => {
+    const i = mnu.page * per + k;
+    const y = SUB.y + 19 + k * rh, has = !!unlocked[a.id];
     mBox(SUB.x + 6, y, SUB.w - 12, rh - 3, has ? "#ffd23f" : "#444444", has ? "#1a1400" : "#000000");
     const sc = 2, ix = SUB.x + 11, iy = y + 7;
     mg.fillStyle = has ? (Math.floor(mnu.t * 3 + i) % 6 ? "#ffd23f" : "#ffffff") : "#333333";
@@ -2639,6 +2664,15 @@ function menuTap(q) {
   if (v === "board") boardTap(q);
   else if (v === "set") setTap(q);
   else if (v === "pad") padTap(q);
+  else if (v === "ach") achTap(q);
+}
+// the achievements page shows 8 to a page, or 7 and page arrows when a game has more
+const achPerPage = () => ACHIEVEMENTS.length > 8 ? 7 : 8;
+function achTap(q) {
+  const pages = Math.ceil(ACHIEVEMENTS.length / achPerPage());
+  if (pages < 2) return;
+  if (q.x > W / 2 && mnu.page < pages - 1) { mnu.page++; menuBeep(900); }
+  else if (q.x <= W / 2 && mnu.page > 0) { mnu.page--; menuBeep(700); }
 }
 window.addEventListener("pointerdown", e => {
   try { unlockAudio(); } catch (err) {}
@@ -2683,6 +2717,7 @@ window.addEventListener("keydown", e => {
     if ((e.code === "ArrowRight" || e.code === "KeyD" || e.code === "Space") && mnu.page < n - 1) mnu.page++;
     if ((e.code === "ArrowLeft" || e.code === "KeyA") && mnu.page > 0) mnu.page--;
   } else if (v === "board" && (e.code === "ArrowLeft" || e.code === "ArrowRight")) mnu.tab = 1 - mnu.tab;
+  else if (v === "ach" && (e.code === "ArrowLeft" || e.code === "ArrowRight")) achTap({ x: e.code === "ArrowRight" ? W : 0, y: 0 });
 }, true);
 mnu.save = menuReadSave();
 if (mnu.save) menuOpen("resume");

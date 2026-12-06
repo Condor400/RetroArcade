@@ -421,6 +421,11 @@ const ACHIEVEMENTS = [
   {id:"clean", name:"HOLD THE LINE", desc:"CLEAR A WAVE WITHOUT LOSING A LIFE"},
   {id:"twinboss", name:"TWIN TAKEDOWN", desc:"DOWN A MINI-BOSS WITH TWIN SHOT"},
   {id:"wave10", name:"LONG NIGHT", desc:"REACH WAVE 10"},
+  {id:"moonstrike", name:"MOONSTRIKE", desc:"DESTROY 8 INVADERS WITH ONE MOONFALL"},
+  {id:"skewer", name:"SKEWERED", desc:"ONE LANCER BOLT DESTROYS 3 INVADERS"},
+  {id:"streak3", name:"STEADY WATCH", desc:"CLEAR 3 WAVES IN A ROW WITHOUT LOSING A LIFE"},
+  {id:"streak5", name:"UNBROKEN LINE", desc:"CLEAR 5 WAVES IN A ROW WITHOUT LOSING A LIFE"},
+  {id:"wave20", name:"ENDLESS DUSK", desc:"REACH WAVE 20"},
 ];
 const UNLOCK_KEY = "arcade." + GAME_ID + ".unlocks";
 const ACH_TOAST_SECS = 2.8;
@@ -493,6 +498,7 @@ let cometTimer = COMET_MIN, twinkleTimer = 0, pulseTimer = 0, pulseIdx = 0;
 let clearing = false, clearTimer = 0, bannerText = "", bannerText2 = "", bannerTimer = 0;
 let dieTimer = 0, goTimer = 0;
 let touchDX = 0, ptr = null;
+let cleanRun = 0;                       // waves in a row cleared without losing a life
 let rank = 0, moonCharges = MOONFALL_START, moonKills = 0, moonBeam = null;
 let orbTime = 0, orbCd = 0, shipSafe = 0;
 let turrets = [];                       // rock indexes that carry a turret: { rock, t }
@@ -831,11 +837,11 @@ function updateShip(dt) {
     if (twinTime > 0) {
       if (myBolts() <= MAX_TWIN_BOLTS - 2) {
         const pierce = rank >= 1 ? LANCE_PIERCE : 1;
-        bolts.push({ x: ship.x + 1, y: SHIP_Y + 2, w: 2, twin: true, pierce }, { x: ship.x + 12, y: SHIP_Y + 2, w: 2, twin: true, pierce });
+        bolts.push({ x: ship.x + 1, y: SHIP_Y + 2, w: 2, twin: true, pierce, kills: 0 }, { x: ship.x + 12, y: SHIP_Y + 2, w: 2, twin: true, pierce, kills: 0 });
         fireCooldown = TWIN_FIRE_GAP; sfx.twin(); waveShots += 2;
       }
     } else if (myBolts() < RANK_BOLTS[rank]) {
-      bolts.push({ x: ship.x + 7, y: SHIP_Y - 4, w: 1, twin: false, pierce: rank >= 1 ? LANCE_PIERCE : 1 });
+      bolts.push({ x: ship.x + 7, y: SHIP_Y - 4, w: 1, twin: false, pierce: rank >= 1 ? LANCE_PIERCE : 1, kills: 0 });
       fireCooldown = RANK_FIRE_GAP[rank]; sfx.fire(); waveShots++;
     }
   }
@@ -867,7 +873,7 @@ function boltHit(b) {
       e.lastBolt = b;                               // a piercing bolt hits each invader once
       e.hp--;
       if (e.hp > 0) { e.flash = 0.12; sfx.hurt(); }
-      else killInv(e);
+      else { killInv(e); if (!b.turret && ++b.kills >= 3) unlock("skewer"); }
       b.pierce = (b.pierce || 1) - 1;
       return b.pierce <= 0;
     }
@@ -908,7 +914,7 @@ const canAct = () => state === "play" && ship.alive && !paused && !clearing;
 function useMoonfall() {
   if (!canAct() || moonCharges <= 0 || moonBeam) return;
   moonCharges--;
-  moonBeam = { x: ship.x + 7, t: MOONFALL_SECS, hitMini: false, hitEyes: [] };
+  moonBeam = { x: ship.x + 7, t: MOONFALL_SECS, hitMini: false, hitEyes: [], kills: 0 };
   sfx.moonfall();
 }
 function updateMoonBeam(dt) {
@@ -917,7 +923,7 @@ function updateMoonBeam(dt) {
   m.t -= dt;
   m.x = ship.alive ? ship.x + 7 : m.x;
   const x0 = m.x - MOONFALL_HALF, x1 = m.x + MOONFALL_HALF;
-  for (const e of inv) if (e.alive && invX(e) + 12 > x0 && invX(e) < x1) killInv(e);
+  for (const e of inv) if (e.alive && invX(e) + 12 > x0 && invX(e) < x1) { killInv(e); if (++m.kills >= 8) unlock("moonstrike"); }
   for (const s of shots) if (s.x > x0 && s.x < x1) { s.dead = true; explode(s.x, s.y, "#ffffff", 3, 20); }
   for (const s of shardlets) if (s.x + 5 > x0 && s.x < x1) { s.dead = true; addScore(POINTS.shardlet); popup(s.x + 2, s.y, POINTS.shardlet); explode(s.x + 2, s.y + 2, pal().shard, 6, 30); }
   if (mini && !m.hitMini && mini.x + mini.w > x0 && mini.x < x1) { m.hitMini = true; hitMini(MOONFALL_BOSS_DMG); }
@@ -1038,6 +1044,7 @@ function killShip(force) {
   ship.alive = false; state = "dying"; dieTimer = 1.6; achStat.died = 1;
   orbTime = 0; moonBeam = null;
   if (rank > 0) { rank--; popup(ship.x + 7, SHIP_Y - 10, "RANK " + rank); }
+  cleanRun = 0;
   explode(ship.x + 7, SHIP_Y + 6, "#ffffff", 30, 60);
   explode(ship.x + 7, SHIP_Y + 6, pal().acc, 20, 40);
   twinTime = 0; bolts = []; capsule = null;
@@ -1047,7 +1054,7 @@ function startGame() {
   playStart = Date.now(); worldBest = loadWorldBest(); resetAchievements();
   score = 0; lives = START_LIVES; wave = 1; nextLife = EXTRA_LIFE_EVERY; isBest = false;
   particles = []; popups = []; booms = []; paused = false; clearing = false; twinTime = 0; capsule = null;
-  rank = 0; moonCharges = MOONFALL_START; moonKills = 0; moonBeam = null; orbTime = 0; orbCd = 0; shipSafe = 0; turrets = [];
+  rank = 0; cleanRun = 0; moonCharges = MOONFALL_START; moonKills = 0; moonBeam = null; orbTime = 0; orbCd = 0; shipSafe = 0; turrets = [];
   ship = { x: W / 2 - 7, alive: true };
   spawnWave();
   state = "play";
@@ -1116,6 +1123,9 @@ function update(dt) {
       clearing = true; clearTimer = 2.2; sfx.clear(); shots = []; accText = ""; bannerText2 = "";
       if (!achStat.died) {                          // a clean wave: weapon rank up and a new turret
         unlock("clean");
+        cleanRun++;
+        if (cleanRun >= 3) unlock("streak3");
+        if (cleanRun >= 5) unlock("streak5");
         const notes = [];
         if (rank < RANK_MAX) { rank++; notes.push("RANK " + rank); setTimeout(sfx.rankUp, 400); }
         if (addTurret()) notes.push("NEW TURRET");
@@ -1125,7 +1135,7 @@ function update(dt) {
       const bonus = ACCURACY_BONUS.find(([a]) => acc >= a);
       if (bonus) { addScore(bonus[1]); accText = "ACCURACY " + Math.round(acc * 100) + "%  +" + bonus[1]; }
     }
-    else { clearTimer -= dt; if (clearTimer <= 0) { clearing = false; wave++; achStat.died = 0; if (wave >= 10) unlock("wave10"); spawnWave(); } }
+    else { clearTimer -= dt; if (clearTimer <= 0) { clearing = false; wave++; achStat.died = 0; if (wave >= 10) unlock("wave10"); if (wave >= 20) unlock("wave20"); spawnWave(); } }
   }
 }
 
@@ -1888,12 +1898,12 @@ const MENU = {
     const lv = state === "dying" ? lives - 1 : lives;
     if (lv <= 0) return null;
     return { score, lives: lv, wave: clearing ? wave + 1 : wave, nextLife, twin: Math.round(twinTime),
-      rank: state === "dying" ? Math.max(0, rank - 1) : rank, moon: moonCharges, moonKills, orbCd: Math.ceil(orbCd), turrets: turrets.map(t => t.rock) };
+      rank: state === "dying" ? Math.max(0, rank - 1) : rank, run: state === "dying" ? 0 : cleanRun, moon: moonCharges, moonKills, orbCd: Math.ceil(orbCd), turrets: turrets.map(t => t.rock) };
   },
   load: s => {
     startGame();
     score = s.score; lives = s.lives; wave = s.wave; nextLife = s.nextLife; twinTime = s.twin || 0;
-    rank = clamp(s.rank | 0, 0, RANK_MAX); moonCharges = clamp(s.moon == null ? MOONFALL_START : s.moon | 0, 0, MOONFALL_MAX);
+    rank = clamp(s.rank | 0, 0, RANK_MAX); cleanRun = Math.max(0, s.run | 0); moonCharges = clamp(s.moon == null ? MOONFALL_START : s.moon | 0, 0, MOONFALL_MAX);
     moonKills = clamp(s.moonKills | 0, 0, MOONFALL_KILLS - 1); orbCd = clamp(+s.orbCd || 0, 0, ORB_RECHARGE);
     turrets = (Array.isArray(s.turrets) ? s.turrets : []).filter(i => i >= 0 && i < 4).slice(0, TURRET_MAX).map(rock => ({ rock, t: 1 }));
     spawnWave();
@@ -2298,9 +2308,19 @@ const ACH_ICON = ["..#..", ".###.", "#####", ".###.", ".#.#."];
 function drawAchPage(col) {
   const got = ACHIEVEMENTS.filter(a => unlocked[a.id]).length;
   menuFrame("ACHIEVEMENTS " + got + "/" + ACHIEVEMENTS.length, col);
-  const rh = 27;
-  ACHIEVEMENTS.forEach((a, i) => {
-    const y = SUB.y + 19 + i * rh, has = !!unlocked[a.id];
+  const rh = 27, per = achPerPage(), pages = Math.ceil(ACHIEVEMENTS.length / per);
+  mnu.page = clamp(mnu.page, 0, pages - 1);
+  if (pages > 1) {                                  // more than fit: pages with arrows at the bottom
+    const fy = SUB.y + SUB.h - 20;
+    mButton(SUB.x + 6, fy, 52, 16, "< PREV", col, false);
+    mButton(SUB.x + SUB.w - 58, fy, 52, 16, "NEXT >", col, false);
+    if (mnu.page === 0) { mg.fillStyle = "rgba(0,0,0,0.7)"; mg.fillRect(SUB.x + 6, fy, 52, 16); }
+    if (mnu.page >= pages - 1) { mg.fillStyle = "rgba(0,0,0,0.7)"; mg.fillRect(SUB.x + SUB.w - 58, fy, 52, 16); }
+    mText((mnu.page + 1) + "/" + pages, W / 2, fy + 6, "#888888", 1, "center");
+  }
+  ACHIEVEMENTS.slice(mnu.page * per, mnu.page * per + per).forEach((a, k) => {
+    const i = mnu.page * per + k;
+    const y = SUB.y + 19 + k * rh, has = !!unlocked[a.id];
     mBox(SUB.x + 6, y, SUB.w - 12, rh - 3, has ? "#ffd23f" : "#444444", has ? "#1a1400" : "#000000");
     const sc = 2, ix = SUB.x + 11, iy = y + 7;
     mg.fillStyle = has ? (Math.floor(mnu.t * 3 + i) % 6 ? "#ffd23f" : "#ffffff") : "#333333";
@@ -2560,6 +2580,15 @@ function menuTap(q) {
   if (v === "board") boardTap(q);
   else if (v === "set") setTap(q);
   else if (v === "pad") padTap(q);
+  else if (v === "ach") achTap(q);
+}
+// the achievements page shows 8 to a page, or 7 and page arrows when a game has more
+const achPerPage = () => ACHIEVEMENTS.length > 8 ? 7 : 8;
+function achTap(q) {
+  const pages = Math.ceil(ACHIEVEMENTS.length / achPerPage());
+  if (pages < 2) return;
+  if (q.x > W / 2 && mnu.page < pages - 1) { mnu.page++; menuBeep(900); }
+  else if (q.x <= W / 2 && mnu.page > 0) { mnu.page--; menuBeep(700); }
 }
 window.addEventListener("pointerdown", e => {
   try { unlockAudio(); } catch (err) {}
@@ -2604,6 +2633,7 @@ window.addEventListener("keydown", e => {
     if ((e.code === "ArrowRight" || e.code === "KeyD" || e.code === "Space") && mnu.page < n - 1) mnu.page++;
     if ((e.code === "ArrowLeft" || e.code === "KeyA") && mnu.page > 0) mnu.page--;
   } else if (v === "board" && (e.code === "ArrowLeft" || e.code === "ArrowRight")) mnu.tab = 1 - mnu.tab;
+  else if (v === "ach" && (e.code === "ArrowLeft" || e.code === "ArrowRight")) achTap({ x: e.code === "ArrowRight" ? W : 0, y: 0 });
 }, true);
 mnu.save = menuReadSave();
 if (mnu.save) menuOpen("resume");

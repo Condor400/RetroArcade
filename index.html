@@ -68,7 +68,7 @@ const POST_MAX = 5;              // best queued scores posted per game per sync
    - how to play: the HOW TO tab shows the game's own HOW TO PLAY pages, from
              GUIDES below. (A game with no guide yet can carry howTo: lines of
              instructions, where a line starting with "#" is a heading.)
-   - awards: the game's 8 achievements (ids must match the game file and the
+   - awards: the game's achievements, 8 or more (ids must match the game file and the
              Worker); badges carry the score that earns them
    - relic:  the prize shown on the trophy case of whoever holds the world record
    - oldScoreKey (optional): a save key the game used before the arcade.* pattern
@@ -92,6 +92,11 @@ const ALL_GAMES = [
       { id: "wave10", name: "DEEP WOODS", desc: "REACH WAVE 10" },
       { id: "spores", name: "WEED WHACKER", desc: "BLAST 500 MUSHROOMS IN ONE GAME" },
       { id: "extra", name: "SECOND WIND", desc: "EARN AN EXTRA LIFE" },
+      { id: "seedstorm", name: "SEED STORM", desc: "DESTROY 10 CRAWLER PARTS DURING ONE SEEDSHOT" },
+      { id: "frenzy", name: "BUG FRENZY", desc: "DESTROY 6 CRAWLER PARTS WITHIN 2 SECONDS" },
+      { id: "streak3", name: "GREEN THUMB", desc: "CLEAR 3 WAVES IN A ROW WITHOUT LOSING A LIFE" },
+      { id: "streak5", name: "EVERGREEN", desc: "CLEAR 5 WAVES IN A ROW WITHOUT LOSING A LIFE" },
+      { id: "wave20", name: "HEART OF THE WOODS", desc: "REACH WAVE 20" },
     ],
     relic: { name: "GOLDEN SPORE CAP",
       rows: ["...AAAA...", ".AAAWAAAA.", "AAWAAAAWAA", "AAAAAAAAAA", "AAAAWAAAAA", ".BBBBBBBB.", "...SSSS...", "...SSSS...", "...SSSS...", "..SSSSSS.."],
@@ -136,6 +141,11 @@ const ALL_GAMES = [
       { id: "clean", name: "HOLD THE LINE", desc: "CLEAR A WAVE WITHOUT LOSING A LIFE" },
       { id: "twinboss", name: "TWIN TAKEDOWN", desc: "DOWN A MINI-BOSS WITH TWIN SHOT" },
       { id: "wave10", name: "LONG NIGHT", desc: "REACH WAVE 10" },
+      { id: "moonstrike", name: "MOONSTRIKE", desc: "DESTROY 8 INVADERS WITH ONE MOONFALL" },
+      { id: "skewer", name: "SKEWERED", desc: "ONE LANCER BOLT DESTROYS 3 INVADERS" },
+      { id: "streak3", name: "STEADY WATCH", desc: "CLEAR 3 WAVES IN A ROW WITHOUT LOSING A LIFE" },
+      { id: "streak5", name: "UNBROKEN LINE", desc: "CLEAR 5 WAVES IN A ROW WITHOUT LOSING A LIFE" },
+      { id: "wave20", name: "ENDLESS DUSK", desc: "REACH WAVE 20" },
     ],
     relic: { name: "EYE OF THE GLOAM MOTHER",
       rows: ["....AAAA....", "..AABBBBAA..", ".ABBWWWWBBA.", "ABBWWRRWWBBA", "ABWWRKKRWWBA", "ABBWWRRWWBBA", ".ABBWWWWBBA.", "..AABBBBAA..", "....AAAA...."],
@@ -180,6 +190,11 @@ const ALL_GAMES = [
       { id: "perfect", name: "PERFECT RUN", desc: "HIT EVERY TARGET IN A BONUS RUN" },
       { id: "clean", name: "UNTOUCHED", desc: "CLEAR A WAVE WITHOUT LOSING A SHIP" },
       { id: "wave12", name: "EYE OF THE STORM", desc: "REACH WAVE 12" },
+      { id: "fanfare", name: "FAN FARE", desc: "10 KILLS DURING ONE FAN FORMATION" },
+      { id: "chain", name: "CHAIN REACTION", desc: "5 KILLS WITHIN 1 SECOND" },
+      { id: "streak3", name: "FLAWLESS FLIGHT", desc: "CLEAR 3 WAVES IN A ROW WITHOUT LOSING A SHIP" },
+      { id: "streak5", name: "STORM RIDER", desc: "CLEAR 5 WAVES IN A ROW WITHOUT LOSING A SHIP" },
+      { id: "wave20", name: "BEYOND THE VORTEX", desc: "REACH WAVE 20" },
     ],
     relic: { name: "WARDEN CORE",
       rows: ["...AAA...", ".AABBBAA.", ".ABWWWBA.", "ABWWCWWBA", "ABWCCCWBA", "ABWWCWWBA", ".ABWWWBA.", ".AABBBAA.", "...AAA..."],
@@ -1315,8 +1330,9 @@ function flameSprite(frame) {
   if (frame === 2) return makeSprite("flame-out", FLAME[0], flatColors(FLAME[0], "#44445a"));
   return makeSprite("flame" + frame, FLAME[frame], { R: "#ff4f1f", Y: "#ffb02e", W: "#fff2b0" });
 }
-function awardsHeight() { return GAMES.length * AWARD_BLOCK; }
-const AWARD_ROW = 15, AWARD_BLOCK = 14 + 8 * 15 + 6;
+function awardsHeight() { return GAMES.reduce((h, g) => h + awardBlockH(g), 0); }
+const AWARD_ROW = 15;
+const awardBlockH = g => 14 + g.awards.length * AWARD_ROW + 6;      // one game's block: title row, a row per award, gap
 const maxPScroll = () => ptab === 1 ? Math.max(0, awardsHeight() - (P_BOTTOM - P_TOP - 4)) : 0;
 
 function drawProfile(p) {
@@ -1408,7 +1424,7 @@ function drawCase(pr, accent) {
   if (l2) text(l2, W / 2, P_BOTTOM - 6, "#cccccc", 1, "center");
 }
 
-// one game's 8 achievements, top at y
+// one game's achievements, top at y
 function drawAwardBlock(g, unl, y) {
   const got = g.awards.filter(a => unl[a.id]).length;
   drawSprite(iconSprite(g), 13, y, 1);
@@ -1430,9 +1446,11 @@ function drawAwardBlock(g, unl, y) {
 function drawAllAwards(pr) {
   ctx.save();
   ctx.beginPath(); ctx.rect(8, P_TOP + 1, W - 16, P_BOTTOM - P_TOP + 2); ctx.clip();
-  GAMES.forEach((g, i) => {
-    const y = P_TOP + 4 + i * AWARD_BLOCK - Math.round(pScroll);
-    if (y > P_BOTTOM || y + AWARD_BLOCK < P_TOP) return;
+  let top = 0;
+  GAMES.forEach(g => {
+    const y = P_TOP + 4 + top - Math.round(pScroll), bh = awardBlockH(g);
+    top += bh;
+    if (y > P_BOTTOM || y + bh < P_TOP) return;
     drawAwardBlock(g, pr.unlocks(g), y);
   });
   ctx.restore();

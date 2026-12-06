@@ -385,6 +385,11 @@ const ACHIEVEMENTS = [
   {id:"wave10", name:"DEEP WOODS", desc:"REACH WAVE 10"},
   {id:"spores", name:"WEED WHACKER", desc:"BLAST 500 MUSHROOMS IN ONE GAME"},
   {id:"extra", name:"SECOND WIND", desc:"EARN AN EXTRA LIFE"},
+  {id:"seedstorm", name:"SEED STORM", desc:"DESTROY 10 CRAWLER PARTS DURING ONE SEEDSHOT"},
+  {id:"frenzy", name:"BUG FRENZY", desc:"DESTROY 6 CRAWLER PARTS WITHIN 2 SECONDS"},
+  {id:"streak3", name:"GREEN THUMB", desc:"CLEAR 3 WAVES IN A ROW WITHOUT LOSING A LIFE"},
+  {id:"streak5", name:"EVERGREEN", desc:"CLEAR 5 WAVES IN A ROW WITHOUT LOSING A LIFE"},
+  {id:"wave20", name:"HEART OF THE WOODS", desc:"REACH WAVE 20"},
 ];
 const UNLOCK_KEY = "arcade." + GAME_ID + ".unlocks";
 const ACH_TOAST_SECS = 2.8;
@@ -449,6 +454,7 @@ let score = 0, lives = 3, wave = 1, nextLife = EXTRA_LIFE_EVERY;
 let scores = loadScores(), hi = scores[0] || 0, isBest = false;
 const mush = new Map();
 let chains = [], bullets = [], spider = null, flea = null, scorp = null;
+let cleanRun = 0, seedRun = 0, partTimes = [];   // achievement counters: clean waves in a row, parts during a Seedshot, recent part kills
 let rank = 0, seedCharges = SEED_START, seedKills = 0, seedTime = 0;
 let barkTime = 0, barkCd = 0, playerSafe = 0;
 let buddies = [];                     // Sporelings: { side: -1 | 1 }
@@ -627,6 +633,9 @@ function hitTest(b) {
           return true;
         }
         addScore(si === 0 ? 100 : sg.shell ? 20 : 10); chargeSeed(1);
+        if (seedTime > 0 && ++seedRun >= 10) unlock("seedstorm");
+        partTimes = partTimes.filter(t => time - t < 2); partTimes.push(time);
+        if (partTimes.length >= 6) unlock("frenzy");
         addMush(Math.round(p.x / CELL), Math.min(ROWS - 1, Math.round(p.y / CELL)));
         explode(p.x + 4, p.y + 4, pal().worm, 10);
         sfx.seg();
@@ -783,7 +792,7 @@ function chargeSeed(n) {
 const canAct = () => state === "play" && player.alive && !paused && !clearing;
 function useSeedshot() {
   if (!canAct() || seedCharges <= 0 || seedTime > 0) return;
-  seedCharges--; seedTime = SEED_SECS; sfx.seedUp();
+  seedCharges--; seedTime = SEED_SECS; seedRun = 0; sfx.seedUp();
 }
 function useBark() {
   if (!canAct() || barkCd > 0 || barkTime > 0) return;
@@ -850,6 +859,7 @@ function killPlayer() {
   player.alive = false; state = "dying"; dieTimer = 1.4; bullets = []; achStat.died = 1;
   seedTime = 0;
   if (rank > 0) { rank--; popup(player.x + 4, player.y - 8, "RANK " + rank); }
+  cleanRun = 0;
   explode(player.x + 4, player.y + 4, pal().pl, 36, 60);
   explode(player.x + 4, player.y + 4, "#ffffff", 16, 30);
   sfx.death();
@@ -859,7 +869,7 @@ function startGame() {
   score = 0; lives = 3; wave = 1; nextLife = EXTRA_LIFE_EVERY; isBest = false;
   genField();
   spider = flea = scorp = null; bullets = [];
-  rank = 0; seedCharges = SEED_START; seedKills = 0; seedTime = 0; barkTime = 0; barkCd = 0; playerSafe = 0; buddies = [];
+  rank = 0; cleanRun = 0; partTimes = []; seedCharges = SEED_START; seedKills = 0; seedTime = 0; barkTime = 0; barkCd = 0; playerSafe = 0; buddies = [];
   particles = []; popups = [];
   spiderTimer = 4; fleaCheck = 2; scorpTimer = 12; clearing = false; paused = false;
   resetPlayer(); spawnWave();
@@ -944,13 +954,16 @@ function update(dt) {
       clearing = true; clearTimer = 1.4; sfx.wave(); unlock("crawler"); bullets = []; seedTime = 0;
       if (!achStat.died) {                          // a clean wave: rank up and a new Sporeling
         unlock("clean");
+        cleanRun++;
+        if (cleanRun >= 3) unlock("streak3");
+        if (cleanRun >= 5) unlock("streak5");
         const notes = [];
         if (rank < RANK_MAX) { rank++; notes.push("RANK " + rank); setTimeout(sfx.rankUp, 300); }
         if (addBuddy()) notes.push("SPORELING");
         if (notes.length) { bannerText = notes.join("  "); bannerTimer = 1.4; }
       }
     }
-    else { clearTimer -= dt; if (clearTimer <= 0) { clearing = false; wave++; achStat.died = 0; if (wave >= 10) unlock("wave10"); spawnWave(); } }
+    else { clearTimer -= dt; if (clearTimer <= 0) { clearing = false; wave++; achStat.died = 0; if (wave >= 10) unlock("wave10"); if (wave >= 20) unlock("wave20"); spawnWave(); } }
   }
 
   // ambient sound
@@ -1667,14 +1680,14 @@ const MENU = {
     const lv = state === "play" ? lives : lives - 1;      // a life being lost stays lost
     if (lv <= 0) return null;
     return { score, lives: lv, wave, nextLife, mush: [...mush.values()].map(m => [m.c, m.r, m.hp, m.poison ? 1 : 0]),
-      rank: state === "play" ? rank : Math.max(0, rank - 1), seed: seedCharges, seedKills, barkCd: Math.ceil(barkCd), buddies: buddies.length };
+      rank: state === "play" ? rank : Math.max(0, rank - 1), run: state === "play" ? cleanRun : 0, seed: seedCharges, seedKills, barkCd: Math.ceil(barkCd), buddies: buddies.length };
   },
   load: s => {
     startGame();
     score = s.score; lives = s.lives; wave = s.wave; nextLife = s.nextLife;
     mush.clear();
     for (const [c, r, hp, p] of s.mush) mush.set(key(c, r), { c, r, hp, poison: !!p });
-    rank = clamp(s.rank | 0, 0, RANK_MAX); seedCharges = clamp(s.seed == null ? SEED_START : s.seed | 0, 0, SEED_MAX);
+    rank = clamp(s.rank | 0, 0, RANK_MAX); cleanRun = Math.max(0, s.run | 0); seedCharges = clamp(s.seed == null ? SEED_START : s.seed | 0, 0, SEED_MAX);
     seedKills = clamp(s.seedKills | 0, 0, SEED_KILLS - 1); barkCd = clamp(+s.barkCd || 0, 0, BARK_RECHARGE);
     resetPlayer(); spawnWave();
     buddies = [];
@@ -2073,9 +2086,19 @@ const ACH_ICON = ["..#..", ".###.", "#####", ".###.", ".#.#."];
 function drawAchPage(col) {
   const got = ACHIEVEMENTS.filter(a => unlocked[a.id]).length;
   menuFrame("ACHIEVEMENTS " + got + "/" + ACHIEVEMENTS.length, col);
-  const rh = 27;
-  ACHIEVEMENTS.forEach((a, i) => {
-    const y = SUB.y + 19 + i * rh, has = !!unlocked[a.id];
+  const rh = 27, per = achPerPage(), pages = Math.ceil(ACHIEVEMENTS.length / per);
+  mnu.page = clamp(mnu.page, 0, pages - 1);
+  if (pages > 1) {                                  // more than fit: pages with arrows at the bottom
+    const fy = SUB.y + SUB.h - 20;
+    mButton(SUB.x + 6, fy, 52, 16, "< PREV", col, false);
+    mButton(SUB.x + SUB.w - 58, fy, 52, 16, "NEXT >", col, false);
+    if (mnu.page === 0) { mg.fillStyle = "rgba(0,0,0,0.7)"; mg.fillRect(SUB.x + 6, fy, 52, 16); }
+    if (mnu.page >= pages - 1) { mg.fillStyle = "rgba(0,0,0,0.7)"; mg.fillRect(SUB.x + SUB.w - 58, fy, 52, 16); }
+    mText((mnu.page + 1) + "/" + pages, W / 2, fy + 6, "#888888", 1, "center");
+  }
+  ACHIEVEMENTS.slice(mnu.page * per, mnu.page * per + per).forEach((a, k) => {
+    const i = mnu.page * per + k;
+    const y = SUB.y + 19 + k * rh, has = !!unlocked[a.id];
     mBox(SUB.x + 6, y, SUB.w - 12, rh - 3, has ? "#ffd23f" : "#444444", has ? "#1a1400" : "#000000");
     const sc = 2, ix = SUB.x + 11, iy = y + 7;
     mg.fillStyle = has ? (Math.floor(mnu.t * 3 + i) % 6 ? "#ffd23f" : "#ffffff") : "#333333";
@@ -2335,6 +2358,15 @@ function menuTap(q) {
   if (v === "board") boardTap(q);
   else if (v === "set") setTap(q);
   else if (v === "pad") padTap(q);
+  else if (v === "ach") achTap(q);
+}
+// the achievements page shows 8 to a page, or 7 and page arrows when a game has more
+const achPerPage = () => ACHIEVEMENTS.length > 8 ? 7 : 8;
+function achTap(q) {
+  const pages = Math.ceil(ACHIEVEMENTS.length / achPerPage());
+  if (pages < 2) return;
+  if (q.x > W / 2 && mnu.page < pages - 1) { mnu.page++; menuBeep(900); }
+  else if (q.x <= W / 2 && mnu.page > 0) { mnu.page--; menuBeep(700); }
 }
 window.addEventListener("pointerdown", e => {
   try { unlockAudio(); } catch (err) {}
@@ -2379,6 +2411,7 @@ window.addEventListener("keydown", e => {
     if ((e.code === "ArrowRight" || e.code === "KeyD" || e.code === "Space") && mnu.page < n - 1) mnu.page++;
     if ((e.code === "ArrowLeft" || e.code === "KeyA") && mnu.page > 0) mnu.page--;
   } else if (v === "board" && (e.code === "ArrowLeft" || e.code === "ArrowRight")) mnu.tab = 1 - mnu.tab;
+  else if (v === "ach" && (e.code === "ArrowLeft" || e.code === "ArrowRight")) achTap({ x: e.code === "ArrowRight" ? W : 0, y: 0 });
 }, true);
 mnu.save = menuReadSave();
 if (mnu.save) menuOpen("resume");
