@@ -1035,8 +1035,8 @@ function draw() {
     text("STORM", W / 2, 66, p.worm, 4, "center");
     text("A BUG-BLASTING ARCADE GAME", W / 2, 94, "#ffffff", 1, "center");
     if (Math.floor(time * 2) % 2 === 0) text("TOUCH TO PLAY", W / 2, 110, p.hud, 2, "center");
-    text("DRAG ON THE PAD TO MOVE", W / 2, 134, "#cccccc", 1, "center");
-    text("HOLD A FINGER DOWN TO FIRE", W / 2, 142, "#cccccc", 1, "center");
+    text("DRAG ON THE LEFT PAD TO MOVE", W / 2, 134, "#cccccc", 1, "center");
+    text("HOLD THE BUTTON ON THE RIGHT TO FIRE", W / 2, 142, "#cccccc", 1, "center");
     text("SLOTS: 1 SEEDSHOT  2 BARK SHELL", W / 2, 150, "#cccccc", 1, "center");
     text("CLEAN WAVES RAISE YOUR RANK", W / 2, 158, "#cccccc", 1, "center");
     text("TOP SCORES", W / 2, 172, p.cap, 1, "center");
@@ -1190,7 +1190,7 @@ requestAnimationFrame(frame);
 const CAB_DECK_MIN = 0.30;       // portrait: keep at least this share of the height for thumbs
 const CAB = {
   title: "SPORE STORM",
-  pad: { fire: "FIRE", layouts: ["pad", "movefire", "firemove"], slots: 2 },   // touchpad layouts for the CONTROLS page (PAD_LAYOUTS), the first is the default; slots: ability slots by the fire button
+  pad: { fire: "FIRE", layouts: ["movefire", "pad", "firemove"], slots: 2 },   // touchpad layouts for the CONTROLS page (PAD_LAYOUTS), the first is the default; slots: ability slots by the fire button
   ability: i => slotInfo(i),      // 1 Seedshot, 2 Bark shell (see "abilities")
   useAbility: i => useSlot(i),
   seed: 11,
@@ -1687,9 +1687,9 @@ const MENU = {
       "A long bug crawls down through a field of mushrooms. Shoot every part of it to clear the wave.",
       "Hit a body part and it turns into a mushroom, and the bug splits in two. Every piece you miss keeps coming.",
       "#CONTROLS",
-      "Drag on the touchpad to move. Your shooter follows your finger but never sits under it. You can roam the bottom eight rows.",
-      "Hold a finger down to keep firing. Only one shot flies at a time, so close shots fire faster.",
-      "The two small slots are your abilities: 1 SEEDSHOT and 2 BARK SHELL. Tap one to use it.",
+      "Drag on the left half of the touchpad to move. Your shooter follows your finger but never sits under it. You can roam the bottom eight rows.",
+      "Hold the button on the right to keep firing. Only one shot flies at a time, so close shots fire faster. Swap or merge the halves on the CONTROLS page.",
+      "The two small slots above the button are your abilities: 1 SEEDSHOT and 2 BARK SHELL. Tap one to use it.",
       "Keyboard: arrows or WASD, Space fires, 1 and 2 use the abilities, P pauses, Esc opens this menu, M mutes.",
       "#EARN YOUR POWER",
       "Clear a wave without losing a life to raise your weapon RANK (up to 3, shown at the top) and win a Sporeling. Losing a life drops one rank.",

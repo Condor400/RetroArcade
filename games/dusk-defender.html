@@ -1250,8 +1250,8 @@ function draw() {
     const legend = [["horn0", "= 30"], ["cyc0", "= 20"], ["visor0", "= 10"]];
     legend.forEach(([s, t], i) => { ctx.drawImage(sprite(s, p), 64 + i * 40 - 6, 92); text(t, 64 + i * 40 + 8, 94, "#cccccc"); });
     if (Math.floor(time * 2) % 2 === 0) text("TOUCH TO PLAY", W / 2, 110, p.hud, 2, "center");
-    text("DRAG ON THE PAD TO MOVE", W / 2, 130, "#cccccc", 1, "center");
-    text("HOLD A FINGER DOWN TO FIRE", W / 2, 138, "#cccccc", 1, "center");
+    text("DRAG ON THE LEFT PAD TO MOVE", W / 2, 130, "#cccccc", 1, "center");
+    text("HOLD THE BUTTON ON THE RIGHT TO FIRE", W / 2, 138, "#cccccc", 1, "center");
     text("CLEAN WAVES RAISE YOUR RANK AND BUILD TURRETS", W / 2, 146, "#cccccc", 1, "center");
     text("SLOTS: 1 MOONFALL  2 ORB SHIELD", W / 2, 154, "#cccccc", 1, "center");
     text("TOP SCORES", W / 2, 168, p.r2, 1, "center");
