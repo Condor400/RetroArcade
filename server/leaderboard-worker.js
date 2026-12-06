@@ -44,6 +44,7 @@ const ACHIEVEMENTS = {
   "spore-storm": {
     bronze: [10000, 0], silver: [40000, 0], gold: [100000, 0],
     crawler: [100, 5], clean: [300, 20], wave10: [3000, 120], spores: [500, 60], extra: [12000, 0],
+    seedstorm: [100, 10], frenzy: [60, 2], streak3: [1000, 60], streak5: [2000, 120], wave20: [10000, 600],
   },
   "hive-heist": {
     bronze: [10000, 0], silver: [40000, 0], gold: [100000, 0],
@@ -52,6 +53,7 @@ const ACHIEVEMENTS = {
   "dusk-defender": {
     bronze: [5000, 0], silver: [20000, 0], gold: [60000, 0],
     mother: [2000, 90], comet: [300, 10], clean: [600, 20], twinboss: [500, 40], wave10: [4000, 300],
+    moonstrike: [200, 10], skewer: [60, 10], streak3: [2000, 60], streak5: [4000, 120], wave20: [15000, 600],
   },
   "prism-pounder": {
     bronze: [10000, 0], silver: [30000, 0], gold: [80000, 0],
@@ -64,6 +66,7 @@ const ACHIEVEMENTS = {
   "vortex-vanguard": {
     bronze: [20000, 0], silver: [80000, 0], gold: [200000, 0],
     rescue: [1000, 30], wingmates: [2000, 60], perfect: [3000, 60], clean: [1000, 20], wave12: [20000, 400],
+    fanfare: [1000, 10], chain: [500, 5], streak3: [3000, 60], streak5: [6000, 120], wave20: [40000, 600]
   },
   "turf-thunder": {
     bronze: [20000, 0], silver: [75000, 0], gold: [200000, 0],

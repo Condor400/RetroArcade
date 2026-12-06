@@ -2025,9 +2025,19 @@ const ACH_ICON = ["..#..", ".###.", "#####", ".###.", ".#.#."];
 function drawAchPage(col) {
   const got = ACHIEVEMENTS.filter(a => unlocked[a.id]).length;
   menuFrame("ACHIEVEMENTS " + got + "/" + ACHIEVEMENTS.length, col);
-  const rh = 27;
-  ACHIEVEMENTS.forEach((a, i) => {
-    const y = SUB.y + 19 + i * rh, has = !!unlocked[a.id];
+  const rh = 27, per = achPerPage(), pages = Math.ceil(ACHIEVEMENTS.length / per);
+  mnu.page = clamp(mnu.page, 0, pages - 1);
+  if (pages > 1) {                                  // more than fit: pages with arrows at the bottom
+    const fy = SUB.y + SUB.h - 20;
+    mButton(SUB.x + 6, fy, 52, 16, "< PREV", col, false);
+    mButton(SUB.x + SUB.w - 58, fy, 52, 16, "NEXT >", col, false);
+    if (mnu.page === 0) { mg.fillStyle = "rgba(0,0,0,0.7)"; mg.fillRect(SUB.x + 6, fy, 52, 16); }
+    if (mnu.page >= pages - 1) { mg.fillStyle = "rgba(0,0,0,0.7)"; mg.fillRect(SUB.x + SUB.w - 58, fy, 52, 16); }
+    mText((mnu.page + 1) + "/" + pages, W / 2, fy + 6, "#888888", 1, "center");
+  }
+  ACHIEVEMENTS.slice(mnu.page * per, mnu.page * per + per).forEach((a, k) => {
+    const i = mnu.page * per + k;
+    const y = SUB.y + 19 + k * rh, has = !!unlocked[a.id];
     mBox(SUB.x + 6, y, SUB.w - 12, rh - 3, has ? "#ffd23f" : "#444444", has ? "#1a1400" : "#000000");
     const sc = 2, ix = SUB.x + 11, iy = y + 7;
     mg.fillStyle = has ? (Math.floor(mnu.t * 3 + i) % 6 ? "#ffd23f" : "#ffffff") : "#333333";
@@ -2287,6 +2297,15 @@ function menuTap(q) {
   if (v === "board") boardTap(q);
   else if (v === "set") setTap(q);
   else if (v === "pad") padTap(q);
+  else if (v === "ach") achTap(q);
+}
+// the achievements page shows 8 to a page, or 7 and page arrows when a game has more
+const achPerPage = () => ACHIEVEMENTS.length > 8 ? 7 : 8;
+function achTap(q) {
+  const pages = Math.ceil(ACHIEVEMENTS.length / achPerPage());
+  if (pages < 2) return;
+  if (q.x > W / 2 && mnu.page < pages - 1) { mnu.page++; menuBeep(900); }
+  else if (q.x <= W / 2 && mnu.page > 0) { mnu.page--; menuBeep(700); }
 }
 window.addEventListener("pointerdown", e => {
   try { unlockAudio(); } catch (err) {}
@@ -2331,6 +2350,7 @@ window.addEventListener("keydown", e => {
     if ((e.code === "ArrowRight" || e.code === "KeyD" || e.code === "Space") && mnu.page < n - 1) mnu.page++;
     if ((e.code === "ArrowLeft" || e.code === "KeyA") && mnu.page > 0) mnu.page--;
   } else if (v === "board" && (e.code === "ArrowLeft" || e.code === "ArrowRight")) mnu.tab = 1 - mnu.tab;
+  else if (v === "ach" && (e.code === "ArrowLeft" || e.code === "ArrowRight")) achTap({ x: e.code === "ArrowRight" ? W : 0, y: 0 });
 }, true);
 mnu.save = menuReadSave();
 if (mnu.save) menuOpen("resume");
