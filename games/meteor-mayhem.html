@@ -1138,8 +1138,11 @@ requestAnimationFrame(frame);
 // Custom deck (optional): a game can give CAB a deck() that returns null for the
 // touchpad, or { key, title, cols, buttons: [{ label, active, on(), draw(g, x, y, w, h, col) }] }
 // to show a grid of buttons in the touchpad's place (key changes whenever the
-// buttons should be redrawn). A tap on a button calls its on() and never reaches
+// buttons should be redrawn). A tap on a button calls its on(event) and never reaches
 // the game. Call cabDraw() after anything that changes the deck.
+// A button can also give its own spot as fractions of the panel (x, y, w, h),
+// be disabled (drawn dim, taps do nothing), or be passive (drawn only: touches
+// pass through to the game, e.g. a joystick zone).
 const CAB_DECK_MIN = 0.30;       // portrait: keep at least this share of the height for thumbs
 const CAB_ART_SCALE = 2;         // side-art sprites are this many times the backdrop pixel size
 const CAB_GHOST = 0.2;           // how strongly the art shows through the touchpad
@@ -1178,7 +1181,7 @@ window.addEventListener("pointerdown", e => {
   e.stopImmediatePropagation();
   if (!(e.target && e.target.dataset && e.target.dataset.hap)) e.preventDefault();   // a haptic switch must still toggle
   try { unlockAudio(); } catch (err) {}
-  try { b.on(); } catch (err) {}
+  try { b.on(e); } catch (err) {}
   cabDraw();
 }, { capture: true, passive: false });
 function cabDeck() { try { return CAB.deck ? CAB.deck() : null; } catch (e) { return null; } }
@@ -1463,6 +1466,7 @@ function cabDeckDraw(g, deck, padR, th, u, col) {
   if (!btns.length) return;
   const { x: px, y: py, w: pw, h: ph } = padR;
   const ix = px + 6, iy = py + Math.ceil(th / 2) + 4, iw = pw - 12, ih = ph - Math.ceil(th / 2) - 10;
+  if (btns.some(b => b.w)) return cabDeckFree(g, btns, ix, iy, iw, ih, u, col);
   const gap = 3, cell = c => {
     const r = Math.ceil(btns.length / c);
     return { c, r, w: Math.floor((iw - gap * (c - 1)) / c), h: Math.floor((ih - gap * (r - 1)) / r) };
@@ -1487,6 +1491,28 @@ function cabDeckDraw(g, deck, padR, th, u, col) {
     lab.lines.forEach((l, j) => cabText(g, l, Math.round(bx + (bw - cabTextW(l, lab.sc)) / 2), by + bh - lh - 2 + j * 6 * lab.sc, "#ffffff", lab.sc));
     if (b.draw && bh - lh - 8 > 6) { try { b.draw(g, bx + 3, by + 3, bw - 6, bh - lh - 8, col); } catch (e) {} }
     cabButtons.push({ x: bx * u, y: by * u, w: bw * u, h: bh * u, on: b.on || (() => {}) });
+  });
+}
+// deck buttons placed by fractions of the panel
+function cabDeckFree(g, btns, ix, iy, iw, ih, u, col) {
+  const gap = 3;
+  btns.forEach(b => {
+    const bx = Math.round(ix + (b.x || 0) * (iw + gap)), by = Math.round(iy + (b.y || 0) * (ih + gap));
+    const bw = Math.round((b.w || 1) * (iw + gap)) - gap, bh = Math.round((b.h || 1) * (ih + gap)) - gap;
+    if (bw < 8 || bh < 8) return;
+    const edge = b.disabled ? cabMix(col.c, "#000000", 0.7) : b.active ? "#ffffff" : col.c;
+    g.fillStyle = b.disabled ? "#0a0a0a" : b.active ? cabMix(col.c, "#000000", 0.55) : b.passive ? cabMix(col.a, "#000000", 0.84) : "#000000";
+    g.fillRect(bx, by, bw, bh);
+    g.fillStyle = edge;
+    g.fillRect(bx, by, bw, 1); g.fillRect(bx, by + bh - 1, bw, 1); g.fillRect(bx, by, 1, bh); g.fillRect(bx + bw - 1, by, 1, bh);
+    const lab = cabFit([String(b.label || "")], bw - 6, 4);
+    const lh = lab.lines.length * 6 * lab.sc;
+    const room = bh - lh - 8;
+    const ly = b.draw && room > 10 ? by + bh - lh - 3 : Math.round(by + (bh - lh) / 2);
+    lab.lines.forEach((l, j) => cabText(g, l, Math.round(bx + (bw - cabTextW(l, lab.sc)) / 2), ly + j * 6 * lab.sc,
+      b.disabled ? cabMix("#ffffff", "#000000", 0.65) : "#ffffff", lab.sc));
+    if (b.draw && room > 10) { try { b.draw(g, bx + 3, by + 3, bw - 6, room, b.disabled ? Object.assign({}, col, { a: "#555555", c: "#444444" }) : col); } catch (e) {} }
+    if (!b.passive) cabButtons.push({ x: bx * u, y: by * u, w: bw * u, h: bh * u, on: b.disabled ? () => {} : b.on || (() => {}), off: !!b.disabled });
   });
 }
 // the palette changes with the wave, so check now and then whether to repaint
@@ -1607,7 +1633,7 @@ function hapSync() {
   if (!HAPTICS_ON || hapFingers > 0 || performance.now() < hapHoldUntil) return;
   const r = cvs.getBoundingClientRect(), k = r.width / W;
   const boxes = hapRects.map(([x, y, w, h]) => [r.left + x * k, r.top + y * k, w * k, h * k]);
-  if (!mnu.open) for (const b of cabButtons) boxes.push([b.x, b.y, b.w, b.h]);    // a game's own deck buttons
+  if (!mnu.open) for (const b of cabButtons) if (!b.off) boxes.push([b.x, b.y, b.w, b.h]);    // a game's own deck buttons
   const key = boxes.map(b => b.map(Math.round).join(",")).join(";");
   if (key === hapLast) return;
   hapLast = key;
