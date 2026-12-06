@@ -59,9 +59,12 @@ const COMET_POINTS = [50, 100, 150, 200, 300];
 const HORNET_HP_WAVE = 6;                     // from this wave Hornets take 2 hits (and score POINTS.hornArmor)
 const EXTRA_ROW_WAVE = 6;                     // from this wave the swarm has a 6th row (one more Oculoid row)
 const WIDE_WAVE = 11, WIDE_COLS = 10, WIDE_GAP = 20;   // from wave 11: 10 columns, 20 px apart
-// slot 1: Moonfall, a beam that wipes out the columns above you
-const MOONFALL_KILLS = 30;                    // kills that charge one Moonfall
-const MOONFALL_MAX = 2, MOONFALL_START = 1;   // charges you can hold / start with
+// slot 1: Twin shot, charged by kills (kills made while it is on don't charge it)
+const TWIN_KILLS = 30;                        // kills that charge one Twin shot
+const SLOT1_MAX = 2, SLOT1_START = 1;         // charges you can hold / start with
+const DROP_SHIELD_SECS = 10;                  // the comet's and mini-bosses' capsule raises a free orb this long
+const TWIN_STORM_KILLS = 20;                  // "Twin Storm" achievement: kills during one Twin shot
+// Moonfall beam: no longer a slot ability (it parked in the swarm's path). Kept for a future ultimate.
 const MOONFALL_HALF = 30;                     // beam half-width in px: about 3 columns of the swarm
 const MOONFALL_SECS = 0.7;                    // how long the beam burns
 const MOONFALL_BOSS_DMG = 6;                  // damage to a mini-boss or a boss eye in the beam
@@ -429,7 +432,7 @@ const ACHIEVEMENTS = [
   {id:"clean", name:"HOLD THE LINE", desc:"CLEAR A WAVE WITHOUT LOSING A LIFE"},
   {id:"twinboss", name:"TWIN TAKEDOWN", desc:"DOWN A MINI-BOSS WITH TWIN SHOT"},
   {id:"wave10", name:"LONG NIGHT", desc:"REACH WAVE 10"},
-  {id:"moonstrike", name:"MOONSTRIKE", desc:"DESTROY 8 INVADERS WITH ONE MOONFALL"},
+  {id:"moonstrike", name:"TWIN STORM", desc:"DESTROY 20 INVADERS DURING ONE TWIN SHOT"},
   {id:"skewer", name:"SKEWERED", desc:"ONE LANCER BOLT DESTROYS 3 INVADERS"},
   {id:"streak3", name:"STEADY WATCH", desc:"CLEAR 3 WAVES IN A ROW WITHOUT LOSING A LIFE"},
   {id:"streak5", name:"UNBROKEN LINE", desc:"CLEAR 5 WAVES IN A ROW WITHOUT LOSING A LIFE"},
@@ -498,7 +501,7 @@ function drawAchToast() {
 // Lists for the shared "RPG progress" block below. Shop costs and the rank ladder live in that block.
 const PROG = {
   cur: "MOONGLASS", curIcon: "moon", curCol: "#9fd8ff", shop: "THE MOON FOUNDRY", rankName: "WATCH RANK", unit: "WAVE",
-  div: 40,                                // 1 Moonglass per 40 points, plus feats (see FEAT_*)
+  div: 180,                               // 1 Moonglass per 180 points, plus feats (see FEAT_*)
   lvAt: { x: 198, y: 248 }, lvCol: "#9cf27a", goY: 170,
   ach: { first: "foundry", max: "fullfoundry" },
   tracks: [
@@ -517,7 +520,7 @@ const PROG = {
     { id: "crew", name: "TURRET CREW", cost: 800,  icon: "turret", desc: "TURRETS FIRE 30% FASTER AND TAKE 2 HITS" },
     { id: "last", name: "LAST LIGHT",  cost: 1200, icon: "heart",  desc: "ONCE A GAME, THE HIT ON YOUR LAST LIFE MISSES" },
   ],
-  slot1: [{ id: "moon", name: "MOONFALL", icon: "moon", desc: "A BEAM WIPES THE 3 COLUMNS ABOVE YOU" },
+  slot1: [{ id: "twin", name: "TWIN SHOT", icon: "twin", desc: "TWO THICK BOLTS FOR 10 SECONDS" },
           { id: "star", name: "STARFALL", icon: "star", desc: "10 STARS HIT THE 10 LOWEST INVADERS" }],
   slot2: [{ id: "orb", name: "ORB SHIELD", icon: "shield", desc: "A BUBBLE SOAKS ONE HIT" },
           { id: "clock", name: "DUSK CLOCK", icon: "clock", desc: "THE SWARM FREEZES FOR 4 SECONDS" }],
@@ -525,21 +528,21 @@ const PROG = {
     { id: "split",   name: "SPLIT BOLT",    lines: ["+1 BOLT", "ON SCREEN"],         max: 2, rar: 1, icon: "split" },
     { id: "heavy",   name: "HEAVY BOLT",    lines: ["BOLTS PIERCE", "1 MORE INVADER"], max: 3, rar: 1, icon: "pierce" },
     { id: "quick",   name: "QUICK HANDS",   lines: ["FIRE 8%", "FASTER"],            max: 3, rar: 0, icon: "gap" },
-    { id: "tithe",   name: "MOON TITHE",    lines: ["+1 SLOT 1 CHARGE", "HOLD 1 MORE"], max: 2, rar: 1, icon: "moon", take: () => { moonCharges = Math.min(moonMax(), moonCharges + 1); } },
+    { id: "tithe",   name: "MOON TITHE",    lines: ["+1 SLOT 1 CHARGE", "HOLD 1 MORE"], max: 2, rar: 1, icon: "moon", take: () => { s1Charges = Math.min(s1Max(), s1Charges + 1); } },
     { id: "bulwark", name: "BULWARK",       lines: ["BUILD A", "TURRET NOW"],        max: 2, rar: 0, icon: "turret", take: () => addTurret(), ok: () => turrets.length < TURRET_MAX },
     { id: "drill",   name: "TURRET DRILL",  lines: ["TURRETS FIRE", "25% FASTER"],   max: 2, rar: 0, icon: "turret" },
     { id: "call",    name: "COMET CALL",    lines: ["A COMET COMES", "EARLY EACH WAVE"], max: 1, rar: 0, icon: "comet" },
     { id: "wind",    name: "SECOND WIND",   lines: ["+1 LIFE"],                      max: 2, rar: 2, icon: "heart", take: () => { lives = Math.min(lives + 1, 6); }, ok: () => lives < 6 },
-    { id: "breaker", name: "SWARM BREAKER", lines: ["EVERY 25 KILLS", "A FREE MOONFALL"], max: 1, rar: 2, rank: 6, icon: "beam" },
+    { id: "breaker", name: "SWARM BREAKER", lines: ["EVERY 40 KILLS", "A FREE STARFALL"], max: 1, rar: 2, rank: 6, icon: "beam" },
     { id: "bounty",  name: "COLUMN BOUNTY", lines: ["+100 FOR EVERY", "WHOLE COLUMN"], max: 1, rar: 1, rank: 6, icon: "coin" },
   ],
   // warp start: needs this Watch Rank and a best wave this high; starts with bonus points
   warp: [{ wave: 6, rank: 4, best: 10, bonus: 2500 }, { wave: 11, rank: 15, best: 15, bonus: 7000 }, { wave: 16, rank: 20, best: 20, bonus: 14000 }],
 };
-const FEAT_CLEAN = 8, FEAT_MINI = 10, FEAT_MOTHER = 40, FEAT_ACC = [10, 5], FEAT_COMET = 5;   // Moonglass for feats
+const FEAT_CLEAN = 3, FEAT_MINI = 4, FEAT_MOTHER = 15, FEAT_ACC = [4, 2], FEAT_COMET = 2;   // Moonglass for feats
 const STARFALL_COUNT = 10, STAR_SPEED = 420;  // Starfall: stars per use and their fall speed
 const CLOCK_SECS = 4, CLOCK_RECHARGE = 30;    // Dusk Clock
-const BREAKER_KILLS = 25;                     // Swarm Breaker boon: kills per free beam
+const BREAKER_KILLS = 40;                     // Swarm Breaker boon: kills per free Starfall volley
 
 // ---------- RPG progress (same block in every game; only PROG above it changes) ----------
 // Currency is earned in play only (score / PROG.div + feats) and banked at every
@@ -578,6 +581,7 @@ const PR_ICONS = {
   spark: ["...#...", "...#...", "..#w#..", "###w###", "..#w#..", "...#...", "...#..."],
   coin: [".#####.", "##www##", "#w###w#", "#w###w#", "#w###w#", "##www##", ".#####."],
   split: ["#..#..#", ".#.#.#.", "..###..", "...#...", "...#...", "...#...", "...#..."],
+  twin: [".#...#.", ".#...#.", ".w...w.", "...#...", "..###..", ".##w##.", "##...##"],
   pierce: ["...#...", "..###..", "#######", "...#...", "#######", "...#...", "...#..."],
   plus: ["...#...", "...#...", "...#...", "#######", "...#...", "...#...", "...#..."],
   lock: ["..###..", ".#...#.", ".#...#.", "#######", "###w###", "###w###", "#######"],
@@ -959,8 +963,8 @@ let clearing = false, clearTimer = 0, bannerText = "", bannerText2 = "", bannerT
 let dieTimer = 0, goTimer = 0;
 let touchDX = 0, ptr = null;
 let cleanRun = 0;                       // waves in a row cleared without losing a life
-let rank = 0, moonCharges = MOONFALL_START, moonKills = 0, moonBeam = null;
-let orbTime = 0, orbCd = 0, shipSafe = 0;
+let rank = 0, s1Charges = SLOT1_START, s1Kills = 0, moonBeam = null;
+let orbTime = 0, orbCd = 0, orbFree = false, shipSafe = 0, twinKills = 0;
 let turrets = [];                       // rock indexes that carry a turret: { rock, t }
 let waveShots = 0, waveHits = 0, accText = "";
 let fRows = ROWS, fCols = COLS, fGap = COL_GAP;
@@ -973,8 +977,8 @@ const pal = () => PALETTES[(wave - 1) % PALETTES.length];
 // what the shop, charms and boons add (see "RPG progress")
 const boltMul = () => 1 + 0.05 * tr("bolt");
 const gapMul = () => Math.pow(0.96, tr("trig")) * Math.pow(0.92, bl("quick"));
-const moonNeed = () => MOONFALL_KILLS - 3 * tr("well");
-const moonMax = () => MOONFALL_MAX + bl("tithe");
+const s1Need = () => TWIN_KILLS - 3 * tr("well");
+const s1Max = () => SLOT1_MAX + bl("tithe");
 const slot2Recharge = () => (prSlot(2) === "clock" ? CLOCK_RECHARGE : ORB_RECHARGE) - 2 * tr("lens");
 const twinSecs = () => ch("twin") ? 15 : TWIN_SECS;
 const cometGap = () => ch("lure") ? rand(8, 14) : rand(COMET_MIN, COMET_MAX);
@@ -1130,14 +1134,14 @@ function hitMini(dmg) {
   m.hp -= dmg; m.flash = 0.1;
   if (m.hp > 0) { sfx.hurt(); return; }
   const cx = m.x + m.w / 2, cy = m.y + m.h / 2;
-  addScore(m.d.pts); popup(cx, m.y, m.d.pts); chargeMoon(3); prFeat(FEAT_MINI); prXP(3);
+  addScore(m.d.pts); popup(cx, m.y, m.d.pts); chargeSlot1(3); prFeat(FEAT_MINI); prXP(3);
   if (twinTime > 0) unlock("twinboss");
   explode(cx, cy, colorOfMini(m.k), 30, 70); sfx.big();
   if (m.k === 1) {                                    // Prismite bursts into Shardlets
     for (let i = 0; i < 4; i++) shardlets.push({ x: cx - 2, y: cy, vx: (i < 2 ? -1 : 1) * rand(20, 40), vy: rand(30, 45), flip: rand(0.2, 0.5) });
     sfx.split();
   }
-  dropCapsule(cx - 4, cy);                            // every mini-boss drops Twin shot
+  dropCapsule(cx - 4, cy);                            // every mini-boss drops a shield capsule
   mini = null;
 }
 const colorOfMini = k => { const p = pal(); return [p.jel, p.shard, p.peep, p.swoop][k]; };
@@ -1196,7 +1200,7 @@ function hurtEye(i, dmg) {
 function killBoss() {
   const b = boss;
   addScore(2000); popup(b.x + 32, b.y + 10, 2000); unlock("mother");
-  chargeMoon(moonNeed());                            // a full Moonfall charge
+  chargeSlot1(s1Need());                            // a full slot 1 charge
   prFeat(FEAT_MOTHER); prXP(10);
   for (let i = 0; i < 4; i++) explode(b.x + rand(8, 56), b.y + rand(4, 28), i % 2 ? pal().boss : pal().bossHi, 24, 80);
   sfx.big(); sfx.roar();
@@ -1274,7 +1278,7 @@ function spawnFlock() {
   sfx.split();
 }
 function killMote(m) {
-  m.dead = true; addScore(MOTE_POINTS); chargeMoon(1); prXP(1);
+  m.dead = true; addScore(MOTE_POINTS); chargeSlot1(1); prXP(1);
   explode(m.x + 3, m.y + 2, pal().r2, 5, 30);
 }
 function updateMotes(dt) {
@@ -1296,7 +1300,7 @@ function updateMotes(dt) {
   motes = motes.filter(m => !m.dead);
 }
 
-// ---------- courier comet & the Twin shot capsule ----------
+// ---------- courier comet & the shield capsule ----------
 function updateComet(dt) {
   if (!comet) {
     if (aliveInv().length < 6 && !boss && !mini) return;
@@ -1327,8 +1331,8 @@ function updateCapsule(dt) {
   if (!capsule) return;
   capsule.y += 42 * dt;
   if (ship.alive && overlap(capsule.x, capsule.y, 9, 9, ship.x, SHIP_Y, 15, 13)) {
-    capsule = null; twinTime = twinSecs(); sfx.power();
-    bannerText = "TWIN SHOT!"; bannerText2 = ""; bannerTimer = 1;
+    capsule = null; sfx.power(); raiseFreeOrb();
+    bannerText = "SHIELD!"; bannerText2 = ""; bannerTimer = 1;
   } else if (capsule.y > H - 12) capsule = null;
 }
 
@@ -1355,7 +1359,7 @@ function updateShip(dt) {
 }
 const myBolts = () => bolts.reduce((n, b) => n + (b.turret ? 0 : 1), 0);
 function landed(b) { if (!b.turret && !b.scored) { b.scored = true; waveHits++; } }
-// an invader is destroyed (by a bolt, a turret or Moonfall)
+// an invader is destroyed (by a bolt, a turret, a star or the Moonfall beam)
 function killInv(e) {
   e.alive = false;
   const ex = invX(e), ey = invY(e), pts = e.type === "horn" && e.maxHp > 1 ? POINTS.hornArmor : POINTS[e.type];
@@ -1363,12 +1367,11 @@ function killInv(e) {
   booms.push({ x: ex, y: ey, t: 0.18 });
   explode(ex + 6, ey + 4, pal()[e.type === "horn" ? "r3" : e.type === "cyc" ? "r2" : "r1"], 8, 40);
   sfx.pop();
-  chargeMoon(1);
+  chargeSlot1(1);
   prXP(1);
   if (bl("bounty") && !inv.some(o => o.alive && o.c === e.c)) { addScore(100); popup(ex + 6, ey - 4, "COLUMN +100"); }
-  if (bl("breaker") && ++breakerKills >= BREAKER_KILLS && !moonBeam && state === "play") {
-    breakerKills = 0; moonBeam = { x: ship.x + 7, t: MOONFALL_SECS, hitMini: false, hitEyes: [], kills: 0 }; sfx.moonfall();
-  }
+  if (twinTime > 0 && ++twinKills >= TWIN_STORM_KILLS) unlock("moonstrike");
+  if (bl("breaker") && ++breakerKills >= BREAKER_KILLS && !starfall.length && state === "play") { breakerKills = 0; launchStars(); }
 }
 function boltHit(b) {
   const x0 = b.x, x1 = b.x + b.w - 1, y = b.y;
@@ -1397,7 +1400,7 @@ function boltHit(b) {
     return b.pierce <= 0;
   }
   // shardlets
-  for (const s of shardlets) if (overlap(x0, y, b.w, 4, s.x, s.y, 5, 5)) { landed(b); chargeMoon(1); s.dead = true; addScore(POINTS.shardlet); popup(s.x + 2, s.y, POINTS.shardlet); explode(s.x + 2, s.y + 2, pal().shard, 6, 30); sfx.split(); return true; }
+  for (const s of shardlets) if (overlap(x0, y, b.w, 4, s.x, s.y, 5, 5)) { landed(b); chargeSlot1(1); s.dead = true; addScore(POINTS.shardlet); popup(s.x + 2, s.y, POINTS.shardlet); explode(s.x + 2, s.y + 2, pal().shard, 6, 30); sfx.split(); return true; }
   // mini-boss
   if (mini && overlap(x0, y, b.w, 4, mini.x + 2, mini.y, mini.w - 4, mini.h)) { landed(b); hitMini(1); return true; }
   // boss
@@ -1419,21 +1422,21 @@ function updateBolts(dt) {
 }
 
 // ---------- abilities (touchpad slots 1 and 2, keys 1 and 2) ----------
-function chargeMoon(n) {
-  if (state === "title" || moonCharges >= moonMax()) { if (moonCharges >= moonMax()) moonKills = 0; return; }
-  moonKills += n;
-  while (moonKills >= moonNeed() && moonCharges < moonMax()) {
-    moonKills -= moonNeed(); moonCharges++; sfx.charged();
-    popup(ship.x + 7, SHIP_Y - 8, prSlot(1) === "star" ? "STARFALL READY" : "MOONFALL READY");
+function chargeSlot1(n) {
+  if (state === "title" || s1Charges >= s1Max()) { if (s1Charges >= s1Max()) s1Kills = 0; return; }
+  if (twinTime > 0 && prSlot(1) !== "star") return;  // Twin shot doesn't charge itself
+  s1Kills += n;
+  while (s1Kills >= s1Need() && s1Charges < s1Max()) {
+    s1Kills -= s1Need(); s1Charges++; sfx.charged();
+    popup(ship.x + 7, SHIP_Y - 8, prSlot(1) === "star" ? "STARFALL READY" : "TWIN SHOT READY");
   }
-  if (moonCharges >= moonMax()) moonKills = 0;
+  if (s1Charges >= s1Max()) s1Kills = 0;
 }
 const canAct = () => state === "play" && ship.alive && !paused && !clearing && !prChoice;
-function useMoonfall() {
-  if (!canAct() || moonCharges <= 0 || moonBeam) return;
-  moonCharges--;
-  moonBeam = { x: ship.x + 7, t: MOONFALL_SECS, hitMini: false, hitEyes: [], kills: 0 };
-  sfx.moonfall();
+function useTwin() {
+  if (!canAct() || s1Charges <= 0 || twinTime > 0) return;
+  s1Charges--; twinTime = twinSecs(); twinKills = 0; sfx.power();
+  bannerText = "TWIN SHOT!"; bannerText2 = ""; bannerTimer = 1;
 }
 function updateMoonBeam(dt) {
   const m = moonBeam;
@@ -1455,18 +1458,26 @@ function updateMoonBeam(dt) {
 }
 function useOrb() {
   if (!canAct() || orbCd > 0 || orbTime > 0) return;
-  orbTime = ORB_SECS; sfx.orbUp();
+  orbTime = ORB_SECS; orbFree = false; sfx.orbUp();
 }
+// the capsule's shield: the same orb, but it never starts the slot 2 recharge
+function raiseFreeOrb() {
+  if (orbTime <= 0) orbFree = true;
+  orbTime = Math.max(orbTime, DROP_SHIELD_SECS); sfx.orbUp();
+}
+function orbGone() { orbTime = 0; if (!orbFree) orbCd = slot2Recharge(); orbFree = false; }
 function updateOrb(dt) {
   if (shipSafe > 0) shipSafe -= dt;
-  if (orbTime > 0) { orbTime -= dt; if (orbTime <= 0) { orbTime = 0; orbCd = slot2Recharge(); } }
-  else if (orbCd > 0) orbCd = Math.max(0, orbCd - dt);
+  if (orbTime > 0) { orbTime -= dt; if (orbTime <= 0) orbGone(); }
+  if (orbCd > 0 && (orbTime <= 0 || orbFree)) orbCd = Math.max(0, orbCd - dt);
   if (clockT > 0) { clockT -= dt; if (clockT <= 0) { clockT = 0; orbCd = slot2Recharge(); } }
 }
 // Starfall (slot 1 from Watch Rank 8): stars drop onto the lowest invaders, or the bosses
 function useStarfall() {
-  if (!canAct() || moonCharges <= 0 || starfall.length) return;
-  moonCharges--;
+  if (!canAct() || s1Charges <= 0 || starfall.length) return;
+  s1Charges--; launchStars();
+}
+function launchStars() {
   // the 10 lowest targets, invaders and Dusklings alike (the ones closest to landing)
   const targets = aliveInv().map(e => ({ e, y: invY(e) })).concat(motes.filter(m => !m.dead).map(m => ({ m, y: m.y })))
     .sort((a, b) => b.y - a.y).slice(0, STARFALL_COUNT);
@@ -1491,23 +1502,24 @@ function useClock() {
   clockT = CLOCK_SECS; sfx.orbUp();
 }
 // the touchpad's ability slots read these
-const ICON_MOON = ["..WWW..", ".WWC...", "WWC....", "WWC....", "WWC....", ".WWC...", "..WWW.."];
+const ICON_TWIN = [".W...W.", ".W...W.", ".C...C.", "...W...", "..WWW..", ".WWCWW.", "WW...WW"];
 const ICON_ORB = ["..CCC..", ".C...C.", "C..W..C", "C.WWW.C", "C..W..C", ".C...C.", "..CCC.."];
 const ICON_STAR = ["...W...", "...W...", "WWWCWWW", ".WCCCW.", "..WWW..", ".WW.WW.", "W.....W"];
 const ICON_CLOCK = [".CCCCC.", "C..W..C", "C..W..C", "C..WW.C", "C.....C", "C.....C", ".CCCCC."];
 function slotInfo(i) {
-  if (i === 0) { const star = prSlot(1) === "star"; return { label: star ? "STAR" : "MOON", icon: star ? ICON_STAR : ICON_MOON, count: moonCharges,
-    ready: canAct() && moonCharges > 0 && !moonBeam && !starfall.length, charge: moonCharges >= moonMax() ? 1 : moonKills / moonNeed() }; }
+  if (i === 0) { const star = prSlot(1) === "star"; return { label: star ? "STAR" : "TWIN", icon: star ? ICON_STAR : ICON_TWIN, count: s1Charges,
+    ready: canAct() && s1Charges > 0 && (star ? !starfall.length : twinTime <= 0),
+    charge: !star && twinTime > 0 ? twinTime / twinSecs() : s1Charges >= s1Max() ? 1 : s1Kills / s1Need() }; }
   if (i === 1) {
     if (prSlot(2) === "clock") return { label: "CLOCK", icon: ICON_CLOCK,
       ready: canAct() && orbCd <= 0 && clockT <= 0, charge: clockT > 0 ? clockT / CLOCK_SECS : 1 - orbCd / slot2Recharge() };
     return { label: "ORB", icon: ICON_ORB,
-      ready: canAct() && orbCd <= 0 && orbTime <= 0, charge: orbTime > 0 ? orbTime / ORB_SECS : 1 - orbCd / slot2Recharge() };
+      ready: canAct() && orbCd <= 0 && orbTime <= 0, charge: orbTime > 0 ? Math.min(1, orbTime / ORB_SECS) : 1 - orbCd / slot2Recharge() };
   }
   return null;
 }
 function useSlot(i) {
-  if (i === 0) { if (prSlot(1) === "star") useStarfall(); else useMoonfall(); }
+  if (i === 0) { if (prSlot(1) === "star") useStarfall(); else useTwin(); }
   else if (i === 1) { if (prSlot(2) === "clock") useClock(); else useOrb(); }
 }
 
@@ -1589,7 +1601,7 @@ function spawnWave() {
   if (hasMini(wave)) spawnMini();
   bannerTimer = 1.8; calmTimer = 1.8; enemyFireTimer = 1; cometTimer = bl("call") ? 3 : cometGap();
   starfall = []; clockT = 0; motes = []; moteTimer = rand(5, 8);
-  if (ch("full")) moonCharges = Math.max(moonCharges, Math.min(2, moonMax()));
+  if (ch("full")) s1Charges = Math.max(s1Charges, Math.min(2, s1Max()));
 }
 function killShip(force) {
   if (!ship.alive) return;
@@ -1601,12 +1613,12 @@ function killShip(force) {
     return;
   }
   if (!force && orbTime > 0) {                     // the Orb shield soaks the hit
-    orbTime = 0; orbCd = slot2Recharge(); shipSafe = 1;
+    orbGone(); shipSafe = 1;
     explode(ship.x + 7, SHIP_Y + 6, pal().plHi, 20, 50); sfx.orbPop();
     return;
   }
   ship.alive = false; state = "dying"; dieTimer = 1.6; achStat.died = 1;
-  orbTime = 0; moonBeam = null; starfall = []; clockT = 0;
+  orbTime = 0; orbFree = false; moonBeam = null; starfall = []; clockT = 0;
   if (rank > 0) { rank--; popup(ship.x + 7, SHIP_Y - 10, "RANK " + rank); }
   cleanRun = 0;
   explode(ship.x + 7, SHIP_Y + 6, "#ffffff", 30, 60);
@@ -1618,7 +1630,7 @@ function startGame() {
   playStart = Date.now(); worldBest = loadWorldBest(); resetAchievements();
   score = 0; lives = START_LIVES; wave = 1; nextLife = EXTRA_LIFE_EVERY; isBest = false;
   particles = []; popups = []; booms = []; paused = false; clearing = false; twinTime = 0; capsule = null;
-  rank = 0; cleanRun = 0; moonCharges = MOONFALL_START; moonKills = 0; moonBeam = null; orbTime = 0; orbCd = 0; shipSafe = 0; turrets = [];
+  rank = 0; cleanRun = 0; s1Charges = SLOT1_START; s1Kills = 0; moonBeam = null; orbTime = 0; orbCd = 0; orbFree = false; twinKills = 0; shipSafe = 0; turrets = [];
   starfall = []; clockT = 0; motes = []; lastUsed = false; breakerKills = 0; curText = "";
   ship = { x: W / 2 - 7, alive: true };
   const warp = prStart();                            // shop, charms and loadout for this run
@@ -1852,7 +1864,7 @@ function draw() {
     text("DRAG ON THE LEFT PAD TO MOVE", W / 2, 130, "#cccccc", 1, "center");
     text("HOLD THE BUTTON ON THE RIGHT TO FIRE", W / 2, 138, "#cccccc", 1, "center");
     text("CLEAN WAVES RAISE YOUR RANK AND BUILD TURRETS", W / 2, 146, "#cccccc", 1, "center");
-    text("SLOTS: 1 MOONFALL  2 ORB SHIELD", W / 2, 154, "#cccccc", 1, "center");
+    text("SLOTS: 1 TWIN SHOT  2 ORB SHIELD", W / 2, 154, "#cccccc", 1, "center");
     text("TOP SCORES", W / 2, 168, p.r2, 1, "center");
     for (let i = 0; i < 5; i++) {
       const v = scores[i] != null ? String(scores[i]).padStart(6, "0") : "------";
@@ -2015,7 +2027,7 @@ const CAB_DECK_MIN = 0.30;       // portrait: keep at least this share of the he
 const CAB = {
   title: "DUSK DEFENDER",
   pad: { fire: "FIRE", layouts: ["movefire", "pad", "firemove"], slots: 2 },   // touchpad layouts for the CONTROLS page (PAD_LAYOUTS), the first is the default; slots: ability slots by the fire button
-  ability: i => slotInfo(i),      // 1 Moonfall, 2 Orb shield (see "abilities")
+  ability: i => slotInfo(i),      // 1 Twin shot, 2 Orb shield (see "abilities")
   useAbility: i => useSlot(i),
   seed: 33,
   colors: () => { const p = pal(); return { a: p.r2, b: p.swoop, c: p.shard }; },
@@ -2491,15 +2503,15 @@ const MENU = {
     const lv = state === "dying" ? lives - 1 : lives;
     if (lv <= 0) return null;
     return { score, lives: lv, wave: clearing ? wave + 1 : wave, nextLife, twin: Math.round(twinTime),
-      rank: state === "dying" ? Math.max(0, rank - 1) : rank, run: state === "dying" ? 0 : cleanRun, moon: moonCharges, moonKills, orbCd: Math.ceil(orbCd), turrets: turrets.map(t => t.rock), last: lastUsed, pr: prSaveRun() };
+      rank: state === "dying" ? Math.max(0, rank - 1) : rank, run: state === "dying" ? 0 : cleanRun, moon: s1Charges, s1Kills, orbCd: Math.ceil(orbCd), turrets: turrets.map(t => t.rock), last: lastUsed, pr: prSaveRun() };
   },
   load: s => {
     prResuming = true;
     startGame();
     prLoadRun(s.pr); lastUsed = !!s.last;
     score = s.score; lives = s.lives; wave = s.wave; nextLife = s.nextLife; twinTime = s.twin || 0;
-    rank = clamp(s.rank | 0, 0, RANK_MAX); cleanRun = Math.max(0, s.run | 0); moonCharges = clamp(s.moon == null ? MOONFALL_START : s.moon | 0, 0, moonMax());
-    moonKills = clamp(s.moonKills | 0, 0, moonNeed() - 1); orbCd = clamp(+s.orbCd || 0, 0, CLOCK_RECHARGE);
+    rank = clamp(s.rank | 0, 0, RANK_MAX); cleanRun = Math.max(0, s.run | 0); s1Charges = clamp(s.moon == null ? SLOT1_START : s.moon | 0, 0, s1Max());
+    s1Kills = clamp(s.s1Kills | 0, 0, s1Need() - 1); orbCd = clamp(+s.orbCd || 0, 0, CLOCK_RECHARGE);
     turrets = (Array.isArray(s.turrets) ? s.turrets : []).filter(i => i >= 0 && i < 4).slice(0, TURRET_MAX).map(rock => ({ rock, t: 1 }));
     spawnWave();
   },
@@ -2507,7 +2519,7 @@ const MENU = {
   howTo: [
     { title: "SHOP AND RANK", text: [
       "#MOONGLASS",
-      "Everything you score earns Moonglass: 1 for every 40 points, plus extra for clean waves, mini-bosses, the Gloam Mother, good accuracy and a 300 comet hit. Nothing drops it: you earn it by playing.",
+      "Everything you score earns Moonglass: 1 for every 180 points, plus extra for clean waves, mini-bosses, the Gloam Mother, good accuracy and a 300 comet hit. Nothing drops it: you earn it by playing.",
       "It is saved at the end of every wave and at game over, so dying never loses it.",
       "#THE MOON FOUNDRY",
       "Tap SHOP on the title or game-over screen. Tap an upgrade once to see it, again to buy it. Upgrades last forever.",
@@ -2525,7 +2537,7 @@ const MENU = {
       "#CONTROLS",
       "Drag on the left half of the touchpad to slide your ship. It follows your finger but never sits under it.",
       "Hold the button on the right to keep firing. Two bolts fly at a time. Swap or merge the halves on the CONTROLS page.",
-      "The two small slots above the button are your abilities: 1 MOONFALL and 2 ORB SHIELD. Tap one to use it.",
+      "The two small slots above the button are your abilities: 1 TWIN SHOT and 2 ORB SHIELD. Tap one to use it.",
       "Keyboard: arrows or A/D, Space fires, 1 and 2 use the abilities, P pauses, Esc opens this menu, M mutes.",
       "#WAVES",
       "Every even wave brings a mini-boss. Every 5th wave the Gloam Mother comes down, and on wave 10 a mini-boss escorts her.",
@@ -2541,8 +2553,8 @@ const MENU = {
       { name: "HORNET", pts: "30 / 50", art: () => [sprite("horn0", pal()), sprite("horn1", pal())], lines: ["THE TOP ROW. FIRES AIMED ORBS. FROM WAVE 6 IT TAKES TWO HITS (A WHITE MARK) AND IS WORTH 50."] },
       { name: "OCULOID", pts: "20", art: () => [sprite("cyc0", pal()), sprite("cyc1", pal())], lines: ["THE TWO MIDDLE ROWS. ITS EYE FOLLOWS YOU."] },
       { name: "GRINNER", pts: "10", art: () => [sprite("visor0", pal()), sprite("visor1", pal())], lines: ["THE TWO BOTTOM ROWS. THE FIRST TO LAND IF YOU LET THEM."] },
-      { name: "DUSKLING", pts: "5   FROM WAVE 3", art: () => [sprite("mote0", pal()), sprite("mote1", pal())], scale: 3, lines: ["TINY MINIONS THAT SPILL FROM THE SWARM IN FLOCKS AND FLUTTER DOWN AT YOU. ONE HIT EACH. THEY CHARGE MOONFALL TOO."] },
-      { name: "COURIER COMET", pts: "50-300", art: () => [sprite("wisp0", pal()), sprite("wisp1", pal())], lines: ["STREAKS ACROSS THE TOP. HIT THE HEAD FOR POINTS, OR THE CAPSULE AT THE BACK FOR TWIN SHOT."] },
+      { name: "DUSKLING", pts: "5   FROM WAVE 3", art: () => [sprite("mote0", pal()), sprite("mote1", pal())], scale: 3, lines: ["TINY MINIONS THAT SPILL FROM THE SWARM IN FLOCKS AND FLUTTER DOWN AT YOU. ONE HIT EACH. THEY CHARGE TWIN SHOT TOO."] },
+      { name: "COURIER COMET", pts: "50-300", art: () => [sprite("wisp0", pal()), sprite("wisp1", pal())], lines: ["STREAKS ACROSS THE TOP. HIT THE HEAD FOR POINTS, OR THE CAPSULE AT THE BACK FOR A SHIELD."] },
     ] },
     { title: "MINI-BOSSES", cards: [
       { name: "DRIFTJEL", boss: true, pts: "150   8 HITS   WAVES 2, 10, 18", art: () => [sprite("jel0", pal()), sprite("jel1", pal())], lines: ["DRIFTS AND DRIPS."] },
@@ -2558,13 +2570,13 @@ const MENU = {
     ] },
     { title: "YOUR SHIP", cards: [
       { name: "DELTA FIGHTER", art: () => [sprite("fighter0", pal()), sprite("fighter1", pal())], fps: 8, lines: ["YOUR SHIP. ONE HIT AND IT'S A LIFE GONE."] },
-      { name: "TWIN SHOT", art: () => [sprite("twin0", pal()), sprite("twin1", pal())], fps: 8, lines: ["GOLD WING PODS FIRE TWO THICK BOLTS FOR 10 SECONDS. FROM THE COMET'S CAPSULE AND EVERY BOSS."] },
-      { name: "CAPSULE", art: () => sprite("capsule", pal()), lines: ["CATCH IT AS IT FALLS FOR TWIN SHOT."] },
+      { name: "TWIN SHOT", art: () => [sprite("twin0", pal()), sprite("twin1", pal())], fps: 8, lines: ["GOLD WING PODS FIRE TWO THICK BOLTS FOR 10 SECONDS. IT IS ABILITY SLOT 1."] },
+      { name: "CAPSULE", art: () => sprite("capsule", pal()), lines: ["FROM THE COMET AND EVERY MINI-BOSS. CATCH IT FOR A FREE 10 SECOND ORB SHIELD."] },
       { name: "ROCK", art: () => sprite("rock", pal()), lines: ["COVER. EVERY SHOT THAT HITS IT CHIPS A PIECE AWAY."] },
     ] },
     { title: "ABILITIES", cards: [
-      { name: "1  MOONFALL", pts: "1 CHARGE PER 30 KILLS", art: () => sprite("moon", pal()), scale: 3,
-        lines: ["A BEAM OF MOONLIGHT WIPES OUT THE THREE COLUMNS ABOVE YOU AND EVERY SHOT IN THEM. HOLD UP TO 2. YOU START WITH 1, AND THE GLOAM MOTHER GIVES ONE."] },
+      { name: "1  TWIN SHOT", pts: "1 CHARGE PER 30 KILLS", art: () => [sprite("twin0", pal()), sprite("twin1", pal())], fps: 8, scale: 2,
+        lines: ["TWO THICK BOLTS AT A TIME FOR 10 SECONDS. HOLD UP TO 2. YOU START WITH 1, AND THE GLOAM MOTHER GIVES ONE. KILLS WHILE IT IS ON DON'T CHARGE IT."] },
       { name: "2  ORB SHIELD", pts: "8 SECONDS   RECHARGES IN 25", art: () => sprite("orbIcon", pal()), scale: 3,
         lines: ["A BUBBLE THAT SOAKS ONE HIT. IT BLINKS WHEN IT IS ABOUT TO RUN OUT."] },
       { name: "ROCK TURRET", pts: "UP TO 4", art: () => sprite("turret", pal()), scale: 3,

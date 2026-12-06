@@ -55,7 +55,7 @@ const ACHIEVEMENTS = {
   "dusk-defender": {
     bronze: [5000, 0], silver: [20000, 0], gold: [60000, 0],
     mother: [2000, 90], comet: [300, 10], clean: [600, 20], twinboss: [500, 40], wave10: [4000, 300],
-    moonstrike: [200, 10], skewer: [60, 10], streak3: [2000, 60], streak5: [4000, 120], wave20: [15000, 600],
+    moonstrike: [300, 10], skewer: [60, 10], streak3: [2000, 60], streak5: [4000, 120], wave20: [15000, 600],
     foundry: [0, 0], fullfoundry: [0, 0],
   },
   "prism-pounder": {
