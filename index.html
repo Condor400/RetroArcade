@@ -1806,17 +1806,16 @@ function awardsGot(g) {
   return awardBook[g.id] || 0;
 }
 
+const TILE_TROPHY = ["AAAAAAAAA", "A.AWAAA.A", ".AAWAAAA.", "..AAAAA..", "...BAB...", "....A....", "...BBB...", "..BBBBB.."];   // the world-record cup on a game tile
+const TILE_TROPHY_COLORS = { A: "#ffd23f", B: "#c88a00", W: "#ffffff" };
 function drawTile(g, i, p) {
   const x = tileX(i), y = tileY(i), w = tileW(), h = tileH(), cx = x + Math.floor(w / 2);
   const lit = i === sel;
   panel(x, y, w, h);
   frameRect(x, y, w, h, lit && Math.floor(time * 4) % 2 === 0 ? "#ffffff" : g.color);
   if (lit) frameRect(x + 1, y + 1, w - 2, h - 2, g.color);
-  // world-record holder: a little gold crown in the corner
-  if (myRelic(g) === "held") {
-    ctx.fillStyle = "#ffd23f";
-    ctx.fillRect(x + w - 10, y + 4, 7, 3); ctx.fillRect(x + w - 10, y + 2, 1, 2); ctx.fillRect(x + w - 7, y + 2, 1, 2); ctx.fillRect(x + w - 4, y + 2, 1, 2);
-  }
+  // world-record holder: a little gold trophy in the corner
+  if (myRelic(g) === "held") drawSprite(makeSprite("tile-trophy", TILE_TROPHY, TILE_TROPHY_COLORS), x + w - 12, y + 3);
   // sizes grow with the tile: icon 4x..10x, text 1x or 2x
   const k = clamp(Math.floor(Math.min(w - 16, h * 0.42) / 8), 4, 10), isz = k * 8;
   const ts = w >= 96 && h >= 100 ? 2 : 1;
