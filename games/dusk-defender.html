@@ -921,7 +921,7 @@ function updateMoonBeam(dt) {
   const m = moonBeam;
   if (!m) return;
   m.t -= dt;
-  m.x = ship.alive ? ship.x + 7 : m.x;
+  // the beam stays where it was fired: it doesn't follow the ship, so it can't sweep the swarm
   const x0 = m.x - MOONFALL_HALF, x1 = m.x + MOONFALL_HALF;
   for (const e of inv) if (e.alive && invX(e) + 12 > x0 && invX(e) < x1) { killInv(e); if (++m.kills >= 8) unlock("moonstrike"); }
   for (const s of shots) if (s.x > x0 && s.x < x1) { s.dead = true; explode(s.x, s.y, "#ffffff", 3, 20); }
