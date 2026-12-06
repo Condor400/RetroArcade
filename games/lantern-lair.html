@@ -1,0 +1,2925 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Lantern Lair">
+<meta name="theme-color" content="#000000">
+<meta name="arcade-id" content="lantern-lair">
+<meta name="arcade-title" content="Lantern Lair">
+<meta name="arcade-blurb" content="Light your way through the crypt and grow stronger every run.">
+<title>Lantern Lair</title>
+<style>
+  html, body {
+    margin: 0; height: 100%; background: #000; overflow: hidden;
+    touch-action: none; -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+  }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+"use strict";
+/* =========================================================
+   LANTERN LAIR — an original top-down crypt shooter with RPG growth:
+   Wick the lantern ranger clears room after room, levels up with boons
+   each run, and spends embers at the Ember Forge for upgrades that last.
+   Single file: edit in Textastic, play in Safari.
+   Goes online only to post scores to the shared world board.
+   ========================================================= */
+
+// ---------- tunable settings ----------
+const W = 240, H = 256;                       // logical pixels, 8px grid
+const GAME_ID = "lantern-lair";
+const SCORE_KEY = "arcade." + GAME_ID + ".scores";
+const EMBER_KEY = "arcade." + GAME_ID + ".embers";   // banked embers (a number)
+const FORGE_KEY = "arcade." + GAME_ID + ".forge";    // forge ranks and the ability loadout
+const RANK_KEY = "arcade." + GAME_ID + ".rank";      // Ranger Rank: total XP ever earned
+// Wick
+const HERO_SPEED = 62;                        // px per second at full stick
+const STICK_FULL = 16;                        // logical px of thumb travel for full speed
+const STICK_DEAD = 2.5;                       // thumb travel that does nothing
+const FIRE_GAP = 0.30;                        // seconds between volleys while FIRE is held
+const BOLT_SPEED = 190;                       // px per second
+const START_HEARTS = 3, MAX_HEARTS = 8;
+const HURT_SAFE = 1.3;                        // seconds of safety after a hit
+// the lantern
+const LIGHT_R = 64;                           // radius of Wick's light, px
+const DARKNESS = 0.5;                         // how dark the room is outside the light (0-1)
+// rooms
+const ROOMS_PER_FLOOR = 5;                    // every 5th room is the Moth Matron
+const ROOM_BONUS = 100;                       // x room number, for clearing a room
+const NOHIT_BONUS = 250;                      // clearing a room without a hit
+const MAX_ALIVE = 14;                         // creatures on screen at once
+// XP levels (this run only): XP to the next level = 10 + 6 x level + level x level
+const xpNeed = lv => 10 + 6 * lv + lv * lv;
+// Ranger Rank (forever): XP to the next rank = RANK_BASE + RANK_STEP x rank
+const RANK_BASE = 200, RANK_STEP = 60;
+// slot 1: Flare (or Ember Rain from rank 8), charged by kills
+const FLARE_KILLS = 18;                       // kills for one charge (Kindling boon makes it fewer)
+const FLARE_MAX = 2, FLARE_START = 1;
+const FLARE_R = 72, FLARE_SECS = 0.4, FLARE_DMG = 4, FLARE_BOSS_DMG = 8;
+const RAIN_COUNT = 10, RAIN_DMG = 3;          // Ember Rain: embers fall on this many creatures
+// slot 2: Dash (or Ward from rank 12), recharges with time
+const DASH_DIST = 44, DASH_SECS = 0.18, DASH_SAFE = 0.3, DASH_RECHARGE = 4;
+const WARD_SECS = 6, WARD_RECHARGE = 20;      // Ward soaks one hit
+// the Ember Forge: cost of ranks 1-5 of each upgrade
+const FORGE_COST = [50, 120, 250, 450, 800];
+// the Moth Matron
+const BOSS_HP = 70;                           // x (1 + 0.5 per earlier Matron)
+const BOSS_POINTS = 3000;                     // x how many Matrons you have met
+const BOSS_EMBERS = 40;
+
+// ---------- canvas ----------
+const cvs = document.getElementById("c");
+const ctx = cvs.getContext("2d");
+cvs.width = W; cvs.height = H;
+ctx.imageSmoothingEnabled = false;
+window.addEventListener("resize", resize);   // resize() is in the cabinet frame section
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = a => a[(Math.random() * a.length) | 0];
+const dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
+function mk(w, h) { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; }
+
+// ---------- floor palettes (a new one every floor of 5 rooms) ----------
+const FLOORS = [
+  { name: "MOSSY CRYPT",     floor: "#2b2338", floor2: "#332a44", mortar: "#1b1526", moss: "#3f6b3a", moss2: "#5f9447", wall: "#4b3f60", wallTop: "#6f5e88", wallDk: "#2a2238", door: "#0d0912", hud: "#9cf27a" },
+  { name: "ASHEN VAULT",     floor: "#34302e", floor2: "#3c3734", mortar: "#1e1b1a", moss: "#5a524c", moss2: "#8a7e74", wall: "#5c524a", wallTop: "#8a7c70", wallDk: "#2e2824", door: "#0e0b0a", hud: "#ffb040" },
+  { name: "FROST CATACOMB",  floor: "#24324a", floor2: "#2a3a56", mortar: "#141c2c", moss: "#7ab0d8", moss2: "#c8ecff", wall: "#3e5478", wallTop: "#6e8cb8", wallDk: "#1e2a40", door: "#080c14", hud: "#c8ecff" },
+  { name: "EMBER HALLS",     floor: "#3a1e1e", floor2: "#442424", mortar: "#200e0e", moss: "#c04a1a", moss2: "#ff8a3a", wall: "#5a2a2a", wallTop: "#8a4a3a", wallDk: "#2a1212", door: "#100404", hud: "#ff8a3a" },
+  { name: "ROOT HOLLOW",     floor: "#2e2618", floor2: "#362c1c", mortar: "#1a140c", moss: "#6a4a28", moss2: "#8a6a38", wall: "#4a3a24", wallTop: "#7a6440", wallDk: "#241c10", door: "#0c0804", hud: "#e0c070" },
+  { name: "GLOAM SANCTUM",   floor: "#1e1a34", floor2: "#241f3e", mortar: "#100e1e", moss: "#4a3a9a", moss2: "#8a6aff", wall: "#3a3068", wallTop: "#6a58a8", wallDk: "#1a1630", door: "#08060e", hud: "#b8a0ff" },
+];
+FLOORS.forEach((p, i) => p.id = i);
+
+// ---------- original pixel sprites (strings: one letter per pixel) ----------
+function spr(rows, pal, flip) {
+  const w = Math.max(...rows.map(r => r.length)), c = mk(w, rows.length), g = c.getContext("2d");
+  rows.forEach((r, y) => { for (let x = 0; x < r.length; x++) { const col = pal[r[x]]; if (col) { g.fillStyle = col; g.fillRect(flip ? w - 1 - x : x, y, 1, 1); } } });
+  return c;
+}
+function rot90(src, turns) {              // turn a sprite by quarter turns (pixel exact)
+  turns = ((turns % 4) + 4) % 4;
+  if (!turns) return src;
+  const odd = turns % 2, c = mk(odd ? src.height : src.width, odd ? src.width : src.height), g = c.getContext("2d");
+  g.translate(c.width / 2, c.height / 2); g.rotate(turns * Math.PI / 2); g.drawImage(src, -src.width / 2, -src.height / 2);
+  return c;
+}
+// Wick, the lantern ranger (forest green, Connor 2026-12-06)
+const HP = { h: "#173d1f", H: "#2a5e30", S: "#f2c79a", e: "#2a1a10", c: "#123018", C: "#224a27", B: "#7a4a28", b: "#5a3418", L: "#c8902a", Y: "#fff2a0", y: "#ffd040", X: "#a0683a", w: "#d8c8a0" };
+const LEGS = {
+  a: ["...cCC..CCc...", "...cCc..cCc...", "...bbb..bbb..."],
+  b: ["...cCCc.CCc...", "....cCc.bbb...", "....bbb......."],
+};
+const HERO_ROWS = {
+  down: [".....hhhh.....", "....hHHHHh....", "...hHHHHHHh...", "...hHSSSSHh...", "...hSeSSeSh...", "...hHSSSSHh...",
+         "....cCCCCc....", "..ccCCBBCCcc..", ".yLcCCBBCCcXX.", "LYLcCCCCCCcX..", "yLycCCbbCCc...", "...cCCCCCCc...", "...cCCccCCc..."],
+  up:   [".....hhhh.....", "....hHHHHh....", "...hHHHHHHh...", "...hHHHHHHh...", "...hHHHhHHh...", "...hHHHHHHh...",
+         "....cCCCCc....", "..ccCCCCCCcc..", ".XXcCCCCCCcLy.", "..XcCCCCCCcYL.", "...cCCCCCCcLy.", "...cCCCCCCc...", "...cCCccCCc..."],
+  side: [".....hhhh.....", "....hHHHHhh...", "...hHHHHHHHh..", "...hHHHSSSh...", "...hHHHSeSS...", "...hHHHSSSh...",
+         "....cCCCCc....", "...cCCCBCCXXXw", "...cCCCBCXX...", "..LcCCCCCc....", ".LYLCCCCCc....", ".yLycCCCCc....", "....cCCCCc...."],
+};
+const HERO = {};
+for (const d of ["down", "up", "side"]) for (const f of ["a", "b"]) {
+  HERO[d + f] = spr(HERO_ROWS[d].concat(LEGS[f]), HP);
+  if (d === "side") HERO["left" + f] = spr(HERO_ROWS[d].concat(LEGS[f]), HP, true);
+}
+const MOTH_PAL = { W: "#7c3ccc", w: "#b86cff", v: "#ffe060", B: "#4a2a20", e: "#ffe060", a: "#b86cff" };
+const MOTH = [spr(["WW.......WW", "WwW.a.a.WwW", "WwwW.B.WwwW", ".WwwBeBwwW.", ".WvwBBBwvW.", "WwwW.B.WwwW", "WwW..B..WwW", "WW.......WW"], MOTH_PAL),
+              spr(["...........", "..W.a.a.W..", ".WwW.B.WwW.", ".WwwBeBwwW.", ".WvwBBBwvW.", ".WwW.B.WwW.", "..W..B..W..", "..........."], MOTH_PAL)];
+const BRAM_PAL = { T: "#e0b070", G: "#a8653a", g: "#7a4426", r: "#ff4040", L: "#5a3418" };
+const BRAM = [spr(["..T..T..T.", ".TGGGGGGT.", "TGGgGGgGGT", ".GrGGGGrG.", "TGGGGGGGGT", ".GgGGGGgG.", "TGGGGGGGGT", ".T.L..L.T."], BRAM_PAL),
+              spr([".T..T..T..", ".TGGGGGGT.", "TGGgGGgGGT", ".GrGGGGrG.", "TGGGGGGGGT", ".GgGGGGgG.", "TGGGGGGGGT", "L.T..T.L.T"], BRAM_PAL)];
+const WISP_PAL = { a: "#3fa8d8", A: "#c8f4ff", k: "#123048" };
+const WISP = [spr(["..aaaa..", ".aAAAAa.", "aAAAAAAa", "aAkAAkAa", "aAAAAAAa", "aAAkkAAa", ".aAAAAa.", "..aAAa..", "...aa.a.", "..a..a.."], WISP_PAL),
+              spr(["..aaaa..", ".aAAAAa.", "aAAAAAAa", "aAkAAkAa", "aAAAAAAa", "aAAAAAAa", ".aAkkAa.", "..aAAa..", "..a.aa..", ".a....a."], WISP_PAL)];
+const ROOT_PAL = { L: "#5f9447", l: "#9cd06a", s: "#3f6b3a", R: "#8a3a2a", r: "#5a2218", m: "#1a0a08", W: "#f0e0c0" };
+const ROOT_UP = spr(["....LL.LL...", "...LlLLlL...", "....LLLL....", ".....ss.....", "...RRRRRR...", "..RRrRRrRR..", ".RRRRRRRRRR.",
+                     ".RRmmmmmmRR.", ".RRmWmmWmRR.", "..RRRRRRRR..", "rr.r.rr.r.rr", ".r..r..r..r."], ROOT_PAL);
+const ROOT_HID = spr(["............", "............", "............", "............", "............", "............",
+                      "....L..L....", "...LlLLlL...", "....LLLL....", "..rrRRRRrr..", "rr.r.rr.r.rr", ".r..r..r..r."], ROOT_PAL);
+const SHELL_PAL = { a: "#c8d0d8", k: "#1a2a30", K: "#2a4a54", e: "#ff4040", s: "#1e5a64", S: "#3a9aa8", h: "#a8f0f0", l: "#1a2a30" };
+const SHELL_UP = [spr(["..a........a..", "...a......a...", "....kKKKKk....", "...kKeKKeKk...", "..sSSSSSSSSs..", ".sSShSSSShSSs.", "lsSSSSSSSSSSsl",
+                       ".sSSSSssSSSSs.", "lsSSSSssSSSSsl", ".sSSShSShSSSs.", "l.sSSSSSSSSs.l", "...ssssssss..."], SHELL_PAL),
+                  spr(["...a......a...", "...a......a...", "....kKKKKk....", "...kKeKKeKk...", "..sSSSSSSSSs..", "lsSShSSSShSSsl", ".sSSSSSSSSSSs.",
+                       "lsSSSSssSSSSsl", ".sSSSSssSSSSs.", "lsSSShSShSSSsl", "..sSSSSSSSSs..", "...ssssssss..."], SHELL_PAL)];
+// the Shellback faces up in its strings; turned copies for right, down, left
+const SHELL = [0, 1, 2, 3].map(t => SHELL_UP.map(s => rot90(s, t)));
+const WEAVER_PAL = { l: "#8a8098", k: "#2a2238", K: "#c84a6a", r: "#ffe060", w: "#ffffff" };
+const WEAVER = [spr(["l....kkkk....l", ".l..kKKKKk..l.", "..lkKrKKrKkl..", "lllkKKKKKKklll", "...kKKwwKKk...", "lllkKKKKKKklll", "..l.kKKKKk.l..", ".l...kkkk...l.", "l............l"], WEAVER_PAL),
+                spr([".l...kkkk...l.", "..l.kKKKKk.l..", "l..kKrKKrKk..l", ".llkKKKKKKkll.", "...kKKwwKKk...", ".llkKKKKKKkll.", "l..lkKKKKkl..l", "..l..kkkk..l..", ".l..........l."], WEAVER_PAL)];
+const WEB = spr(["w.......w.......", ".w......w......w", "..w...wwww...ww.", "...wwww..wwww...", "...w..w..w..w...", "..w...ww.w...w..", "wwwwwwwwwwwwwwww",
+                 "..w...w.ww...w..", "...w..w..w..w...", "...wwww..wwww...", "..w...wwww...w..", ".w......w.....w.", "w.......w......w"], { w: "rgba(220,220,240,0.55)" });
+const MATRON_HALF = [
+  "WW..................", "WwWW................", "WwwwWW..............", "WwvwwwWW.......a....", "WwwwwwwwWW......a...", "WwwwvvwwwwWW.....a..",
+  "WwwwvVvwwwwwWW....BB", ".WwwvvwwwwwwwwWW.BBB", ".WwwwwwwwwwwwwwwWBBB", ".WwwwwwwwvwwwwwwWBee", "..WwwwwwvVvwwwwWBBee", "..WwwwwwwvwwwwWBBBBB",
+  "...WwwwwwwwwwWBBBMMM", "....WWwwwwwWWBBBBMBB", "......WWWWW..BBBBBBB", "......WwwwW...BBBBBB", ".....WwwwwwW..BBbBBB", "....WwwvwwwwW.BBBBBB",
+  "....WwvVvwwwW..BBbBB", "....WwwvwwwwW..BBBBB", ".....WwwwwwW....BBbB", "......WWWWW.....BBBB", "................BBBB", ".................BBB",
+  "..................BB", "...................B"];
+const MATRON_ROWS = MATRON_HALF.map(r => r + r.split("").reverse().join(""));
+const MATRON_PAL = { W: "#5a2a9a", w: "#9a5ae0", v: "#ffe060", V: "#ff7a2a", a: "#c8a0ff", B: "#3a2018", b: "#6a4030", e: "#ffe060", M: "#c8a0ff" };
+const MATRON = spr(MATRON_ROWS, MATRON_PAL);
+const MATRON_WARN = spr(MATRON_ROWS, Object.assign({}, MATRON_PAL, { v: "#ffffff", V: "#ffffff" }));
+const MATRON_FLAP = spr(MATRON_ROWS.map((r, y) => y < 3 ? "".padEnd(40, ".") : r), MATRON_PAL);
+const BRAZ = [spr(["...Y....", "..YOY...", "..OYO.Y.", ".OYWYO..", "..OYO...", "MMMMMMMM", ".mMMMMm.", "..mMMm..", "..mMMm..", ".mmmmmm."], { Y: "#ffd040", O: "#ff7a2a", W: "#fff6c0", M: "#8a8098", m: "#5a5068" }),
+              spr(["....Y...", "...YOY..", ".Y.OYO..", "..OYWYO.", "...OYO..", "MMMMMMMM", ".mMMMMm.", "..mMMm..", "..mMMm..", ".mmmmmm."], { Y: "#ffd040", O: "#ff7a2a", W: "#fff6c0", M: "#8a8098", m: "#5a5068" })];
+const URN = spr(["..kkkk..", ".kUUUUk.", "..kUUk..", ".kUUUUk.", "kUuUUUUk", "kUUUUUUk", "kUUUuUUk", ".kUUUUk.", "..kkkk.."], { k: "#2a1a10", U: "#9a6a40", u: "#c8a070" });
+const BURROW = spr(["....dddddddd....", "..ddDDDDDDDDdd..", ".dDDkkkkkkkkDDd.", "dDDkkkkkkkkkkDDd", "dDkkkkkkkkkkkkDd", ".dDDkkkkkkkkDDd.", "..ddDDDDDDDDdd..", "....dddddddd...."], { d: "#3a2a20", D: "#5a4030", k: "#0a0608" });
+const EMBER = spr(["..o..", ".oYo.", "oYWYo", "oYYYo", ".ooo."], { o: "#ff7a2a", Y: "#ffd040", W: "#fff6c0" });
+const BOLT = spr(["oYo", "YWY", "oYo"], { o: "#ff7a2a", Y: "#ffd040", W: "#ffffff" });
+const SPIT = spr([".p.", "pPp", ".p."], { p: "#b86cff", P: "#f0d8ff" });
+const SEED = spr([".g.", "gGg", ".g."], { g: "#5f9447", G: "#c8f090" });
+const HEART = spr([".r.r.", "rrrrr", "rrrrr", ".rrr.", "..r.."], { r: "#ff4a5a" });
+const HEART_E = spr([".r.r.", "rrrrr", "rrrrr", ".rrr.", "..r.."], { r: "#444444" });
+// icons for the ability slots, boons and forge
+const IC = {
+  flare: spr(["...o.o.o...", "....YYY....", "o.YYWWWYY.o", ".YWW...WWY.", ".YW.....WY.", "oYW.....WYo", ".YW.....WY.", ".YWW...WWY.", "o.YYWWWYY.o", "....YYY....", "...o.o.o..."], { o: "#ff7a2a", Y: "#ffd040", W: "#fff6c0" }),
+  rain:  spr(["o....o..", ".Y....Y.", "..o..o..", "o..Y...o", ".Y..o.Y.", "...Y....", "YYYYYYYY"], { o: "#ff7a2a", Y: "#ffd040" }),
+  dash:  spr(["..........", "..w...CC..", ".w...CCCC.", "...w.CSSC.", ".w..CCCCC.", "w..CCCCC..", ".w..CCC...", "...w.C.C..", "..w.C...C."], { w: "#c8f4ff", C: "#2a5e30", S: "#f2c79a" }),
+  ward:  spr(["..cccc..", ".cCCCCc.", "cCC..CCc", "cC....Cc", "cC....Cc", ".cC..Cc.", "..cCCc..", "...cc..."], { c: "#3fa8d8", C: "#c8f4ff" }),
+  split: spr(["Y...Y...Y", ".Y..Y..Y.", "..Y.Y.Y..", "...YYY...", "....Y....", "....W....", "...WWW..."], { Y: "#ffd040", W: "#ffffff" }),
+  pierce: spr(["....Y....", "...YWY...", "....Y....", "BBB.Y.BBB", "BrB.Y.BrB", "BBB.Y.BBB", "....Y....", "....Y....", "...WWW..."], { Y: "#ffd040", W: "#ffffff", B: "#a8653a", r: "#ff4040" }),
+  mote:  spr(["...o.....", ".........", "o..ggg...", "..gGGGg..", "..gGSGg.o", "..gGGGg..", "...ggg...", ".........", ".....o..."], { o: "#ff9a3a", g: "#173d1f", G: "#2a5e30", S: "#f2c79a" }),
+  quick: spr(["Y.Y.Y", "w.w.w", "w.w.w", "BBBBB", "BbbbB", "BbbbB", "BBBBB"], { Y: "#ffd040", w: "#d8c8a0", B: "#7a4a28", b: "#a0683a" }),
+  heart: spr([".rr.rr.", "rrrrrrr", "rWrrrrr", "rrrrrrr", ".rrrrr.", "..rrr..", "...r..."], { r: "#ff4a5a", W: "#ffffff" }),
+  boots: spr(["...bb..", "..bbbb.", "..bb...", ".bbbbb.", "bbbbbb.", "w..bbb.", "ww.bb.."], { b: "#a0683a", w: "#c8f4ff" }),
+  edge:  spr(["......W", ".....WY", "....WY.", "...WY..", "b.WY...", ".bY....", "bbb...."], { W: "#ffffff", Y: "#ffd040", b: "#7a4a28" }),
+  lamp:  spr(["..LL..", ".L..L.", "LLLLLL", "LYWWYL", "LYWWYL", "LLLLLL", ".LLLL."], { L: "#c8902a", Y: "#ffd040", W: "#fff6c0" }),
+  charm: spr([".GG.GG.", "GgGGgGG", "GGGGGGG", ".GGsGG.", "GGGsGGG", "GgG.GgG", ".G..sG.", "....s.."], { G: "#4fd060", g: "#b8ffa0", s: "#2d6b3c" }),
+  scorch: spr(["...o...", "..oYo..", ".oYWYo.", "oYWWWYo", "oYWWWYo", ".oYYYo.", "..ooo.."], { o: "#c03a1a", Y: "#ff8a3a", W: "#ffd040" }),
+  back:  spr(["...W...", "..WYW..", "...Y...", "...Y...", "...Y...", "..WYW..", "...W..."], { Y: "#ffd040", W: "#ffffff" }),
+  kindle: spr(["..o.o..", ".oYoYo.", "oYWYWYo", ".oYWYo.", "bbbbbbb", ".b.b.b."], { o: "#ff7a2a", Y: "#ffd040", W: "#fff6c0", b: "#7a4a28" }),
+  lock:  spr(["..ggg..", ".g...g.", ".g...g.", "GGGGGGG", "GGG.GGG", "GGG.GGG", "GGGGGGG"], { g: "#777777", G: "#555555" }),
+  skull: spr([".wwwww.", "wwwwwww", "wkwwwkw", "wwwkwww", ".wwwww.", ".w.w.w."], { w: "#e8e0d0", k: "#2a1a20" }),
+  star:  spr(["...Y...", "...Y...", "YYYWYYY", ".YWWWY.", "..YWY..", ".Y...Y."], { Y: "#9cf27a", W: "#e0ffd0" }),
+};
+
+// ---------- 3x5 pixel font ----------
+const FONT = {
+  "0":"111101101101111","1":"010110010010111","2":"111001111100111","3":"111001111001111",
+  "4":"101101111001001","5":"111100111001111","6":"111100111101111","7":"111001010010010",
+  "8":"111101111101111","9":"111101111001111",
+  "A":"010101111101101","B":"110101110101110","C":"011100100100011","D":"110101101101110",
+  "E":"111100110100111","F":"111100110100100","G":"011100101101011","H":"101101111101101",
+  "I":"111010010010111","J":"001001001101010","K":"101101110101101","L":"100100100100111",
+  "M":"101111111101101","N":"110101101101101","O":"010101101101010","P":"110101110100100",
+  "Q":"010101101110011","R":"110101110101101","S":"011100010001110","T":"111010010010010",
+  "U":"101101101101111","V":"101101101101010","W":"101101111111101","X":"101101010101101",
+  "Y":"101101010010010","Z":"111001010100111",
+  "-":"000000111000000",".":"000000000000010",":":"000010000010000","!":"010010010000010",
+  "+":"000010111010000","/":"001001010100100","'":"010010000000000","=":"000111000111000",
+  ">":"100010001010100","<":"001010100010001","%":"101001010100101",",":"000000000010100",
+};
+function text(str, x, y, color, sc = 1, align = "left") {
+  str = String(str).toUpperCase();
+  const w = str.length * 4 * sc - sc;
+  if (align === "center") x = Math.round(x - w / 2);
+  else if (align === "right") x = x - w;
+  ctx.fillStyle = color;
+  for (let i = 0; i < str.length; i++) {
+    const g = FONT[str[i]];
+    if (!g) continue;
+    for (let q = 0; q < 15; q++) if (g[q] === "1") ctx.fillRect(x + i * 4 * sc + (q % 3) * sc, y + Math.floor(q / 3) * sc, sc, sc);
+  }
+}
+function stext(str, x, y, color, sc = 1, align = "left") { text(str, x + sc, y + sc, "#000000", sc, align); text(str, x, y, color, sc, align); }
+// split text into lines of at most n characters
+function wrap(s, n) {
+  const out = []; let line = "";
+  for (const w of String(s).split(" ")) { if ((line + " " + w).trim().length > n) { out.push(line.trim()); line = w; } else line += " " + w; }
+  if (line.trim()) out.push(line.trim());
+  return out;
+}
+
+// ---------- audio (Web Audio chiptune, made on the fly) ----------
+let actx = null, muted = false, noiseBuf = null;
+try { muted = localStorage.getItem("arcade.muted") === "1"; } catch (e) {}
+function unlockAudio() {
+  try {
+    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === "suspended") actx.resume();
+  } catch (e) {}
+}
+function tone(type, f0, f1, dur, vol = 0.1, delay = 0) {
+  if (!actx || muted) return;
+  try {
+    const t = actx.currentTime + delay, o = actx.createOscillator(), g = actx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(actx.destination);
+    o.start(t); o.stop(t + dur + 0.02);
+  } catch (e) {}
+}
+function hiss(dur, vol = 0.15, freq = 2000, delay = 0) {
+  if (!actx || muted) return;
+  try {
+    if (!noiseBuf) {
+      noiseBuf = actx.createBuffer(1, Math.floor(actx.sampleRate), actx.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    const t = actx.currentTime + delay;
+    const s = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
+    s.buffer = noiseBuf; f.type = "bandpass"; f.frequency.value = freq;
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f).connect(g).connect(actx.destination);
+    s.start(t); s.stop(t + dur);
+  } catch (e) {}
+}
+const sfx = {
+  fire:   () => { tone("triangle", 520, 260, 0.06, 0.08); hiss(0.03, 0.04, 3500); },
+  hit:    () => tone("square", 330, 220, 0.04, 0.04),
+  tink:   () => { tone("square", 1600, 1500, 0.04, 0.04); tone("triangle", 2400, 2300, 0.03, 0.03, 0.02); },
+  kill:   () => { hiss(0.1, 0.12, 1400); tone("square", 440, 110, 0.1, 0.05); },
+  ember:  () => tone("triangle", 1568, 2093, 0.05, 0.03),
+  hurt:   () => { tone("sawtooth", 260, 90, 0.25, 0.1); hiss(0.15, 0.12, 900); },
+  die:    () => { hiss(0.7, 0.2, 700); tone("sawtooth", 330, 40, 0.9, 0.1); },
+  level:  () => [523, 659, 784, 1047, 1319].forEach((f, i) => tone("square", f, f, 0.08, 0.06, i * 0.06)),
+  pickB:  () => [784, 1175].forEach((f, i) => tone("triangle", f, f, 0.08, 0.08, i * 0.06)),
+  flare:  () => { hiss(0.5, 0.18, 1800); tone("sine", 180, 900, 0.4, 0.12); },
+  rain:   () => { [1319, 1175, 988, 880, 784].forEach((f, i) => tone("triangle", f, f * 0.9, 0.08, 0.05, i * 0.05)); hiss(0.4, 0.1, 3000); },
+  dash:   () => { hiss(0.12, 0.12, 4000); tone("sine", 900, 300, 0.12, 0.06); },
+  ward:   () => [523, 784, 1047].forEach((f, i) => tone("sine", f, f * 1.02, 0.12, 0.08, i * 0.04)),
+  wardPop: () => { hiss(0.2, 0.14, 2500); tone("sine", 1200, 300, 0.25, 0.1); },
+  door:   () => { tone("square", 110, 220, 0.25, 0.06); hiss(0.25, 0.08, 600); },
+  clear:  () => [392, 523, 659, 784, 659, 1047].forEach((f, i) => tone("square", f, f, i === 5 ? 0.3 : 0.09, 0.06, i * 0.1)),
+  spit:   () => tone("sine", 700, 300, 0.1, 0.05),
+  pop:    () => { tone("square", 200, 600, 0.08, 0.05); hiss(0.05, 0.06, 2000); },
+  charge: () => { tone("square", 140, 90, 0.3, 0.06); hiss(0.2, 0.06, 500); },
+  roar:   () => { tone("sawtooth", 90, 60, 0.9, 0.1); tone("square", 180, 120, 0.9, 0.04); hiss(0.9, 0.08, 400); },
+  ring:   () => { tone("triangle", 880, 440, 0.3, 0.07); hiss(0.2, 0.06, 2500); },
+  dust:   () => hiss(0.8, 0.1, 300),
+  big:    () => { hiss(0.8, 0.22, 900); tone("sawtooth", 500, 40, 0.9, 0.1); },
+  urn:    () => { hiss(0.08, 0.12, 2400); tone("square", 900, 400, 0.06, 0.04); },
+  buy:    () => [659, 880, 1319].forEach((f, i) => tone("square", f, f, 0.07, 0.06, i * 0.05)),
+  nope:   () => tone("square", 160, 120, 0.12, 0.05),
+  tick:   () => tone("square", 1200, 1200, 0.03, 0.03),
+  charged: () => [659, 988, 1319].forEach((f, i) => tone("triangle", f, f, 0.08, 0.08, i * 0.05)),
+  rankUp: () => [392, 523, 659, 784, 1047, 1319].forEach((f, i) => tone("triangle", f, f, 0.1, 0.08, i * 0.07)),
+  over:   () => [392, 330, 262, 196].forEach((f, i) => tone("triangle", f, f, 0.25, 0.08, i * 0.22)),
+};
+
+// ---------- back to the arcade hub ----------
+const ARCADE_HOME = "../index.html";
+const inArcade = /\/games\/[^\/]*$/.test(location.pathname);
+function goHome() {
+  window.arcadeWant = "index.html";             // the Scriptable launcher watches this and opens the hub
+  try { location.href = ARCADE_HOME; } catch (e) {}
+}
+
+// ---------- high scores ----------
+function loadScores() {
+  try {
+    const a = JSON.parse(localStorage.getItem(SCORE_KEY) || "[]");
+    return Array.isArray(a) ? a.filter(n => typeof n === "number").slice(0, 5) : [];
+  } catch (e) { return []; }
+}
+function saveScore(s) {
+  scores.push(s);
+  scores.sort((a, b) => b - a);
+  scores = scores.slice(0, 5);
+  try { localStorage.setItem(SCORE_KEY, JSON.stringify(scores)); } catch (e) {}
+}
+
+// ---------- shared world board ----------
+// Each finished game goes into an outbox in localStorage. At game over this
+// game posts it to the shared board right away and saves a copy of the top 10,
+// so the world record shows even when offline. Scores played offline wait in
+// the outbox; this game or the arcade hub posts them once back online.
+const OUTBOX_KEY = "arcade." + GAME_ID + ".outbox";
+const WORLD_KEY = "arcade." + GAME_ID + ".world";
+const OUTBOX_MAX = 20;
+let playStart = Date.now();
+function queueForWorld(s) {
+  if (!(s > 0)) return;
+  try {
+    let box = JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]");
+    if (!Array.isArray(box)) box = [];
+    box.push({ s, secs: Math.max(1, Math.round((Date.now() - playStart) / 1000)), t: Date.now(),
+      z: new Date().getTimezoneOffset(), a: earnedThisGame.slice(0, 12) });
+    box.sort((a, b) => b.s - a.s);
+    localStorage.setItem(OUTBOX_KEY, JSON.stringify(box.slice(0, OUTBOX_MAX)));
+  } catch (e) {}
+}
+function loadWorldBest() {
+  try {
+    const a = JSON.parse(localStorage.getItem(WORLD_KEY) || "[]");
+    return Array.isArray(a) && a[0] && typeof a[0].s === "number" ? { n: String(a[0].n || "???").slice(0, 3), s: a[0].s } : null;
+  } catch (e) { return null; }
+}
+let worldBest = loadWorldBest();
+const worldLine = () => "WORLD RECORD " + worldBest.n + " " + String(worldBest.s).padStart(6, "0");
+
+// Address of the leaderboard Worker (the same as LEADERBOARD_URL in the hub,
+// see server/SETUP.md). Leave it "" to keep this game offline.
+const LEADERBOARD_URL = "https://arcade-board.ft8c8stpzf.workers.dev";
+const BOARD_TIMEOUT = 8;            // seconds before giving up on the board
+let worldBusy = false, beatWorld = false;
+function readPlayer() {
+  try { const v = localStorage.getItem("arcade.player") || ""; return /^[A-Z]{3}$/.test(v) ? v : ""; } catch (e) { return ""; }
+}
+// the hub's player profile (arcade.profile); its key signs uploads made with its initials
+function profileFor(name) {
+  try {
+    const p = JSON.parse(localStorage.getItem("arcade.profile") || "null");
+    return p && p.id && p.key && p.name === name ? { pid: p.id, key: p.key } : {};
+  } catch (e) { return {}; }
+}
+function readOutbox() {
+  try {
+    const a = JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]");
+    return Array.isArray(a) ? a.filter(e => e && typeof e.s === "number" && e.s > 0) : [];
+  } catch (e) { return []; }
+}
+async function boardCall(path, opts) {
+  const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = setTimeout(() => { if (ctl) ctl.abort(); }, BOARD_TIMEOUT * 1000);
+  try {
+    const r = await fetch(LEADERBOARD_URL.replace(/\/+$/, "") + path,
+      Object.assign({ cache: "no-store", signal: ctl ? ctl.signal : undefined }, opts));
+    let body = null;
+    try { body = await r.json(); } catch (e) {}
+    return { status: r.status, body };
+  } finally { clearTimeout(timer); }
+}
+// Post this game's queued scores (needs initials, set in the hub), then fetch
+// the latest world top 10. Offline or failing: the outbox waits for next time.
+async function syncWorld() {
+  if (!LEADERBOARD_URL || worldBusy) return;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+  worldBusy = true;
+  try {
+    const name = readPlayer(), box = readOutbox().sort((a, b) => b.s - a.s);
+    if (name && box.length) {
+      const send = box.slice(0, 5);
+      // text/plain keeps this a "simple" request, so no CORS preflight is needed
+      const r = await boardCall("/submit", { method: "POST", headers: { "Content-Type": "text/plain" },
+        body: JSON.stringify(Object.assign({ game: GAME_ID, name, scores: send.map(e => ({ s: Math.round(e.s), secs: Math.round(e.secs || 0),
+          t: e.t, z: e.z, a: Array.isArray(e.a) ? e.a : [] })) }, profileFor(name))) });
+      if (r.status > 0 && r.status < 500 && r.status !== 429 && r.status !== 403) {   // accepted, or turned down for good (403: the hub sorts out the profile)
+        const sent = new Set(send.map(e => e.t));
+        try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(readOutbox().filter(e => !sent.has(e.t)))); } catch (e) {}
+      }
+    }
+    const r = await boardCall("/top?games=" + GAME_ID, { method: "GET" });
+    const list = r.status === 200 && r.body && r.body.games && r.body.games[GAME_ID];
+    if (Array.isArray(list)) {
+      const clean = list.filter(e => e && typeof e.s === "number").map(e => ({ n: String(e.n || "???").slice(0, 3), s: e.s, p: typeof e.p === "string" ? e.p : "" }));
+      try { localStorage.setItem(WORLD_KEY, JSON.stringify(clean)); } catch (e) {}
+      worldBest = loadWorldBest();
+    }
+  } catch (e) {}
+  worldBusy = false;
+}
+syncWorld();
+
+// ---------- achievements ----------
+// The same block is in every game; only ACHIEVEMENTS changes. Unlocks are kept in
+// arcade.<game-id>.unlocks. Everything earned in a game rides along with its score
+// to the world board, which checks it against the score and play time and adds it
+// to the player's profile (made in the hub). Badges come from the score alone.
+const ACHIEVEMENTS = [
+  {id:"bronze", name:"CANDLE KEEPER", score:5000, desc:"SCORE 5,000"},
+  {id:"silver", name:"TORCHBEARER", score:20000, desc:"SCORE 20,000"},
+  {id:"gold", name:"BEACON OF THE DEEP", score:60000, desc:"SCORE 60,000"},
+  {id:"matron", name:"MATRON DOWN", desc:"DEFEAT THE MOTH MATRON"},
+  {id:"unsinged", name:"UNSINGED", desc:"CLEAR A ROOM WITHOUT TAKING A HIT"},
+  {id:"outflank", name:"OUTFLANKED", desc:"DEFEAT A SHELLBACK"},
+  {id:"elite", name:"GLUTTON FOR GLOOM", desc:"CLEAR AN ELITE ROOM"},
+  {id:"level10", name:"SEASONED RANGER", desc:"REACH LEVEL 10 IN ONE RUN"},
+  {id:"wildfire", name:"WILDFIRE", desc:"DEFEAT 8 CREATURES WITH ONE FLARE"},
+  {id:"hoarder", name:"BOON HOARDER", desc:"HOLD 5 DIFFERENT BOONS"},
+  {id:"streak3", name:"STEADY FLAME", desc:"CLEAR 3 ROOMS IN A ROW WITHOUT A HIT"},
+  {id:"streak5", name:"UNBROKEN LIGHT", desc:"CLEAR 5 ROOMS IN A ROW WITHOUT A HIT"},
+  {id:"room20", name:"LORD OF THE LAIR", desc:"REACH ROOM 20"},
+];
+const UNLOCK_KEY = "arcade." + GAME_ID + ".unlocks";
+const ACH_TOAST_SECS = 2.8;
+let unlocked = {}, earnedThisGame = [], achStat = {}, achToasts = [];
+try {
+  const u = JSON.parse(localStorage.getItem(UNLOCK_KEY) || "{}");
+  if (u && typeof u === "object" && !Array.isArray(u)) unlocked = u;
+} catch (e) {}
+function resetAchievements() { earnedThisGame = []; achStat = {}; }
+function unlock(id) {
+  if (state === "title") return;                  // attract mode earns nothing
+  const a = ACHIEVEMENTS.find(x => x.id === id);
+  if (!a) return;
+  if (!earnedThisGame.includes(id)) earnedThisGame.push(id);
+  if (unlocked[id]) return;
+  unlocked[id] = Date.now();
+  try { localStorage.setItem(UNLOCK_KEY, JSON.stringify(unlocked)); } catch (e) {}
+  achToasts.push({ name: a.name, t: 0 });
+  achJingle();
+}
+// count something this game; unlock id once the count reaches goal
+function achCount(k, goal, id, n = 1) { achStat[k] = (achStat[k] || 0) + n; if (achStat[k] >= goal) unlock(id); }
+function checkBadges(s) { for (const a of ACHIEVEMENTS) if (a.score && s >= a.score) unlock(a.id); }
+function achJingle() {
+  if (!actx || muted) return;
+  try {
+    [784, 988, 1175, 1568].forEach((f, i) => {
+      const t = actx.currentTime + i * 0.07, o = actx.createOscillator(), g = actx.createGain();
+      o.type = "square"; o.frequency.setValueAtTime(f, t);
+      g.gain.setValueAtTime(0.05, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+      o.connect(g).connect(actx.destination); o.start(t); o.stop(t + 0.14);
+    });
+  } catch (e) {}
+}
+function updateAchToasts(dt) {
+  if (!achToasts.length) return;
+  achToasts[0].t += dt;
+  if (achToasts[0].t > ACH_TOAST_SECS) achToasts.shift();
+}
+const ACH_STAR = ["..#..", ".###.", "#####", ".###.", ".#.#."];
+function drawAchToast() {
+  const a = achToasts[0];
+  if (!a) return;
+  const slide = Math.min(1, a.t * 6, (ACH_TOAST_SECS - a.t) * 6);
+  const label = "ACHIEVEMENT!";
+  const w = Math.max(label.length, a.name.length) * 4 + 22, h = 17;
+  const x = Math.round((W - w) / 2), y = Math.round(9 - (1 - slide) * (h + 10));
+  ctx.fillStyle = "#000000"; ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = "#ffd23f";
+  ctx.fillRect(x, y, w, 1); ctx.fillRect(x, y + h - 1, w, 1); ctx.fillRect(x, y, 1, h); ctx.fillRect(x + w - 1, y, 1, h);
+  const glint = Math.floor(a.t * 8) % 2 ? "#ffffff" : "#ffd23f";
+  for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) if (ACH_STAR[r][c] === "#") {
+    ctx.fillStyle = glint; ctx.fillRect(x + 5 + c, y + 6 + r, 1, 1);
+  }
+  text(label, x + 14, y + 3, "#ffd23f");
+  text(a.name, x + 14, y + 10, "#ffffff");
+}
+
+
+// ---------- saved progress: banked embers, the Ember Forge, Ranger Rank ----------
+const FORGE = [
+  { id: "heart", name: "HEARTWOOD",   desc: "+1 MAX HEART",    max: 3, icon: () => IC.heart },
+  { id: "edge",  name: "KEEN EDGE",   desc: "+10% DAMAGE",     max: 5, icon: () => IC.edge },
+  { id: "quiver", name: "DEEP QUIVER", desc: "+6% FIRE RATE",  max: 5, icon: () => IC.quick },
+  { id: "boots", name: "SWIFT BOOTS", desc: "+6% MOVE SPEED",  max: 5, icon: () => IC.boots },
+  { id: "wick",  name: "BRIGHT WICK", desc: "+8 LIGHT RADIUS", max: 5, icon: () => IC.lamp },
+  { id: "charm", name: "LUCKY CHARM", desc: "+1 BOON REROLL",  max: 5, icon: () => IC.charm },
+];
+// what each Ranger Rank unlocks
+const RANK_UNLOCKS = [
+  { rank: 2, text: "KINDLING BOON" }, { rank: 4, text: "BACK SHOT BOON" }, { rank: 6, text: "SCORCH BOON" },
+  { rank: 8, text: "EMBER RAIN (SLOT 1)" }, { rank: 12, text: "WARD (SLOT 2)" }, { rank: 15, text: "START AT LEVEL 2" },
+];
+let bank = 0, forge = {}, rankXP = 0, progDirty = false;
+function loadProgress() {
+  try { const n = Number(localStorage.getItem(EMBER_KEY)); bank = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0; } catch (e) { bank = 0; }
+  forge = { s1: "flare", s2: "dash" };
+  FORGE.forEach(f => forge[f.id] = 0);
+  try {
+    const f = JSON.parse(localStorage.getItem(FORGE_KEY) || "{}");
+    if (f && typeof f === "object") {
+      FORGE.forEach(u => forge[u.id] = clamp(f[u.id] | 0, 0, u.max));
+      if (f.s1 === "rain") forge.s1 = "rain";
+      if (f.s2 === "ward") forge.s2 = "ward";
+    }
+  } catch (e) {}
+  try { const r = JSON.parse(localStorage.getItem(RANK_KEY) || "{}"); rankXP = r && Number.isFinite(r.xp) ? Math.max(0, Math.floor(r.xp)) : 0; } catch (e) { rankXP = 0; }
+}
+function saveProgress() {
+  progDirty = false;
+  try { localStorage.setItem(EMBER_KEY, String(bank)); } catch (e) {}
+  try { localStorage.setItem(FORGE_KEY, JSON.stringify(forge)); } catch (e) {}
+  try { localStorage.setItem(RANK_KEY, JSON.stringify({ xp: rankXP })); } catch (e) {}
+}
+loadProgress();
+function rankInfo(xp = rankXP) {          // { rank, into, need }
+  let r = 1, left = xp;
+  while (left >= RANK_BASE + RANK_STEP * r) { left -= RANK_BASE + RANK_STEP * r; r++; }
+  return { rank: r, into: left, need: RANK_BASE + RANK_STEP * r };
+}
+const rankNow = () => rankInfo().rank;
+const nextUnlock = () => RANK_UNLOCKS.find(u => u.rank > rankNow());
+// what the forge adds to a run
+const dmgMul = () => 1 + 0.1 * forge.edge;
+const forgeGapMul = () => Math.pow(0.94, forge.quiver);
+const forgeSpeedMul = () => 1 + 0.06 * forge.boots;
+
+// ---------- boons (this run only, picked at each level-up) ----------
+const BOONS = [
+  { id: "split",  name: "SPLIT SHOT",  lines: ["+1 BOLT IN", "A NARROW FAN"], max: 3, rar: 1, icon: () => IC.split },
+  { id: "pierce", name: "THORNPIERCE", lines: ["BOLTS PASS", "THROUGH 1 FOE"], max: 3, rar: 1, icon: () => IC.pierce },
+  { id: "mote",   name: "EMBER MOTE",  lines: ["A SPARK", "CIRCLES YOU"], max: 3, rar: 2, icon: () => IC.mote },
+  { id: "quick",  name: "QUICK DRAW",  lines: ["FIRE 15%", "FASTER"], max: 4, rar: 0, icon: () => IC.quick },
+  { id: "hearty", name: "HEARTY",      lines: ["+1 MAX HEART", "AND HEAL 1"], max: 2, rar: 1, icon: () => IC.heart },
+  { id: "swift",  name: "SWIFT STEP",  lines: ["MOVE 12%", "FASTER"], max: 3, rar: 0, icon: () => IC.boots },
+  { id: "bright", name: "BRIGHT FLAME", lines: ["WIDER", "LANTERN LIGHT"], max: 2, rar: 0, icon: () => IC.lamp },
+  { id: "kindle", name: "KINDLING",    lines: ["FLARE CHARGES", "25% FASTER"], max: 2, rar: 0, rank: 2, icon: () => IC.kindle },
+  { id: "back",   name: "BACK SHOT",   lines: ["ALSO FIRE", "BEHIND YOU"], max: 1, rar: 1, rank: 4, icon: () => IC.back },
+  { id: "scorch", name: "SCORCH",      lines: ["HITS BURN", "FOR 2 SECONDS"], max: 2, rar: 2, rank: 6, icon: () => IC.scorch },
+];
+const RARITY = [{ name: "COMMON", col: "#9a9aa8", w: 60 }, { name: "RARE", col: "#3fa8d8", w: 30 }, { name: "EPIC", col: "#c86cff", w: 14 }];
+let boons = {};
+const bl = id => boons[id] || 0;
+function rollBoons() {
+  const pool = BOONS.filter(b => bl(b.id) < b.max && (!b.rank || rankNow() >= b.rank) && !(b.id === "hearty" && maxHearts >= MAX_HEARTS));
+  const out = [];
+  while (out.length < 3 && pool.length) {
+    let tot = 0; for (const b of pool) tot += RARITY[b.rar].w;
+    let r = Math.random() * tot, k = 0;
+    for (; k < pool.length - 1; k++) { r -= RARITY[pool[k].rar].w; if (r < 0) break; }
+    out.push(pool.splice(k, 1)[0]);
+  }
+  return out;
+}
+function takeBoon(b) {
+  boons[b.id] = bl(b.id) + 1;
+  if (b.id === "hearty") { maxHearts = Math.min(MAX_HEARTS, maxHearts + 1); hearts = Math.min(maxHearts, hearts + 1); }
+  if (Object.keys(boons).length >= 5) unlock("hoarder");
+}
+
+// ---------- game state ----------
+let state = "title", paused = false, time = 0;
+let score = 0, scores = loadScores(), hi = scores[0] || 0, isBest = false;
+let room = 1, floorNo = 1, roomKind = "normal", nextKinds = [];
+let hearts = START_HEARTS, maxHearts = START_HEARTS;
+let level = 1, xp = 0, pendingLevels = 0, choice = null, rerolls = 0;
+let hero = null, bolts = [], shots = [], foes = [], webs = [], urns = [], burrows = [], particles = [], popups = [], rings = [], drops = [];
+let boss = null, fireCd = 0, fireAnim = 0;
+let flareCharges = FLARE_START, flareKills = 0, dashCd = 0, wardT = 0, wardCd = 0;
+let bursts = [], burstT = 0, cleared = false, clearT = 0, hitThisRoom = false, streak = 0, roomMul = { xp: 1, ember: 1, score: 1 };
+let banner = "", banner2 = "", bannerT = 0, trans = 0, transTo = null, dieT = 0, goT = 0;
+let runEmbers = 0, runXP = 0, runBank = 0, rankAtStart = 1, matrons = 0;
+let roomCanvas = null, roomCanvasKey = "", forgeSel = 0, forgeMsg = "", forgeMsgT = 0, titleT = 0;
+let ptr = null;
+const keys = {};
+const pal = () => FLOORS[(floorNo - 1) % FLOORS.length];
+const isBossRoom = n => n % ROOMS_PER_FLOOR === 0;
+const floorOf = n => Math.ceil(n / ROOMS_PER_FLOOR);
+const roomName = () => pal().name + " " + floorNo + "-" + (((room - 1) % ROOMS_PER_FLOOR) + 1);
+
+// room bounds for Wick's feet and the creatures
+const RX0 = 14, RX1 = 226, RY0 = 38, RY1 = 234;
+const DOOR_TOP = { x: 104, y: 10, w: 32, h: 22 }, DOOR_SIDE = { x: 232, y: 128, w: 8, h: 26 };
+
+// ---------- the room picture (floor, walls, door frames) ----------
+function buildRoom(p, seed) {
+  const c = mk(W, H), g = c.getContext("2d");
+  let s = seed | 0 || 7;
+  const rnd = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+  g.fillStyle = p.floor; g.fillRect(0, 8, W, 240);
+  for (let ty = 0; ty < 15; ty++) for (let tx = 0; tx < 16; tx++) {
+    const x = tx * 16 - (ty % 2) * 8, y = 8 + ty * 16;
+    g.fillStyle = rnd() < 0.5 ? p.floor : p.floor2; g.fillRect(x + 1, y + 1, 15, 15);
+    g.fillStyle = p.mortar; g.fillRect(x, y, 16, 1); g.fillRect(x, y, 1, 16);
+    if (rnd() < 0.25) { const cx = x + 3 + rnd() * 9 | 0, cy = y + 3 + rnd() * 9 | 0; g.fillRect(cx, cy, 3, 1); g.fillRect(cx + 2, cy + 1, 2, 1); }
+    if (rnd() < 0.3) { const mx = x + rnd() * 14 | 0, my = y + rnd() * 14 | 0; g.fillStyle = p.moss; g.fillRect(mx, my, 4, 2); g.fillRect(mx + 1, my - 1, 2, 1); g.fillStyle = p.moss2; g.fillRect(mx + 1, my, 2, 1); }
+  }
+  g.fillStyle = p.wallDk; g.fillRect(0, 8, W, 24); g.fillRect(0, 8, 8, 240); g.fillRect(W - 8, 8, 8, 240); g.fillRect(0, 240, W, 8);
+  for (let x = 0; x < W; x += 16) for (let r = 0; r < 2; r++) {
+    const ox = x + (r % 2) * 8; g.fillStyle = p.wall; g.fillRect(ox + 1, 17 + r * 7, 14, 6); g.fillStyle = p.wallTop; g.fillRect(ox + 1, 17 + r * 7, 14, 1);
+  }
+  g.fillStyle = p.wallTop; g.fillRect(0, 8, W, 9); g.fillStyle = p.wall; g.fillRect(0, 15, W, 2);
+  for (let y = 32; y < 240; y += 8) { g.fillStyle = p.wall; g.fillRect(1, y + 1, 6, 6); g.fillRect(W - 7, y + 1, 6, 6); }
+  g.fillStyle = p.wallTop; g.fillRect(0, 240, W, 2);
+  // door frames (the doorways themselves are drawn each frame: shut or open)
+  g.fillStyle = p.wallTop; g.fillRect(102, 10, 2, 22); g.fillRect(136, 10, 2, 22); g.fillRect(104, 8, 32, 2);
+  g.fillStyle = p.wallTop; g.fillRect(W - 8, 126, 8, 2); g.fillRect(W - 8, 154, 8, 2);
+  return c;
+}
+const BRAZ_SPOTS = [[24, 44], [216, 44], [24, 228], [216, 228]];
+
+// ---------- the lantern light: darkness with holes cut by each light ----------
+const darkC = mk(W, H), darkG = darkC.getContext("2d");
+const stamps = new Map();
+function lightStamp(r) {
+  r = Math.max(8, Math.round(r / 2) * 2);
+  let c = stamps.get(r);
+  if (c) return c;
+  const R = Math.ceil(r * 1.25) + 1, n = R * 2;
+  c = mk(n, n);
+  const g = c.getContext("2d"), img = g.createImageData(n, n), d = img.data;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const t = Math.hypot(x - R + 0.5, y - R + 0.5) / r, odd = (x + y) % 2;
+    const a = t < 0.8 ? 1 : t < 1 ? (odd ? 1 : 0.55) : t < 1.25 ? (odd ? 0.45 : 0) : 0;
+    d[(y * n + x) * 4 + 3] = Math.round(a * 255);
+  }
+  g.putImageData(img, 0, 0);
+  stamps.set(r, c);
+  return c;
+}
+function heroLightR() {
+  let r = LIGHT_R + 8 * forge.wick + 16 * bl("bright");
+  if (boss && boss.dustT > 0) r *= 0.55;
+  for (const q of rings) r = Math.max(r, q.r + 20);
+  return r;
+}
+function drawDarkness() {
+  darkG.globalCompositeOperation = "source-over";
+  darkG.clearRect(0, 0, W, H);
+  darkG.fillStyle = "rgba(0,0,0," + (DARKNESS + 0.03 * Math.min(4, floorNo - 1)) + ")";
+  darkG.fillRect(0, 8, W, 240);
+  darkG.globalCompositeOperation = "destination-out";
+  const cut = (x, y, r) => { const s = lightStamp(r); darkG.drawImage(s, (Math.round(x / 2) * 2) - s.width / 2, (Math.round(y / 2) * 2) - s.height / 2); };
+  if (hero && state !== "title") cut(hero.x, hero.y - 6, heroLightR());
+  const flick = Math.sin(time * 9) > 0 ? 2 : 0;
+  for (const [x, y] of BRAZ_SPOTS) cut(x, y - 4, 28 + flick);
+  for (const b of bolts) cut(b.x, b.y, 8);
+  if (state === "title") cut(120, 130, 90);
+  darkG.globalCompositeOperation = "source-over";
+  ctx.drawImage(darkC, 0, 0);
+}
+
+// ---------- creatures ----------
+const ET = {
+  moth:   { hp: 2, r: 5, spd: 30, xp: 4, em: 1, pts: 30, cost: 2, from: 1 },
+  bram:   { hp: 3, r: 5, spd: 17, xp: 3, em: 1, pts: 20, cost: 1, from: 1 },
+  wisp:   { hp: 3, r: 4, spd: 24, xp: 6, em: 2, pts: 50, cost: 3, from: 2 },
+  root:   { hp: 4, r: 6, spd: 0,  xp: 8, em: 2, pts: 60, cost: 3, from: 3 },
+  weaver: { hp: 3, r: 6, spd: 38, xp: 8, em: 2, pts: 60, cost: 3, from: 4 },
+  shell:  { hp: 6, r: 6, spd: 15, xp: 10, em: 3, pts: 100, cost: 4, from: 6 },
+};
+const hpMul = () => 1 + 0.25 * (floorNo - 1);
+const spdMul = () => Math.min(1.4, 1 + 0.05 * (floorNo - 1));
+function makeFoe(t, x, y) {
+  const d = ET[t];
+  const e = { t, x, y, hp: d.hp * hpMul(), max: d.hp * hpMul(), r: d.r, spawn: 0.7, flash: 0, burn: 0, burnDps: 0, moteCd: 0,
+    cd: rand(1.5, 3.5), ph: Math.random() * 6.28, fx: 0, fy: 1, mode: "", mt: 0, tx: x, ty: y, vx: 0, vy: 0 };
+  if (t === "root") { e.mode = "hid"; e.mt = rand(1, 2.5); }
+  if (t === "wisp") { e.mode = "drift"; e.mt = rand(3, 5); }
+  if (t === "shell") { e.mode = "walk"; e.cd = 1.5; }
+  return e;
+}
+function planRoom() {
+  const n = room, budget = (5 + 2.2 * n) * (roomKind === "elite" ? 1.5 : 1);
+  const types = Object.keys(ET).filter(t => n >= ET[t].from);
+  const list = [];
+  let left = budget;
+  while (left > 0.5) {
+    const t = pick(types);
+    if (t === "bram") { list.push("bram", "bram"); left -= 2; }
+    else { list.push(t); left -= ET[t].cost; }
+  }
+  for (let i = list.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [list[i], list[j]] = [list[j], list[i]]; }
+  const a = Math.ceil(list.length * 0.4), b = Math.ceil(list.length * 0.7);
+  return [list.slice(0, a), list.slice(a, b), list.slice(b)].filter(x => x.length);
+}
+function spawnBurst() {
+  const list = bursts.shift();
+  if (!list) return;
+  for (const t of list) {
+    const b = pick(burrows);
+    const x = clamp(b.x + rand(-10, 10), RX0, RX1), y = clamp(b.y + rand(-8, 8), RY0, RY1);
+    foes.push(makeFoe(t, x, y));
+  }
+  burstT = 9;
+  sfx.pop();
+}
+function alive() { return foes.filter(e => !e.dead); }
+
+function foeShoot(x, y, ang, spd, kind) { shots.push({ x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, k: kind || "spit" }); }
+function angTo(e) { return Math.atan2(hero.y - 4 - e.y, hero.x - e.x); }
+function moveFoe(e, vx, vy, dt) { e.x = clamp(e.x + vx * dt, RX0, RX1); e.y = clamp(e.y + vy * dt, RY0, RY1); }
+function updateFoe(e, dt) {
+  if (e.flash > 0) e.flash -= dt;
+  if (e.moteCd > 0) e.moteCd -= dt;
+  if (e.spawn > 0) { e.spawn -= dt; return; }
+  if (e.burn > 0) { e.burn -= dt; hurtFoe(e, e.burnDps * dt, null, true); if (e.dead) return; }
+  const d = ET[e.t], sp = d.spd * spdMul(), a = angTo(e);
+  switch (e.t) {
+    case "moth": {
+      e.ph += dt * 4;
+      const w = a + Math.sin(e.ph) * 0.9;
+      moveFoe(e, Math.cos(w) * sp, Math.sin(w) * sp, dt);
+      e.cd -= dt;
+      if (e.cd <= 0) { e.cd = rand(2.6, 4.2) / spdMul(); foeShoot(e.x, e.y, a, 58 * spdMul()); sfx.spit(); }
+      break;
+    }
+    case "bram": moveFoe(e, Math.cos(a) * sp, Math.sin(a) * sp, dt); break;
+    case "wisp": {
+      e.mt -= dt;
+      if (e.mode === "drift") {
+        e.ph += dt * 2;
+        moveFoe(e, Math.cos(a) * sp, Math.sin(a) * sp + Math.sin(e.ph) * 10, dt);
+        if (e.mt <= 0) { e.mode = "fade"; e.mt = 0.6; }
+      } else if (e.mode === "fade" && e.mt <= 0) {
+        for (let k = 0; k < 20; k++) {
+          const x = rand(RX0, RX1), y = rand(RY0, RY1), dd = dist(x, y, hero.x, hero.y);
+          if (dd > 50 && dd < 100) { e.x = x; e.y = y; break; }
+        }
+        e.mode = "appear"; e.mt = 0.5;
+      } else if (e.mode === "appear" && e.mt <= 0) { e.mode = "drift"; e.mt = rand(3, 4.5); }
+      break;
+    }
+    case "root": {
+      e.mt -= dt;
+      if (e.mode === "hid" && e.mt <= 0) {
+        e.mode = "up"; e.mt = 1.8; sfx.pop();
+        const off = Math.random() < 0.5 ? 0 : Math.PI / 4;
+        for (let k = 0; k < 4; k++) foeShoot(e.x, e.y - 3, off + k * Math.PI / 2, 52 * spdMul(), "seed");
+        if (floorNo >= 3) for (let k = 0; k < 4; k++) foeShoot(e.x, e.y - 3, off + Math.PI / 4 + k * Math.PI / 2, 40 * spdMul(), "seed");
+      } else if (e.mode === "up" && e.mt <= 0) { e.mode = "hid"; e.mt = rand(1.8, 2.6); }
+      break;
+    }
+    case "weaver": {
+      e.mt -= dt;
+      if (e.mt <= 0 || dist(e.x, e.y, e.tx, e.ty) < 4) { e.mt = 1.5; e.tx = rand(RX0, RX1); e.ty = rand(RY0, RY1); }
+      const b = Math.atan2(e.ty - e.y, e.tx - e.x);
+      moveFoe(e, Math.cos(b) * sp, Math.sin(b) * sp, dt);
+      e.cd -= dt;
+      if (e.cd <= 0) {
+        e.cd = 3.2;
+        if (webs.length < 5) webs.push({ x: e.x, y: e.y, t: 12 });
+      }
+      break;
+    }
+    case "shell": {
+      e.cd -= dt;
+      const dx = hero.x - e.x, dy = hero.y - 4 - e.y;
+      if (e.mode === "walk") {
+        if (Math.abs(dx) > Math.abs(dy)) { e.fx = Math.sign(dx); e.fy = 0; } else { e.fx = 0; e.fy = Math.sign(dy) || 1; }
+        moveFoe(e, Math.cos(a) * sp, Math.sin(a) * sp, dt);
+        if (e.cd <= 0 && (Math.abs(dx) < 8 || Math.abs(dy) < 8)) {
+          if (Math.abs(dx) < 8) { e.fx = 0; e.fy = Math.sign(dy) || 1; } else { e.fy = 0; e.fx = Math.sign(dx); }
+          e.mode = "wind"; e.mt = 0.5; sfx.charge();
+        }
+      } else if (e.mode === "wind") {
+        e.mt -= dt;
+        if (e.mt <= 0) e.mode = "charge";
+      } else if (e.mode === "charge") {
+        const v = 120 * spdMul(), ox = e.x, oy = e.y;
+        moveFoe(e, e.fx * v, e.fy * v, dt);
+        if (Math.abs(e.x - ox) + Math.abs(e.y - oy) < v * dt * 0.5) { e.mode = "stun"; e.mt = 0.8; shake = 0.15; }
+      } else if (e.mode === "stun") {
+        e.mt -= dt;
+        if (e.mt <= 0) { e.mode = "walk"; e.cd = rand(1.6, 2.4); }
+      }
+      break;
+    }
+  }
+  // touching Wick hurts
+  if (!(e.t === "root" && e.mode === "hid") && !(e.t === "wisp" && e.mode !== "drift") && dist(e.x, e.y, hero.x, hero.y - 4) < e.r + 4) hurtHero();
+}
+// the Shellback's front shell turns bolts that fly into its face
+function shellBlocks(e, b) {
+  if (e.t !== "shell") return false;
+  const l = Math.hypot(b.vx, b.vy) || 1;
+  return (b.vx / l) * e.fx + (b.vy / l) * e.fy < -0.55;
+}
+function foeInvulnerable(e) {
+  return e.spawn > 0 || (e.t === "root" && e.mode === "hid") || (e.t === "wisp" && e.mode !== "drift");
+}
+function hurtFoe(e, dmg, from, silent) {
+  if (e.dead) return;
+  e.hp -= dmg;
+  if (!silent) { e.flash = 0.08; sfx.hit(); }
+  if (from && bl("scorch")) { e.burn = 2; e.burnDps = bl("scorch") * dmgMul(); }
+  if (e.hp <= 0) killFoe(e);
+}
+function killFoe(e) {
+  e.dead = true;
+  const d = ET[e.t];
+  addScore(d.pts * roomMul.score);
+  gainXP(d.xp * roomMul.xp);
+  gainEmbers(Math.round(d.em * roomMul.ember), e.x, e.y);
+  chargeFlare(1);
+  puff(e.x, e.y, e.t === "moth" ? "#b86cff" : e.t === "wisp" ? "#c8f4ff" : e.t === "shell" ? "#3a9aa8" : e.t === "weaver" ? "#c84a6a" : e.t === "root" ? "#9cd06a" : "#e0b070");
+  sfx.kill();
+  if (e.t === "shell") unlock("outflank");
+}
+
+// ---------- the Moth Matron ----------
+function spawnBoss() {
+  matrons++;
+  const hp = BOSS_HP * (1 + 0.5 * (matrons - 1)) * Math.max(1, hpMul() * 0.8);
+  boss = { x: 120, y: 90, hp, max: hp, t: 0, a: -Math.PI / 2, ring: 4, warn: 0, call: 6, dust: 10, dustT: 0, flash: 0, spawn: 1.2, burn: 0, burnDps: 0, moteCd: 0 };
+  sfx.roar();
+}
+function updateBoss(dt) {
+  const b = boss;
+  if (b.flash > 0) b.flash -= dt;
+  if (b.moteCd > 0) b.moteCd -= dt;
+  if (b.spawn > 0) { b.spawn -= dt; return; }
+  if (b.burn > 0) { b.burn -= dt; hurtBoss(b.burnDps * dt, true); if (!boss) return; }
+  const rage = 1 + 0.6 * (1 - b.hp / b.max);
+  b.a += dt * 0.55 * rage;
+  b.x = 120 + Math.cos(b.a) * 70; b.y = 100 + Math.sin(b.a) * 34;
+  b.ring -= dt; b.call -= dt; b.dust -= dt;
+  if (b.dustT > 0) b.dustT -= dt;
+  if (b.warn > 0) {
+    b.warn -= dt;
+    if (b.warn <= 0) {
+      const n = 12 + 2 * Math.min(4, matrons - 1), off = Math.random() * 6.28;
+      for (let k = 0; k < n; k++) foeShoot(b.x, b.y + 4, off + k * 6.283 / n, 50 * rage);
+      sfx.ring();
+    }
+  } else if (b.ring <= 0) { b.ring = 4.5 / rage; b.warn = 0.7; }
+  if (b.call <= 0) {
+    b.call = 7;
+    if (alive().filter(e => e.t === "moth").length < 6) for (let k = 0; k < 3; k++) foes.push(makeFoe("moth", clamp(b.x + rand(-20, 20), RX0, RX1), clamp(b.y + 10, RY0, RY1)));
+  }
+  if (b.dust <= 0) { b.dust = 10; b.dustT = 3.5; sfx.dust(); for (let k = 0; k < 30; k++) particles.push({ x: b.x + rand(-20, 20), y: b.y + rand(-10, 10), vx: rand(-40, 40), vy: rand(-20, 40), t: rand(0.6, 1.4), c: "#8a7a9a" }); }
+  if (dist(b.x, b.y, hero.x, hero.y - 4) < 16) hurtHero();
+}
+function hurtBoss(dmg, silent) {
+  const b = boss;
+  b.hp -= dmg;
+  if (!silent) { b.flash = 0.06; sfx.hit(); }
+  if (b.hp <= 0) {
+    addScore(BOSS_POINTS * matrons * roomMul.score);
+    gainXP(40 * matrons);
+    gainEmbers(BOSS_EMBERS, b.x, b.y);
+    chargeFlare(FLARE_KILLS);
+    for (let k = 0; k < 4; k++) puff(b.x + rand(-16, 16), b.y + rand(-10, 10), k % 2 ? "#9a5ae0" : "#ffe060");
+    sfx.big(); shake = 0.5;
+    unlock("matron");
+    boss = null;
+    for (const e of foes) if (!e.dead) killFoe(e);
+    shots = [];
+  }
+}
+
+// ---------- Wick ----------
+function newHero() { return { x: 120, y: 226, fx: 0, fy: -1, safe: 0, dashT: 0, dvx: 0, dvy: 0, walk: 0, moving: false }; }
+const heroSpeed = () => HERO_SPEED * forgeSpeedMul() * (1 + 0.12 * bl("swift"));
+const fireGap = () => FIRE_GAP * forgeGapMul() * Math.pow(0.85, bl("quick"));
+function stickVec() {          // { x, y, k: 0-1 } from the thumb or the keyboard
+  let x = 0, y = 0, k = 0;
+  if (keys.ArrowLeft || keys.KeyA) x -= 1;
+  if (keys.ArrowRight || keys.KeyD) x += 1;
+  if (keys.ArrowUp || keys.KeyW) y -= 1;
+  if (keys.ArrowDown || keys.KeyS) y += 1;
+  if (x || y) { const l = Math.hypot(x, y); return { x: x / l, y: y / l, k: 1 }; }
+  if (ptr) {
+    const r = cvs.getBoundingClientRect(), s = W / r.width;
+    let dx = (ptr.x - ptr.ax) * s, dy = (ptr.y - ptr.ay) * s;
+    const full = STICK_FULL / cabSens(), l = Math.hypot(dx, dy);
+    if (l > full * 1.5) {          // the anchor follows a thumb that slides far away
+      const pull = (l - full * 1.5) / l;
+      ptr.ax += (ptr.x - ptr.ax) * pull; ptr.ay += (ptr.y - ptr.ay) * pull;
+    }
+    if (l > STICK_DEAD) { k = clamp((l - STICK_DEAD) / (full - STICK_DEAD), 0, 1); return { x: dx / l, y: dy / l, k }; }
+  }
+  return { x: 0, y: 0, k: 0 };
+}
+function snap8(x, y) { const a = Math.round(Math.atan2(y, x) / (Math.PI / 4)) * (Math.PI / 4); return { x: Math.round(Math.cos(a) * 1000) / 1000, y: Math.round(Math.sin(a) * 1000) / 1000 }; }
+function onWeb() { return webs.some(w => Math.abs(w.x - hero.x) < 9 && Math.abs(w.y - hero.y + 2) < 8); }
+function updateHero(dt) {
+  const h = hero;
+  if (h.safe > 0) h.safe -= dt;
+  if (h.dashT > 0) {
+    h.dashT -= dt;
+    h.x = clamp(h.x + h.dvx * dt, RX0, RX1); h.y = clamp(h.y + h.dvy * dt, RY0, RY1);
+    if (Math.random() < 0.8) particles.push({ x: h.x + rand(-3, 3), y: h.y - rand(0, 10), vx: 0, vy: 0, t: 0.25, c: "#c8f4ff" });
+  } else {
+    const v = stickVec();
+    h.moving = v.k > 0;
+    if (h.moving) {
+      const f = snap8(v.x, v.y); h.fx = f.x; h.fy = f.y;     // Wick faces (and aims) the way he moves
+      const sp = heroSpeed() * v.k * (onWeb() ? 0.5 : 1);
+      let nx = h.x + v.x * sp * dt, ny = h.y + v.y * sp * dt;
+      // walls; the doorways open once the room is clear
+      const inTopDoor = cleared && nx > DOOR_TOP.x + 6 && nx < DOOR_TOP.x + DOOR_TOP.w - 6;
+      const inSideDoor = cleared && !isBossRoom(room) && ny > DOOR_SIDE.y + 8 && ny < DOOR_SIDE.y + DOOR_SIDE.h + 6;
+      nx = clamp(nx, RX0, inSideDoor ? W + 4 : RX1);
+      ny = clamp(ny, inTopDoor ? 14 : RY0, RY1);
+      h.x = nx; h.y = ny;
+      h.walk += dt * (4 + 6 * v.k);
+    }
+  }
+  // fire
+  fireCd -= dt;
+  if (fireAnim > 0) fireAnim -= dt;
+  const firing = (ptr && ptr.fire) || cabFireHeld() || keys.Space;
+  if (firing && fireCd <= 0 && h.dashT <= 0) { fireCd = fireGap(); volley(); }
+  // leaving through a door
+  if (cleared && !trans) {
+    if (h.y < 24 && Math.abs(h.x - 120) < 14) goDoor(0);
+    else if (h.x > 230 && !isBossRoom(room)) goDoor(1);
+  }
+}
+function volley() {
+  const h = hero, n = 1 + bl("split"), base = Math.atan2(h.fy, h.fx);
+  const ox = h.x + h.fx * 6, oy = h.y - 7 + h.fy * 6;
+  const shoot = a => bolts.push({ x: ox, y: oy, vx: Math.cos(a) * BOLT_SPEED, vy: Math.sin(a) * BOLT_SPEED, dmg: dmgMul(), pierce: bl("pierce"), hit: [] });
+  for (let i = 0; i < n; i++) shoot(base + (i - (n - 1) / 2) * 0.2);
+  if (bl("back")) shoot(base + Math.PI);
+  fireAnim = 0.1; sfx.fire();
+}
+function updateBolts(dt) {
+  for (const b of bolts) {
+    b.x += b.vx * dt; b.y += b.vy * dt;
+    if (b.x < 8 || b.x > W - 8 || b.y < 30 || b.y > 240) { b.dead = true; spark(b.x, b.y, "#ffd040", 3); continue; }
+    for (const u of urns) if (!u.dead && Math.abs(b.x - u.x) < 5 && Math.abs(b.y - u.y) < 6) { u.dead = true; b.dead = true; addScore(50 * roomMul.score); puff(u.x, u.y, "#c8a070"); sfx.urn(); popup(u.x, u.y - 8, "50"); }
+    if (b.dead) continue;
+    for (const e of foes) {
+      if (e.dead || b.hit.includes(e) || Math.abs(b.x - e.x) > e.r + 2 || Math.abs(b.y - e.y) > e.r + 2) continue;
+      if (foeInvulnerable(e)) continue;
+      if (shellBlocks(e, b)) { b.dead = true; sfx.tink(); spark(b.x, b.y, "#c8f4ff", 4); break; }
+      hurtFoe(e, b.dmg, b);
+      b.hit.push(e);
+      if (b.hit.length > b.pierce) { b.dead = true; break; }
+    }
+    if (!b.dead && boss && boss.spawn <= 0 && Math.abs(b.x - boss.x) < 16 && Math.abs(b.y - boss.y) < 12) {
+      b.dead = true; hurtBoss(b.dmg);
+      if (boss && bl("scorch")) { boss.burn = 2; boss.burnDps = bl("scorch") * dmgMul(); }
+    }
+  }
+  bolts = bolts.filter(b => !b.dead);
+}
+function updateShots(dt) {
+  for (const s of shots) {
+    s.x += s.vx * dt; s.y += s.vy * dt;
+    if (s.x < 6 || s.x > W - 6 || s.y < 28 || s.y > 242) { s.dead = true; continue; }
+    if (dist(s.x, s.y, hero.x, hero.y - 6) < 5) { s.dead = true; hurtHero(); }
+  }
+  shots = shots.filter(s => !s.dead);
+}
+// ember motes circling Wick
+function motePos(i, n) { const a = time * 3 + i * 6.283 / n; return { x: hero.x + Math.cos(a) * 18, y: hero.y - 6 + Math.sin(a) * 18 }; }
+function updateMotes() {
+  const n = bl("mote");
+  for (let i = 0; i < n; i++) {
+    const p = motePos(i, n);
+    for (const e of foes) if (!e.dead && e.moteCd <= 0 && !foeInvulnerable(e) && dist(p.x, p.y, e.x, e.y) < e.r + 3) { e.moteCd = 0.5; hurtFoe(e, dmgMul(), { mote: true }); }
+    if (boss && boss.moteCd <= 0 && boss.spawn <= 0 && dist(p.x, p.y, boss.x, boss.y) < 16) { boss.moteCd = 0.5; hurtBoss(dmgMul()); }
+    for (const s of shots) if (!s.dead && dist(p.x, p.y, s.x, s.y) < 4) { s.dead = true; spark(s.x, s.y, "#ffd040", 3); }
+  }
+}
+function hurtHero() {
+  const h = hero;
+  if (h.safe > 0 || h.dashT > 0 || state !== "play") return;
+  if (wardT > 0) { wardT = 0; wardCd = WARD_RECHARGE; h.safe = 1; sfx.wardPop(); spark(h.x, h.y - 6, "#c8f4ff", 16); return; }
+  hearts--; hitThisRoom = true; streak = 0;
+  h.safe = HURT_SAFE; shake = 0.25;
+  spark(h.x, h.y - 6, "#ff4a5a", 14);
+  sfx.hurt();
+  if (hearts <= 0) {
+    state = "dying"; dieT = 1.8; sfx.die();
+    puff(h.x, h.y - 6, "#2a5e30"); puff(h.x, h.y - 6, "#ffd040");
+  }
+}
+
+// ---------- abilities (touchpad slots 1 and 2, keys 1 and 2) ----------
+const flareNeed = () => Math.round(FLARE_KILLS * Math.pow(0.75, bl("kindle")));
+function chargeFlare(n) {
+  if (state === "title") return;
+  if (flareCharges >= FLARE_MAX) { flareKills = 0; return; }
+  flareKills += n;
+  while (flareKills >= flareNeed() && flareCharges < FLARE_MAX) {
+    flareKills -= flareNeed(); flareCharges++; sfx.charged();
+    popup(hero.x, hero.y - 22, forge.s1 === "rain" ? "RAIN READY" : "FLARE READY");
+  }
+  if (flareCharges >= FLARE_MAX) flareKills = 0;
+}
+const canAct = () => state === "play" && !paused && !trans && hero && hero.dashT <= 0;
+function useSlot1() {
+  if (!canAct() || flareCharges <= 0) return;
+  flareCharges--;
+  if (forge.s1 === "rain") {               // Ember Rain: embers fall on the nearest creatures
+    const targets = alive().filter(e => e.spawn <= 0).sort((a, b) => dist(a.x, a.y, hero.x, hero.y) - dist(b.x, b.y, hero.x, hero.y)).slice(0, RAIN_COUNT);
+    targets.forEach((e, i) => drops.push({ e, x: e.x, y: e.y - 60 - i * 6, t: 0 }));
+    if (boss) for (let k = 0; k < 4; k++) drops.push({ boss: true, x: boss.x + rand(-12, 12), y: boss.y - 60 - k * 10, t: 0 });
+    sfx.rain();
+  } else {
+    rings.push({ x: hero.x, y: hero.y - 6, r: 4, t: 0, hits: [], kills: 0, hitBoss: false });
+    for (const w of webs) if (dist(w.x, w.y, hero.x, hero.y) < FLARE_R + 8) w.t = 0;
+    sfx.flare();
+  }
+}
+function useSlot2() {
+  if (!canAct()) return;
+  if (forge.s2 === "ward") {
+    if (wardT > 0 || wardCd > 0) return;
+    wardT = WARD_SECS; sfx.ward();
+  } else {
+    if (dashCd > 0) return;
+    const h = hero;
+    h.dashT = DASH_SECS; h.safe = Math.max(h.safe, DASH_SECS + DASH_SAFE);
+    h.dvx = h.fx * DASH_DIST / DASH_SECS; h.dvy = h.fy * DASH_DIST / DASH_SECS;
+    dashCd = DASH_RECHARGE; sfx.dash();
+  }
+}
+function updateAbilities(dt) {
+  if (dashCd > 0) dashCd = Math.max(0, dashCd - dt);
+  if (wardT > 0) { wardT -= dt; if (wardT <= 0) { wardT = 0; wardCd = WARD_RECHARGE; } }
+  else if (wardCd > 0) wardCd = Math.max(0, wardCd - dt);
+  for (const q of rings) {
+    q.t += dt; q.r = 4 + (FLARE_R - 4) * Math.min(1, q.t / FLARE_SECS);
+    for (const e of foes) if (!e.dead && !q.hits.includes(e) && e.spawn <= 0 && dist(e.x, e.y, q.x, q.y) < q.r + e.r) {
+      q.hits.push(e);
+      if (e.t === "root" && e.mode === "hid") e.mode = "up";
+      hurtFoe(e, FLARE_DMG * dmgMul(), null);
+      if (e.dead && ++q.kills >= 8) unlock("wildfire");
+    }
+    for (const s of shots) if (dist(s.x, s.y, q.x, q.y) < q.r) { s.dead = true; spark(s.x, s.y, "#ffd040", 2); }
+    if (boss && !q.hitBoss && dist(boss.x, boss.y, q.x, q.y) < q.r + 14) { q.hitBoss = true; hurtBoss(FLARE_BOSS_DMG * dmgMul()); }
+  }
+  rings = rings.filter(q => q.t < FLARE_SECS + 0.15);
+  for (const d of drops) {
+    d.t += dt; d.y += 260 * dt;
+    if (d.e && !d.e.dead) { d.x = d.e.x; if (d.y >= d.e.y) { d.done = true; hurtFoe(d.e, RAIN_DMG * dmgMul(), null); spark(d.x, d.y, "#ffd040", 8); } }
+    else if (d.boss && boss) { if (d.y >= boss.y) { d.done = true; hurtBoss(RAIN_DMG * dmgMul()); spark(d.x, d.y, "#ffd040", 8); } }
+    else d.done = true;
+  }
+  drops = drops.filter(d => !d.done);
+}
+function slotDraw(icon, label) {
+  return (g, x, y, w, h, col) => {
+    const k = Math.max(1, Math.floor(Math.min(w / icon.width, h / icon.height)));
+    g.imageSmoothingEnabled = false;
+    g.globalAlpha = col.a === "#555555" ? 0.35 : 1;
+    g.drawImage(icon, Math.round(x + (w - icon.width * k) / 2), Math.round(y + (h - icon.height * k) / 2), icon.width * k, icon.height * k);
+    g.globalAlpha = 1;
+  };
+}
+function slotInfo(i) {
+  if (i === 0) {
+    const rain = forge.s1 === "rain";
+    return { label: rain ? "RAIN" : "FLARE", draw: slotDraw(rain ? IC.rain : IC.flare), count: flareCharges,
+      ready: canAct() && flareCharges > 0, charge: flareCharges >= FLARE_MAX ? 1 : flareKills / flareNeed() };
+  }
+  if (i === 1) {
+    if (forge.s2 === "ward") return { label: "WARD", draw: slotDraw(IC.ward), ready: canAct() && wardT <= 0 && wardCd <= 0,
+      charge: wardT > 0 ? wardT / WARD_SECS : 1 - wardCd / WARD_RECHARGE };
+    return { label: "DASH", draw: slotDraw(IC.dash), ready: canAct() && dashCd <= 0, charge: 1 - dashCd / DASH_RECHARGE };
+  }
+  return null;
+}
+function useSlot(i) { if (i === 0) useSlot1(); else if (i === 1) useSlot2(); }
+
+// ---------- XP, embers, score ----------
+function addScore(n) {
+  n = Math.round(n);
+  score += n;
+  if (score > hi) hi = score;
+  checkBadges(score);
+}
+function gainXP(n) {
+  n = Math.round(n);
+  xp += n; runXP += n; rankXP += n; progDirty = true;
+  while (xp >= xpNeed(level)) { xp -= xpNeed(level); level++; pendingLevels++; if (level >= 10) unlock("level10"); }
+}
+function gainEmbers(n, x, y) {
+  if (n <= 0) return;
+  runEmbers += n; bank += n; progDirty = true;
+  if (x != null) popup(x, y - 8, "+" + n, "#ffb040");
+  sfx.ember();
+}
+
+// ---------- effects ----------
+let shake = 0;
+function spark(x, y, c, n) { for (let i = 0; i < n; i++) particles.push({ x, y, vx: rand(-50, 50), vy: rand(-50, 50), t: rand(0.15, 0.4), c }); }
+function puff(x, y, c) { spark(x, y, c, 14); spark(x, y, "#ffffff", 4); }
+function popup(x, y, s, c) { popups.push({ x, y, s: String(s), t: 0.9, c: c || "#ffffff" }); }
+function updateEffects(dt) {
+  for (const q of particles) { q.x += q.vx * dt; q.y += q.vy * dt; q.t -= dt; }
+  particles = particles.filter(q => q.t > 0);
+  if (particles.length > 300) particles.splice(0, particles.length - 300);
+  for (const q of popups) { q.y -= 14 * dt; q.t -= dt; }
+  popups = popups.filter(q => q.t > 0);
+  for (const w of webs) w.t -= dt;
+  webs = webs.filter(w => w.t > 0);
+  if (shake > 0) shake -= dt;
+}
+
+// ---------- rooms, doors and runs ----------
+const REWARDS = {
+  ember: { icon: () => EMBER, text: "EMBERS X2" },
+  xp:    { icon: () => IC.star, text: "XP X1.5" },
+  heal:  { icon: () => HEART, text: "+1 HEART" },
+  elite: { icon: () => IC.skull, text: "ELITE: SCORE X2" },
+};
+function rollDoors() {
+  if (isBossRoom(room)) return ["heal"];
+  const opts = ["ember", "xp", "elite"];
+  if (hearts < maxHearts) opts.push("heal", "heal");
+  const a = pick(opts); let b = pick(opts), k = 0;
+  while (b === a && k++ < 20) b = pick(opts);
+  return [a, b];
+}
+function spawnRoom(kind) {
+  roomKind = kind || "normal";
+  floorNo = floorOf(room);
+  roomMul = { xp: roomKind === "xp" ? 1.5 : 1, ember: roomKind === "ember" ? 2 : 1, score: roomKind === "elite" ? 2 : 1 };
+  if (roomKind === "heal") hearts = Math.min(maxHearts, hearts + 1);
+  hero = newHero();
+  bolts = []; shots = []; foes = []; webs = []; rings = []; drops = []; boss = null; particles = []; popups = [];
+  cleared = false; clearT = 0; hitThisRoom = false; nextKinds = [];
+  const key = floorNo + ":" + room;
+  if (roomCanvasKey !== key) { roomCanvas = buildRoom(pal(), 11 + room * 7); roomCanvasKey = key; }
+  // burrows and urns, away from the door Wick comes in by
+  burrows = []; urns = [];
+  const spots = [[50, 70], [120, 64], [190, 70], [44, 130], [196, 130], [70, 180], [170, 180], [120, 120]];
+  for (let i = spots.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [spots[i], spots[j]] = [spots[j], spots[i]]; }
+  burrows = spots.slice(0, 3 + Math.min(2, Math.floor(room / 4))).map(([x, y]) => ({ x, y }));
+  for (let i = 0; i < 2 + (Math.random() * 2 | 0); i++) urns.push({ x: pick([30, 60, 180, 210]) + rand(-6, 6), y: pick([50, 100, 160, 200]) + rand(-6, 6) });
+  if (isBossRoom(room)) {
+    bursts = []; spawnBoss();
+    banner = "THE MOTH MATRON"; banner2 = roomName();
+  } else {
+    bursts = planRoom(); burstT = 1.4;
+    banner = roomName(); banner2 = roomKind === "elite" ? "ELITE ROOM: SCORE X2" : roomKind === "ember" ? "EMBERS X2" : roomKind === "xp" ? "XP X1.5" : roomKind === "heal" ? "+1 HEART" : "";
+  }
+  bannerT = 2;
+  if (room >= 20) unlock("room20");
+}
+function roomDone() { return !boss && !bursts.length && !alive().length; }
+function goDoor(i) {
+  const kind = nextKinds[i] || "normal";
+  trans = 0.0001; transTo = kind; sfx.door();
+}
+function startGame() {
+  playStart = Date.now(); worldBest = loadWorldBest(); resetAchievements();
+  saveProgress(); loadProgress();
+  score = 0; isBest = false; room = 1; matrons = 0;
+  maxHearts = Math.min(MAX_HEARTS, START_HEARTS + forge.heart); hearts = maxHearts;
+  level = rankNow() >= 15 ? 2 : 1; xp = 0; pendingLevels = rankNow() >= 15 ? 1 : 0; choice = null; boons = {};
+  rerolls = forge.charm;
+  flareCharges = FLARE_START; flareKills = 0; dashCd = 0; wardT = 0; wardCd = 0;
+  runEmbers = 0; runXP = 0; streak = 0; rankAtStart = rankNow();
+  paused = false; trans = 0; ptr = null;
+  spawnRoom("normal");
+  state = "play";
+}
+function gameOver() {
+  state = "gameover"; goT = 1.5;
+  isBest = score > 0 && score >= (scores[0] || 0);
+  saveScore(score);
+  saveProgress();
+  worldBest = loadWorldBest();
+  beatWorld = !!(worldBest && score > worldBest.s);
+  queueForWorld(score);
+  syncWorld();
+  sfx.over();
+}
+
+// ---------- level-up cards ----------
+const CARD = i => ({ x: 10 + i * 76, y: 66, w: 68, h: 128 });
+const REROLL_BTN = { x: 70, y: 218, w: 100, h: 16 };
+function openLevelUp() { choice = { cards: rollBoons(), t: 0, sel: 0 }; state = "levelup"; sfx.level(); if (!choice.cards.length) { pendingLevels = 0; choice = null; state = "play"; } }
+function pickCard(i) {
+  if (!choice || choice.t < 0.4 || !choice.cards[i]) return;
+  takeBoon(choice.cards[i]); sfx.pickB();
+  pendingLevels--; choice = null;
+  if (pendingLevels > 0) openLevelUp(); else state = "play";
+}
+function rerollCards() {
+  if (!choice || rerolls <= 0 || choice.t < 0.4) { sfx.nope(); return; }
+  rerolls--; choice.cards = rollBoons(); choice.t = 0.3; sfx.tick();
+}
+
+// ---------- the Ember Forge (from the title screen) ----------
+const FORGE_ROW = i => ({ x: 12, y: 66 + i * 22, w: 216, h: 20 });
+const LOADOUT = [{ x: 14, slot: "s1", id: "flare", rank: 1 }, { x: 68, slot: "s1", id: "rain", rank: 8 }, { x: 128, slot: "s2", id: "dash", rank: 1 }, { x: 182, slot: "s2", id: "ward", rank: 12 }];
+const FORGE_BACK = { x: 12, y: 236, w: 70, h: 12 }, FORGE_GO = { x: 158, y: 236, w: 70, h: 12 };
+const TITLE_START = { x: 60, y: 148, w: 120, h: 18 }, TITLE_FORGE = { x: 60, y: 172, w: 120, h: 18 };
+function forgeBuy(i) {
+  const u = FORGE[i], r = forge[u.id];
+  if (r >= u.max) { forgeMsg = "MAXED"; forgeMsgT = 1.2; sfx.nope(); return; }
+  const cost = FORGE_COST[r];
+  if (bank < cost) { forgeMsg = "NOT ENOUGH EMBERS"; forgeMsgT = 1.2; sfx.nope(); return; }
+  bank -= cost; forge[u.id] = r + 1; saveProgress();
+  forgeMsg = u.name + " RANK " + (r + 1); forgeMsgT = 1.4; sfx.buy();
+  spark(200, FORGE_ROW(i).y + 10, "#ffb040", 12);
+}
+function forgeTap(q) {
+  for (let i = 0; i < FORGE.length; i++) {
+    const b = FORGE_ROW(i);
+    if (inBox(q, b)) { if (forgeSel === i) forgeBuy(i); else { forgeSel = i; sfx.tick(); forgeMsg = "TAP AGAIN TO BUY"; forgeMsgT = 1.5; } return; }
+  }
+  for (const L of LOADOUT) if (inBox(q, { x: L.x, y: 210, w: 48, h: 22 })) {
+    if (rankNow() < L.rank) { forgeMsg = "UNLOCKS AT RANK " + L.rank; forgeMsgT = 1.4; sfx.nope(); return; }
+    forge[L.slot] = L.id; saveProgress(); sfx.tick(); return;
+  }
+  if (inBox(q, FORGE_BACK)) { state = "title"; sfx.tick(); return; }
+  if (inBox(q, FORGE_GO)) { startGame(); return; }
+}
+const inBox = (q, b) => q.x >= b.x && q.x < b.x + b.w && q.y >= b.y && q.y < b.y + b.h;
+
+// ---------- main update ----------
+function update(dt) {
+  time += dt; titleT += dt;
+  updateEffects(dt);
+  if (forgeMsgT > 0) forgeMsgT -= dt;
+  if (bannerT > 0) bannerT -= dt;
+  if (state === "title" || state === "forge") return;
+  if (state === "gameover") { goT -= dt; return; }
+  if (state === "levelup") { if (choice) choice.t += dt; return; }
+  if (trans) {                                   // fade out, next room, fade in
+    trans += dt;
+    if (trans >= 0.45 && transTo !== null) { room++; spawnRoom(transTo); transTo = null; }
+    if (trans >= 0.9) trans = 0;
+    return;
+  }
+  updateShots(dt);
+  if (state === "dying") {
+    dieT -= dt;
+    for (const e of foes) if (!e.dead) e.flash = 0;
+    if (dieT <= 0) gameOver();
+    return;
+  }
+  updateHero(dt);
+  updateAbilities(dt);
+  updateBolts(dt);
+  updateMotes();
+  for (const e of foes) if (!e.dead) updateFoe(e, dt);
+  foes = foes.filter(e => !e.dead);
+  if (boss) updateBoss(dt);
+  if (state !== "play") return;
+  // creatures come up from the burrows in bursts
+  if (bursts.length) {
+    burstT -= dt;
+    if (burstT <= 0 || (alive().length <= 2 && burstT < 7.5)) { if (alive().length < MAX_ALIVE) spawnBurst(); else burstT = 1; }
+  }
+  if (!cleared && roomDone()) {
+    cleared = true; clearT = 2.4; sfx.clear(); shots = [];
+    const bonus = ROOM_BONUS * room * roomMul.score;
+    addScore(bonus);
+    banner = "ROOM CLEAR!"; banner2 = "+" + bonus;
+    gainEmbers(3 + 2 * floorNo);
+    if (!hitThisRoom) {
+      addScore(NOHIT_BONUS * roomMul.score); banner2 += "   NO HIT +" + NOHIT_BONUS * roomMul.score;
+      unlock("unsinged"); streak++;
+      if (streak >= 3) unlock("streak3");
+      if (streak >= 5) unlock("streak5");
+    }
+    if (roomKind === "elite") unlock("elite");
+    if (isBossRoom(room)) hearts = Math.min(maxHearts, hearts + 1);
+    bannerT = 2.4;
+    nextKinds = rollDoors();
+    saveProgress();
+  }
+  if (pendingLevels > 0 && state === "play" && !trans) openLevelUp();
+}
+
+// ---------- drawing ----------
+function panel(x, y, w, h, edge) {
+  ctx.fillStyle = "rgba(0,0,0,0.78)"; ctx.fillRect(x, y, w, h);
+  if (edge) { ctx.fillStyle = edge; ctx.fillRect(x, y, w, 1); ctx.fillRect(x, y + h - 1, w, 1); ctx.fillRect(x, y, 1, h); ctx.fillRect(x + w - 1, y, 1, h); }
+}
+function box(x, y, w, h, fill, edge) { ctx.fillStyle = edge; ctx.fillRect(x, y, w, h); ctx.fillStyle = fill; ctx.fillRect(x + 1, y + 1, w - 2, h - 2); }
+function put(img, x, y, sc = 1) { ctx.drawImage(img, Math.round(x - img.width * sc / 2), Math.round(y - img.height * sc / 2), img.width * sc, img.height * sc); }
+function drawHUD() {
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, 8);
+  const p = pal();
+  text(String(score).padStart(6, "0"), 11, 1, p.hud);
+  text("HI " + String(hi).padStart(6, "0"), W / 2, 1, "#ffffff", 1, "center");
+  if (state !== "title" && state !== "forge") for (let i = 0; i < maxHearts; i++) ctx.drawImage(i < hearts ? HEART : HEART_E, 220 - (maxHearts - i) * 7, 1);
+  ctx.fillStyle = muted ? "#777777" : "#ffffff";
+  ctx.fillRect(231, 3, 2, 3); ctx.fillRect(233, 2, 1, 5); ctx.fillRect(234, 1, 1, 7);
+  if (muted) { ctx.fillRect(236, 2, 1, 1); ctx.fillRect(237, 3, 1, 1); ctx.fillRect(238, 4, 1, 1); ctx.fillRect(237, 5, 1, 1); ctx.fillRect(236, 6, 1, 1); ctx.fillRect(238, 2, 1, 1); ctx.fillRect(238, 6, 1, 1); }
+  else { ctx.fillRect(236, 3, 1, 3); ctx.fillRect(238, 2, 1, 5); }
+}
+function drawStatus() {
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 248, W, 8);
+  if (state === "title" || state === "forge") {
+    const ri = rankInfo();
+    text("RANGER RANK " + ri.rank, 3, 250, "#9cf27a");
+    ctx.drawImage(EMBER, 196, 249); text(String(bank), 237, 250, "#ffb040", 1, "right");
+    return;
+  }
+  text("LV" + level, 3, 250, "#9cf27a");
+  const bw = 120, f = clamp(xp / xpNeed(level), 0, 1);
+  ctx.fillStyle = "#333"; ctx.fillRect(24, 251, bw, 3);
+  ctx.fillStyle = "#4fd060"; ctx.fillRect(24, 251, Math.round(bw * f), 3);
+  ctx.fillStyle = "#b8ffa0"; ctx.fillRect(24, 251, Math.round(bw * f), 1);
+  text(floorNo + "-" + (((room - 1) % ROOMS_PER_FLOOR) + 1), 150, 250, "#c8c0d8");
+  ctx.drawImage(EMBER, 196, 249); text(String(runEmbers), 237, 250, "#ffb040", 1, "right");
+}
+function heroSprite() {
+  const h = hero, f = h.moving && Math.floor(h.walk) % 2 ? "b" : "a";
+  if (Math.abs(h.fx) > 0.3) return HERO[(h.fx > 0 ? "side" : "left") + f];
+  return HERO[(h.fy < 0 ? "up" : "down") + f];
+}
+function foeSprite(e) {
+  const fr = Math.floor(time * 6 + e.ph) % 2;
+  switch (e.t) {
+    case "moth": return MOTH[Math.floor(time * 10 + e.ph) % 2];
+    case "bram": return BRAM[fr];
+    case "wisp": return WISP[fr];
+    case "root": return e.mode === "hid" ? ROOT_HID : ROOT_UP;
+    case "weaver": return WEAVER[fr];
+    case "shell": {
+      const turn = e.fy < 0 ? 0 : e.fx > 0 ? 1 : e.fy > 0 ? 2 : 3;
+      return SHELL[turn][e.mode === "charge" ? Math.floor(time * 16) % 2 : fr];
+    }
+  }
+}
+function drawRoomScene() {
+  const p = pal();
+  ctx.drawImage(roomCanvas || (roomCanvas = buildRoom(p, 11)), 0, 0);
+  // doorways
+  const topOpen = cleared || state === "title" || state === "forge";
+  ctx.fillStyle = p.door; ctx.fillRect(104, 12, 32, 20); ctx.fillRect(108, 10, 24, 2);
+  if (!topOpen) {
+    ctx.fillStyle = "#8a8098"; for (let x = 106; x < 136; x += 5) ctx.fillRect(x, 12, 1, 20); for (let y = 15; y < 32; y += 6) ctx.fillRect(104, y, 32, 1);
+  }
+  ctx.fillStyle = p.door; ctx.fillRect(W - 8, 128, 8, 26);
+  if (!(cleared && !isBossRoom(room)) && state !== "title" && state !== "forge") {
+    ctx.fillStyle = "#8a8098"; for (let y = 130; y < 154; y += 5) ctx.fillRect(W - 8, y, 8, 1); ctx.fillRect(W - 5, 128, 1, 26);
+  }
+  for (const b of burrows) ctx.drawImage(BURROW, b.x - 8, b.y - 2);
+  for (const w of webs) { ctx.globalAlpha = Math.min(1, w.t); ctx.drawImage(WEB, Math.round(w.x - 8), Math.round(w.y - 6)); ctx.globalAlpha = 1; }
+  for (const u of urns) if (!u.dead) ctx.drawImage(URN, Math.round(u.x - 4), Math.round(u.y - 5));
+  BRAZ_SPOTS.forEach(([x, y], i) => ctx.drawImage(BRAZ[(Math.floor(time * 6) + i) % 2], x - 4, y - 6));
+}
+function draw() {
+  const p = pal();
+  ctx.save();
+  if (shake > 0) ctx.translate(Math.round(rand(-2, 2)), Math.round(rand(-2, 2)));
+  if (state === "title" || state === "forge") { floorNo = 1; drawRoomScene(); drawTitleCast(); drawDarkness(); }
+  else {
+    drawRoomScene();
+    // creatures
+    for (const e of foes) {
+      if (e.dead) continue;
+      if (e.spawn > 0) {                          // coming up out of the ground
+        ctx.fillStyle = "#5a4030"; const s = Math.round((1 - e.spawn / 0.7) * 6);
+        ctx.fillRect(Math.round(e.x - s), Math.round(e.y + 2), s * 2, 2);
+        if (Math.random() < 0.3) particles.push({ x: e.x + rand(-5, 5), y: e.y + 2, vx: rand(-10, 10), vy: rand(-20, -5), t: 0.3, c: "#7a5a40" });
+        continue;
+      }
+      if (e.flash > 0 && Math.floor(time * 40) % 2) continue;
+      let img = foeSprite(e), dx = 0;
+      if (e.t === "shell" && e.mode === "wind") dx = Math.round(Math.sin(time * 60));
+      if (e.t === "wisp" && e.mode !== "drift") ctx.globalAlpha = e.mode === "fade" ? Math.max(0.1, e.mt / 0.6) : 1 - e.mt / 0.5;
+      put(img, e.x + dx, e.y);
+      ctx.globalAlpha = 1;
+      if (e.burn > 0 && Math.floor(time * 12) % 2) { ctx.fillStyle = "#ff8a3a"; ctx.fillRect(Math.round(e.x - 1), Math.round(e.y - e.r - 3), 2, 2); }
+    }
+    if (boss) {
+      const b = boss;
+      if (!(b.flash > 0 && Math.floor(time * 40) % 2)) {
+        if (b.spawn > 0) ctx.globalAlpha = 1 - b.spawn / 1.2;
+        put(b.warn > 0 && Math.floor(time * 16) % 2 ? MATRON_WARN : Math.floor(time * 5) % 2 ? MATRON_FLAP : MATRON, b.x, b.y);
+        ctx.globalAlpha = 1;
+      }
+    }
+    // Wick
+    if (hero && state !== "dying") {
+      const h = hero, blink = h.safe > 0 && h.dashT <= 0 && Math.floor(time * 14) % 2;
+      if (!blink) put(heroSprite(), h.x, h.y - 8);
+      // facing tick
+      ctx.fillStyle = "#ffd040"; ctx.fillRect(Math.round(h.x + h.fx * 11), Math.round(h.y - 7 + h.fy * 11), 2, 2);
+    }
+    drawDarkness();
+    // drawn over the dark so they are always fair to see
+    for (const s of shots) ctx.drawImage(s.k === "seed" ? SEED : SPIT, Math.round(s.x - 1), Math.round(s.y - 1));
+    for (const b of bolts) ctx.drawImage(BOLT, Math.round(b.x - 1), Math.round(b.y - 1));
+    if (hero && state !== "dying") {
+      const n = bl("mote");
+      for (let i = 0; i < n; i++) { const m = motePos(i, n); ctx.drawImage(EMBER, Math.round(m.x - 2), Math.round(m.y - 2)); }
+      if (wardT > 0 && !(wardT < 1.5 && Math.floor(time * 10) % 2)) {
+        ctx.strokeStyle = "#c8f4ff"; ctx.globalAlpha = 0.85; ctx.beginPath(); ctx.arc(hero.x + 0.5, hero.y - 6.5, 11, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
+      }
+    }
+    for (const q of rings) {
+      const n = Math.max(10, Math.round(q.r * 0.8));
+      for (let i = 0; i < n; i++) { const a = i / n * 6.283 + q.t * 2; ctx.drawImage(i % 2 ? BOLT : EMBER, Math.round(q.x + Math.cos(a) * q.r - 2), Math.round(q.y + Math.sin(a) * q.r - 2)); }
+    }
+    for (const d of drops) ctx.drawImage(EMBER, Math.round(d.x - 2), Math.round(d.y - 2));
+    if (boss && state !== "levelup") {            // boss health bar
+      ctx.fillStyle = "#000"; ctx.fillRect(40, 34, 160, 5);
+      ctx.fillStyle = "#5a2a9a"; ctx.fillRect(41, 35, 158, 3);
+      ctx.fillStyle = "#ffe060"; ctx.fillRect(41, 35, Math.ceil(158 * Math.max(0, boss.hp) / boss.max), 3);
+    }
+    // door rewards
+    if (cleared) nextKinds.forEach((k, i) => {
+      const r = REWARDS[k], ic = r.icon(), bob = Math.round(Math.sin(time * 4) * 1.5);
+      if (i === 0) put(ic, 120, 22 + bob); else put(ic, 224, 141 + bob);
+    });
+  }
+  for (const q of particles) { ctx.fillStyle = q.c; ctx.fillRect(Math.round(q.x), Math.round(q.y), 1, 1); }
+  for (const q of popups) stext(q.s, Math.round(q.x), Math.round(q.y), q.c, 1, "center");
+  ctx.restore();
+  drawHUD();
+  drawStatus();
+  drawOverlays(p);
+}
+function drawTitleCast() {
+  const t = titleT;
+  put(MOTH[Math.floor(t * 10) % 2], 120 + Math.cos(t * 0.7) * 80, 70 + Math.sin(t * 1.3) * 20);
+  put(MOTH[Math.floor(t * 10 + 1) % 2], 120 + Math.cos(t * 0.6 + 3) * 70, 210 + Math.sin(t * 1.1) * 14);
+  put(WISP[Math.floor(t * 4) % 2], 40 + Math.sin(t * 0.5) * 10, 140 + Math.cos(t) * 8);
+  put(BRAM[Math.floor(t * 4) % 2], 200 + Math.sin(t * 0.4) * 8, 150);
+}
+function drawOverlays(p) {
+  if (state === "title") {
+    panel(20, 30, 200, 210, "#6f5e88");
+    stext("LANTERN", W / 2, 38, "#ffb040", 4, "center");
+    stext("LAIR", W / 2, 62, "#9cf27a", 4, "center");
+    put(HERO["down" + (Math.floor(titleT * 3) % 2 ? "a" : "b")], 120, 104, 2);
+    text("LIGHT YOUR WAY. GROW STRONGER EVERY RUN.", W / 2, 128, "#c8c0d8", 1, "center");
+    const pulse = Math.floor(titleT * 2) % 2 === 0;
+    box(TITLE_START.x, TITLE_START.y, TITLE_START.w, TITLE_START.h, "#2a1e14", pulse ? "#ffd040" : "#a07a20");
+    text("START RUN", W / 2, TITLE_START.y + 6, "#ffd040", 1, "center");
+    box(TITLE_FORGE.x, TITLE_FORGE.y, TITLE_FORGE.w, TITLE_FORGE.h, "#1a1424", "#ff8a3a");
+    ctx.drawImage(EMBER, TITLE_FORGE.x + 8, TITLE_FORGE.y + 6);
+    text("EMBER FORGE", W / 2 + 4, TITLE_FORGE.y + 6, "#ffb040", 1, "center");
+    text("TOP " + (scores[0] != null ? String(scores[0]).padStart(6, "0") : "------"), W / 2, 198, "#ffffff", 1, "center");
+    const nu = nextUnlock();
+    if (nu) text("RANK " + nu.rank + ": " + nu.text, W / 2, 208, "#9cf27a", 1, "center");
+    if (worldBest) text(worldLine(), W / 2, 222, p.hud, 1, "center");
+  } else if (state === "forge") drawForge();
+  else if (state === "levelup") drawLevelUp();
+  else if (state === "gameover") {
+    panel(26, 60, 188, 138, "#6f5e88");
+    stext("THE LIGHT FADES", W / 2, 70, "#ffb040", 2, "center");
+    text("SCORE " + score, W / 2, 90, "#ffffff", 2, "center");
+    text("ROOM " + room + "   LEVEL " + level, W / 2, 106, "#c8c0d8", 1, "center");
+    ctx.drawImage(EMBER, 76, 116); text(runEmbers + " EMBERS BANKED", W / 2 + 4, 117, "#ffb040", 1, "center");
+    const ri = rankInfo();
+    text("RANGER RANK " + ri.rank + (ri.rank > rankAtStart ? "  UP!" : ""), W / 2, 130, "#9cf27a", 1, "center");
+    ctx.fillStyle = "#333"; ctx.fillRect(70, 138, 100, 3); ctx.fillStyle = "#4fd060"; ctx.fillRect(70, 138, Math.round(100 * ri.into / ri.need), 3);
+    if (isBest && Math.floor(time * 3) % 2 === 0) text("NEW HIGH SCORE!", W / 2, 150, p.hud, 1, "center");
+    if (beatWorld) text("BEATS THE WORLD RECORD!", W / 2, 160, "#ffd040", 1, "center");
+    if (goT <= 0) text("TOUCH TO GO ON", W / 2, 180, "#ffffff", 1, "center");
+  } else if (trans) {
+    const a = trans < 0.45 ? trans / 0.45 : 1 - (trans - 0.45) / 0.45;
+    ctx.fillStyle = "rgba(0,0,0," + clamp(a, 0, 1) + ")"; ctx.fillRect(0, 8, W, 240);
+  } else if (bannerT > 0) {
+    stext(banner, W / 2, 112, "#ffffff", 2, "center");
+    if (banner2) stext(banner2, W / 2, 128, p.hud, 1, "center");
+    if (cleared) stext(isBossRoom(room) ? "GO ON THROUGH THE DOOR" : "PICK A DOOR", W / 2, 140, "#ffd040", 1, "center");
+  } else if (cleared) {
+    nextKinds.forEach((k, i) => { const r = REWARDS[k]; if (i === 0) stext(r.text, 120, 36, "#ffd040", 1, "center"); else stext(r.text, 220, 162, "#ffd040", 1, "right"); });
+  }
+  if (paused) {
+    panel(50, 100, 140, 50, "#6f5e88");
+    text("PAUSED", W / 2, 110, p.hud, 3, "center");
+    text("TAP TO RESUME", W / 2, 134, "#ffffff", 1, "center");
+  }
+}
+function drawLevelUp() {
+  ctx.fillStyle = "rgba(0,0,0,0.6)"; ctx.fillRect(0, 8, W, 240);
+  stext("LEVEL UP!", W / 2, 26, "#9cf27a", 3, "center");
+  stext("LV " + level + "   PICK A BOON", W / 2, 50, "#ffffff", 1, "center");
+  if (!choice) return;
+  choice.cards.forEach((b, i) => {
+    const c = CARD(i), rar = RARITY[b.rar], sel = choice.sel === i;
+    box(c.x, c.y, c.w, c.h, "#1a1424", sel ? "#ffd040" : rar.col);
+    ctx.fillStyle = rar.col; ctx.fillRect(c.x + 2, c.y + 2, c.w - 4, 9);
+    text(rar.name, c.x + c.w / 2, c.y + 4, "#000000", 1, "center");
+    ctx.fillStyle = "#0d0912"; ctx.fillRect(c.x + 14, c.y + 18, 40, 40);
+    put(b.icon(), c.x + c.w / 2, c.y + 38, 3);
+    text(b.name, c.x + c.w / 2, c.y + 66, "#ffffff", 1, "center");
+    b.lines.forEach((l, j) => text(l, c.x + c.w / 2, c.y + 80 + j * 8, "#c8c0d8", 1, "center"));
+    const lv = bl(b.id);
+    text(lv ? "LV " + lv + " > " + (lv + 1) : "NEW", c.x + c.w / 2, c.y + 104, lv ? "#ffd040" : rar.col, 1, "center");
+    text(String(i + 1), c.x + c.w / 2, c.y + 116, "#666666", 1, "center");
+  });
+  stext("TAP A CARD", W / 2, 204, "#ffd040", 1, "center");
+  box(REROLL_BTN.x, REROLL_BTN.y, REROLL_BTN.w, REROLL_BTN.h, rerolls > 0 ? "#2a2238" : "#141018", rerolls > 0 ? "#6f5e88" : "#333333");
+  text("REROLL  X" + rerolls, W / 2, REROLL_BTN.y + 6, rerolls > 0 ? "#ffffff" : "#666666", 1, "center");
+}
+function drawForge() {
+  ctx.fillStyle = "rgba(10,6,16,0.88)"; ctx.fillRect(8, 30, 224, 218);
+  stext("THE EMBER FORGE", W / 2, 33, "#ffb040", 1, "center");
+  put(HERO.downa, 26, 54, 2);
+  const ri = rankInfo();
+  text("RANGER RANK " + ri.rank, 46, 42, "#9cf27a");
+  ctx.fillStyle = "#333"; ctx.fillRect(46, 50, 110, 4); ctx.fillStyle = "#4fd060"; ctx.fillRect(46, 50, Math.round(110 * ri.into / ri.need), 4);
+  const nu = nextUnlock();
+  text(nu ? "RANK " + nu.rank + ": " + nu.text : "EVERYTHING UNLOCKED", 46, 57, "#888888");
+  ctx.drawImage(EMBER, 182, 42); text(String(bank), 230, 42, "#ffb040", 1, "right");
+  text("EMBERS", 230, 50, "#a07040", 1, "right");
+  FORGE.forEach((u, i) => {
+    const b = FORGE_ROW(i), r = forge[u.id], sel = forgeSel === i, maxed = r >= u.max;
+    box(b.x, b.y, b.w, b.h, sel ? "#3a2a18" : "#1a1424", sel ? "#ffd040" : "#3a3048");
+    ctx.fillStyle = "#0d0912"; ctx.fillRect(b.x + 3, b.y + 3, 14, 14); put(u.icon(), b.x + 10, b.y + 10);
+    text(u.name, b.x + 22, b.y + 4, "#ffffff"); text(u.desc, b.x + 22, b.y + 12, "#a898c0");
+    for (let k = 0; k < u.max; k++) { ctx.fillStyle = k < r ? "#ffb040" : "#3a3048"; ctx.fillRect(b.x + 112 + k * 8, b.y + 7, 6, 6); if (k < r) { ctx.fillStyle = "#fff6c0"; ctx.fillRect(b.x + 112 + k * 8, b.y + 7, 6, 1); } }
+    if (maxed) text("MAX", b.x + 211, b.y + 8, "#9cf27a", 1, "right");
+    else { const cost = FORGE_COST[r]; ctx.drawImage(EMBER, b.x + 170, b.y + 7); text(String(cost), b.x + 211, b.y + 8, bank >= cost ? "#ffb040" : "#7a5a40", 1, "right"); }
+  });
+  text("ABILITY SLOTS", 14, 201, "#c8c0d8"); text("1", 108, 201, "#888888"); text("2", 222, 201, "#888888");
+  LOADOUT.forEach(L => {
+    const lock = rankNow() < L.rank, on = forge[L.slot] === L.id;
+    box(L.x, 210, 48, 22, lock ? "#141018" : "#1a1424", on ? "#ffd040" : "#3a3048");
+    put(lock ? IC.lock : IC[L.id], L.x + 10, 221);
+    text(lock ? "RANK " + L.rank : L.id.toUpperCase(), L.x + 19, 219, lock ? "#666666" : "#ffffff");
+  });
+  if (forgeMsgT > 0) stext(forgeMsg, W / 2, 190, "#ffd040", 1, "center");
+  box(FORGE_BACK.x, FORGE_BACK.y, FORGE_BACK.w, FORGE_BACK.h, "#1a1424", "#6f5e88");
+  text("BACK", FORGE_BACK.x + FORGE_BACK.w / 2, FORGE_BACK.y + 4, "#ffffff", 1, "center");
+  box(FORGE_GO.x, FORGE_GO.y, FORGE_GO.w, FORGE_GO.h, "#2a1e14", "#ffd040");
+  text("START RUN", FORGE_GO.x + FORGE_GO.w / 2, FORGE_GO.y + 4, "#ffd040", 1, "center");
+}
+// canvas buttons get a haptic switch under them (see the game menu section)
+function gameHapRects() {
+  if (state === "title") return [TITLE_START, TITLE_FORGE];
+  if (state === "forge") return FORGE.map((u, i) => FORGE_ROW(i)).concat(LOADOUT.map(L => ({ x: L.x, y: 210, w: 48, h: 22 })), [FORGE_BACK, FORGE_GO]);
+  if (state === "levelup" && choice) return choice.cards.map((c, i) => CARD(i)).concat([REROLL_BTN]);
+  return [];
+}
+
+// ---------- input ----------
+function toggleMute() {
+  muted = !muted;
+  try { localStorage.setItem("arcade.muted", muted ? "1" : "0"); } catch (e) {}
+}
+function togglePause() {
+  if (state === "title" || state === "gameover" || state === "forge") return;
+  paused = !paused;
+}
+function toLogical(cx, cy) {
+  const r = cvs.getBoundingClientRect();
+  return { x: (cx - r.left) * W / r.width, y: (cy - r.top) * H / r.height };
+}
+const onScreen = q => q.x >= 0 && q.x < W && q.y >= 0 && q.y < H;
+window.addEventListener("pointerdown", e => {
+  unlockAudio();
+  const lp = toLogical(e.clientX, e.clientY);
+  if (lp.y >= -12 && lp.y < 18 && lp.x > W - 26 && lp.x < W + 12) { toggleMute(); return; }
+  if (paused) { paused = false; return; }
+  const role = cabRole(e);                       // only touches on the touchpad play
+  if (state === "title") {
+    if (inBox(lp, TITLE_FORGE)) { state = "forge"; forgeSel = 0; forgeMsgT = 0; sfx.tick(); return; }
+    if (inBox(lp, TITLE_START) || role) { startGame(); if (role && role !== "fire") ptr = { id: e.pointerId, x: e.clientX, y: e.clientY, ax: e.clientX, ay: e.clientY, fire: false }; }
+    return;
+  }
+  if (state === "forge") { if (onScreen(lp)) forgeTap(lp); return; }
+  if (state === "gameover") { if (goT <= 0) { state = "title"; titleT = 0; floorNo = 1; roomCanvasKey = ""; roomCanvas = buildRoom(FLOORS[0], 11); } return; }
+  if (state === "levelup") {
+    if (!choice) return;
+    for (let i = 0; i < choice.cards.length; i++) if (inBox(lp, CARD(i))) { pickCard(i); return; }
+    if (inBox(lp, REROLL_BTN)) rerollCards();
+    return;
+  }
+  if (!role || role === "fire") return;          // a fire button is read by cabFireHeld()
+  ptr = { id: e.pointerId, x: e.clientX, y: e.clientY, ax: e.clientX, ay: e.clientY, fire: role === "both" };
+}, { passive: false });
+window.addEventListener("pointermove", e => {
+  if (!ptr || e.pointerId !== ptr.id) return;
+  ptr.x = e.clientX; ptr.y = e.clientY;
+});
+const endPtr = e => { if (ptr && e.pointerId === ptr.id) ptr = null; unlockAudio(); };
+window.addEventListener("pointerup", endPtr);
+window.addEventListener("pointercancel", endPtr);
+window.addEventListener("touchend", unlockAudio);
+document.addEventListener("touchmove", e => e.preventDefault(), { passive: false });
+document.addEventListener("gesturestart", e => e.preventDefault());
+document.addEventListener("contextmenu", e => e.preventDefault());
+
+window.addEventListener("keydown", e => {
+  unlockAudio();
+  keys[e.code] = true;
+  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
+  if (e.code === "KeyM") toggleMute();
+  if (e.code === "KeyP") togglePause();
+  if (state === "title") {
+    if (e.code === "Enter" || e.code === "Space") startGame();
+    if (e.code === "KeyF") { state = "forge"; forgeSel = 0; }
+  } else if (state === "forge") {
+    if (e.code === "ArrowUp" || e.code === "KeyW") forgeSel = (forgeSel + FORGE.length - 1) % FORGE.length;
+    if (e.code === "ArrowDown" || e.code === "KeyS") forgeSel = (forgeSel + 1) % FORGE.length;
+    if (e.code === "Enter") forgeBuy(forgeSel);
+    if (e.code === "Space") startGame();
+    if (e.code === "Backspace" || e.code === "KeyB") state = "title";
+  } else if (state === "levelup" && choice) {
+    if (e.code === "Digit1" || e.code === "Digit2" || e.code === "Digit3") pickCard(+e.code.slice(5) - 1);
+    if (e.code === "ArrowLeft" || e.code === "KeyA") choice.sel = (choice.sel + choice.cards.length - 1) % choice.cards.length;
+    if (e.code === "ArrowRight" || e.code === "KeyD") choice.sel = (choice.sel + 1) % choice.cards.length;
+    if (e.code === "Enter") pickCard(choice.sel);
+    if (e.code === "KeyR") rerollCards();
+  } else if (state === "gameover" && goT <= 0 && (e.code === "Enter" || e.code === "Space")) state = "title";
+});
+window.addEventListener("keyup", e => { keys[e.code] = false; });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    if (state === "play" || state === "dying" || state === "levelup") paused = true;
+    saveProgress();
+  }
+});
+
+// ---------- Home Screen icon (generated from the sprites) ----------
+(function makeIcon() {
+  try {
+    const c = mk(180, 180), g = c.getContext("2d");
+    g.imageSmoothingEnabled = false;
+    g.fillStyle = "#140f1c"; g.fillRect(0, 0, 180, 180);
+    const grd = g.createRadialGradient(90, 96, 10, 90, 96, 90);
+    grd.addColorStop(0, "rgba(255,200,80,0.45)"); grd.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = grd; g.fillRect(0, 0, 180, 180);
+    g.drawImage(HERO.downa, 34, 26, 112, 128);
+    const l = document.createElement("link");
+    l.rel = "apple-touch-icon"; l.href = c.toDataURL("image/png");
+    document.head.appendChild(l);
+  } catch (e) {}
+})();
+
+// ---------- boot ----------
+roomCanvas = buildRoom(FLOORS[0], 11); roomCanvasKey = "title";
+let last = performance.now(), slotRedraw = 0, saveTimer = 0;
+function frame(now) {
+  let dt = (now - last) / 1000;
+  last = now;
+  if (!(dt > 0)) dt = 0;
+  if (dt > 0.05) dt = 0.05;
+  if (!paused) update(dt); else if (ptr) { ptr.ax = ptr.x; ptr.ay = ptr.y; }
+  if (!paused) updateAchToasts(dt);
+  slotRedraw -= dt;
+  if (slotRedraw <= 0) { slotRedraw = 0.1; cabDraw(); }   // the ability slots on the touchpad follow the game
+  saveTimer -= dt;
+  if (saveTimer <= 0) { saveTimer = 2; if (progDirty) saveProgress(); }
+  draw();
+  drawAchToast();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---------- cabinet frame (same block in every game; only CAB changes) ----------
+// The game screen sits near the top so thumbs stay below it, inside a bezel.
+// The rest of the screen is a cabinet backdrop (pixel sweeps and stars) in this
+// game's current palette (it changes with the wave).
+// The touchpad: portrait screens get it under the game, never wider than the
+// screen; landscape puts its two halves either side of the screen. Only touches
+// that land on the pad play the game. The pad is two halves, each its own
+// control: "pad" (drag to move, a held finger also fires), "move" (drag to move
+// only) or "fire" (a button: hold it to fire or act). Two touch halves side by
+// side look like one pad. CAB.pad.layouts lists the layouts this game offers
+// (PAD_LAYOUTS, the first is the default); the player picks one on the game
+// menu's CONTROLS page (kept in arcade.<game-id>.pad), and the drag sensitivity
+// there is shared by every game (arcade.pad). A half lights up while a finger is on it.
+// Games ask cabRole(e) on pointerdown ("both", "move", "fire" or null when the
+// touch is not on the pad), cabFireHeld() for a held fire button, and multiply
+// their drag by cabSens().
+// Custom deck (optional): a game can give CAB a deck() that returns null for the
+// touchpad, or { key, title, cols, buttons: [{ label, active, on(), draw(g, x, y, w, h, col) }] }
+// to show a grid of buttons in the touchpad's place (key changes whenever the
+// buttons should be redrawn). A tap on a button calls its on(event) and never reaches
+// the game. Call cabDraw() after anything that changes the deck.
+// A button can also give its own spot as fractions of the panel (x, y, w, h),
+// be disabled (drawn dim, taps do nothing), or be passive (drawn only: touches
+// pass through to the game, e.g. a joystick zone).
+// Ability slots (optional): CAB.pad.slots = 1 to 3 puts a row of small slots
+// above the fire button, which keeps most of its half. A slot stays dim and does
+// nothing until the game fills it: CAB.ability(i) returns null (empty) or
+// { label, icon: [pixel rows] or draw(g, x, y, w, h, col), ready, count, charge (0-1) },
+// and a tap (or key 1, 2, 3) calls CAB.useAbility(i). Call cabDraw() whenever a
+// slot changes. With ONE PAD, the slot row sits along the top of the pad, and
+// only once a game has filled a slot.
+const CAB_DECK_MIN = 0.30;       // portrait: keep at least this share of the height for thumbs
+const CAB = {
+  title: "LANTERN LAIR",
+  pad: { fire: "FIRE", layouts: ["movefire", "pad", "firemove"], slots: 2 },   // touchpad layouts for the CONTROLS page (PAD_LAYOUTS), the first is the default; slots: ability slots by the fire button
+  ability: i => slotInfo(i),      // 1 Flare or Ember Rain, 2 Dash or Ward (see "abilities")
+  useAbility: i => useSlot(i),
+  seed: 41,
+  colors: () => { const p = pal(); return { a: "#ff9a3c", b: p.wallTop, c: p.moss2 }; },
+};
+try { localStorage.removeItem("arcade.layout"); } catch (e) {}   // the old fold switch's setting
+// shared cabinet settings, picked on the game menu's SETTINGS page and kept in
+// arcade.cabinet for every game: trim colour (auto = the wave palette), bezel, backdrop
+const CAB_SET_KEY = "arcade.cabinet";
+const CAB_TRIMS = { red: "#ff4f4f", orange: "#ff9a3c", gold: "#ffd23f", lime: "#7dff4f", mint: "#4fffc2",
+  cyan: "#4fd8ff", blue: "#4f7dff", purple: "#c27dff", pink: "#ff4f9a" };
+const CAB_BEZELS = { graphite: ["#3a3a42", "#1c1c22", "#2c2c34"], chrome: ["#f4f4fa", "#6c6c78", "#c4c4d0"],
+  gold: ["#ffe7a0", "#9a6a08", "#e0b040"], wood: ["#a06a36", "#3e2410", "#7a4c22"], black: ["#1a1a1a", "#000000", "#0c0c0c"] };
+function cabSettings() {
+  try { const o = JSON.parse(localStorage.getItem(CAB_SET_KEY) || "{}"); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; }
+  catch (e) { return {}; }
+}
+// ----- the touchpad's halves and the CONTROLS settings -----
+const PAD_SET_KEY = "arcade.pad";                    // shared by every game: { sens: 0-6 }
+const PAD_SENS = [0.5, 0.65, 0.8, 1, 1.25, 1.55, 1.9];   // drag multipliers; 3 = the game's own feel
+const PAD_SENS_DEFAULT = 3;
+const PAD_LAYOUTS = {                                // [left half, right half]
+  pad: { name: "ONE PAD", halves: ["pad", "pad"] },
+  movefire: { name: "PAD + BUTTON", halves: ["move", "fire"] },
+  firemove: { name: "BUTTON + PAD", halves: ["fire", "move"] },
+};
+const padLayoutKey = () => "arcade." + GAME_ID + ".pad";
+function padLayoutList() {
+  try { const l = (CAB.pad && CAB.pad.layouts || ["pad"]).filter(k => PAD_LAYOUTS[k]); return l.length ? l : ["pad"]; }
+  catch (e) { return ["pad"]; }
+}
+let padSet = (() => {
+  try { const o = JSON.parse(localStorage.getItem(PAD_SET_KEY) || "{}"); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; }
+  catch (e) { return {}; }
+})();
+let padLayoutCur = (() => { try { return localStorage.getItem(padLayoutKey()); } catch (e) { return null; } })();
+function padLayoutName() { const l = padLayoutList(); return l.includes(padLayoutCur) ? padLayoutCur : l[0]; }
+const padHalves = () => PAD_LAYOUTS[padLayoutName()].halves;
+function padSensStep() { const i = padSet.sens; return Number.isInteger(i) && i >= 0 && i < PAD_SENS.length ? i : PAD_SENS_DEFAULT; }
+const cabSens = () => PAD_SENS[padSensStep()];
+function padSetLayout(name) {
+  if (!PAD_LAYOUTS[name]) return;
+  padLayoutCur = name;
+  try { localStorage.setItem(padLayoutKey(), name); } catch (e) {}
+  padDown.clear(); cabLight();
+  cabKey = ""; cabDraw();
+}
+function padSetSens(i) {
+  padSet = Object.assign({}, padSet, { sens: clamp(i, 0, PAD_SENS.length - 1) });
+  try { localStorage.setItem(PAD_SET_KEY, JSON.stringify(padSet)); } catch (e) {}
+}
+const cabBg = document.createElement("canvas");
+cabBg.style.cssText = "position:fixed;left:0;top:0;z-index:0;pointer-events:none";
+document.body.insertBefore(cabBg, document.body.firstChild);
+cvs.style.position = "fixed"; cvs.style.zIndex = "1";
+const cabSafe = document.createElement("div");
+cabSafe.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;" +
+  "padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)";
+document.body.appendChild(cabSafe);
+let cabButtons = [];             // the custom deck's buttons, in css px
+let cabHalfRects = [];           // the touchpad's two halves, in css px (empty while a deck shows)
+let cabHapRects = [];            // fire buttons on the pad: they get a haptic switch
+window.addEventListener("pointerdown", e => {
+  if (window.arcadeMenuOpen) return;            // the game menu takes every tap while it is open
+  const b = cabButtons.find(b => e.clientX >= b.x && e.clientX < b.x + b.w && e.clientY >= b.y && e.clientY < b.y + b.h);
+  if (!b) return;
+  e.stopImmediatePropagation();
+  if (!(e.target && e.target.dataset && e.target.dataset.hap)) e.preventDefault();   // a haptic switch must still toggle
+  try { unlockAudio(); } catch (err) {}
+  try { b.on(e); } catch (err) {}
+  cabDraw();
+}, { capture: true, passive: false });
+function cabDeck() { try { return CAB.deck ? CAB.deck() : null; } catch (e) { return null; } }
+// ability slots: how many this game has, and what fills each (null = empty)
+const cabSlotCount = () => { const n = CAB.pad && CAB.pad.slots; return Number.isInteger(n) ? clamp(n, 0, 3) : 0; };
+function cabSlots() {
+  const out = [];
+  for (let i = 0; i < cabSlotCount(); i++) {
+    let a = null;
+    try { a = CAB.ability ? CAB.ability(i) : null; } catch (e) { a = null; }
+    out.push(a && typeof a === "object" ? a : null);
+  }
+  return out;
+}
+function cabUseSlot(i) {
+  if (window.arcadeMenuOpen) return;
+  const a = cabSlots()[i];
+  if (!a || a.ready === false) return;
+  try { if (CAB.useAbility) CAB.useAbility(i); } catch (e) {}
+  cabDraw();
+}
+window.addEventListener("keydown", e => {
+  const i = ["1", "2", "3"].indexOf(e.key);
+  if (i < 0 || i >= cabSlotCount() || e.repeat) return;
+  cabUseSlot(i);
+});
+function cabHalfAt(x, y) {
+  return cabHalfRects.findIndex(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
+}
+// what a new touch does: "both" (move, and a held finger fires), "move", "fire", or null (not on the pad)
+function cabRole(e) {
+  if (window.arcadeMenuOpen) return null;
+  const i = cabHalfAt(e.clientX, e.clientY);
+  if (i < 0) return null;
+  const k = padHalves()[i];
+  return k === "pad" ? "both" : k;
+}
+// fingers (and a mouse) down on the pad, by the half they landed on. Raw touch
+// events keep this right even where iOS stops a finger's pointer events (a
+// finger held on a haptic switch).
+const padDown = new Map();
+function cabFireHeld() {
+  if (window.arcadeMenuOpen) return false;
+  const h = padHalves();
+  for (const i of padDown.values()) if (h[i] === "fire") return true;
+  return false;
+}
+const cabGlow = [0, 1].map(() => {               // lights a half while a finger is on it
+  const d = document.createElement("div");
+  d.style.cssText = "position:fixed;z-index:0;pointer-events:none;opacity:0;transition:opacity .12s;display:none;box-sizing:border-box";
+  document.body.appendChild(d);
+  return d;
+});
+let cabJoined = false;
+function cabLight() {
+  const on = [false, false];
+  for (const i of padDown.values()) if (i >= 0) on[cabJoined ? 0 : i] = true;
+  cabGlow.forEach((d, i) => { d.style.opacity = on[i] ? "1" : "0"; });
+}
+const padTouch = e => {
+  if (e.type === "touchstart" && !window.arcadeMenuOpen)
+    for (const t of e.changedTouches) { const i = cabHalfAt(t.clientX, t.clientY); if (i >= 0) padDown.set("t" + t.identifier, i); }
+  const live = new Set([...e.touches].map(t => "t" + t.identifier));
+  for (const k of [...padDown.keys()]) if (k[0] === "t" && !live.has(k)) padDown.delete(k);
+  cabLight();
+};
+window.addEventListener("touchstart", padTouch, { capture: true, passive: true });
+window.addEventListener("touchend", padTouch, { capture: true, passive: true });
+window.addEventListener("touchcancel", padTouch, { capture: true, passive: true });
+window.addEventListener("pointerdown", e => {
+  if (e.pointerType === "touch" || window.arcadeMenuOpen) return;
+  const i = cabHalfAt(e.clientX, e.clientY);
+  if (i >= 0) { padDown.set("m" + e.pointerId, i); cabLight(); }
+}, true);
+const padLift = e => { if (padDown.delete("m" + e.pointerId)) cabLight(); };
+window.addEventListener("pointerup", padLift, true);
+window.addEventListener("pointercancel", padLift, true);
+window.addEventListener("blur", () => { padDown.clear(); cabLight(); });
+let cabGeo = null, cabKey = "";
+
+function cabLayout() {
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const cs = getComputedStyle(cabSafe);
+  const sT = parseFloat(cs.paddingTop) || 0, sR = parseFloat(cs.paddingRight) || 0;
+  const sB = parseFloat(cs.paddingBottom) || 0, sL = parseFloat(cs.paddingLeft) || 0;
+  const aw = vw - sL - sR, ah = vh - sT - sB;
+  const land = vw > vh * 1.05;
+  const bez = Math.round(clamp(Math.min(vw, vh) * 0.022, 6, 20));
+  const pad = 6;
+  let s;
+  if (land) s = Math.min(aw * 0.62 / W, (ah - 2 * bez - 2 * pad) / H);
+  else s = Math.min((aw - 2 * bez - 2 * pad) / W, (ah * (1 - CAB_DECK_MIN) - 2 * bez - pad) / H);
+  s = Math.max(s, 0.5);
+  if (s >= 2) s = Math.floor(s * 4) / 4;
+  const gw = Math.round(W * s), gh = Math.round(H * s);
+  const x = Math.round(sL + (aw - gw) / 2);
+  const y = land ? Math.round(sT + (ah - gh) / 2) : Math.round(sT + pad + bez);
+  cvs.style.left = x + "px"; cvs.style.top = y + "px";
+  cvs.style.width = gw + "px"; cvs.style.height = gh + "px";
+  cabGeo = { vw, vh, sT, sR, sB, sL, s, x, y, gw, gh, bez, land };
+  cabKey = "";
+  cabDraw();
+}
+function resize() { cabLayout(); }
+
+function cabMix(hex, to, k) {                     // blend two #rrggbb colours
+  const a = parseInt(hex.slice(1), 16), b = parseInt(to.slice(1), 16);
+  const ch = sh => Math.round(((a >> sh) & 255) * (1 - k) + ((b >> sh) & 255) * k);
+  return "rgb(" + ch(16) + "," + ch(8) + "," + ch(0) + ")";
+}
+function cabText(g, str, x, y, color, sc) {       // the 3x5 font onto any canvas
+  str = String(str).toUpperCase();
+  g.fillStyle = color;
+  for (let i = 0; i < str.length; i++) {
+    const f = FONT[str[i]];
+    if (!f) continue;
+    for (let p = 0; p < 15; p++)
+      if (f[p] === "1") g.fillRect(x + i * 4 * sc + (p % 3) * sc, y + Math.floor(p / 3) * sc, sc, sc);
+  }
+}
+const cabTextW = (str, sc) => String(str).length * 4 * sc - sc;
+function cabWrap(lines, maxChars) {               // break long lines on spaces
+  const out = [];
+  for (const line of lines) {
+    let cur = "";
+    for (const w of line.split(" ")) {
+      if (cur && (cur + " " + w).length > maxChars) { out.push(cur); cur = w; }
+      else cur = cur ? cur + " " + w : w;
+    }
+    if (cur) out.push(cur);
+  }
+  return out;
+}
+function cabFit(lines, maxW, prefer) {            // biggest text scale whose wrapped lines fit
+  for (let sc = prefer; sc >= 1; sc--) {
+    const wrapped = cabWrap(lines, Math.floor((maxW + sc) / (4 * sc)));
+    if (wrapped.every(l => cabTextW(l, sc) <= maxW)) return { lines: wrapped, sc };
+  }
+  return { lines: cabWrap(lines, Math.floor(maxW / 4)), sc: 1 };
+}
+function cabRng(seed) {
+  let t = seed >>> 0;
+  return () => { t = (t + 0x6d2b79f5) >>> 0; let r = Math.imul(t ^ (t >>> 15), 1 | t);
+    r ^= r + Math.imul(r ^ (r >>> 7), 61 | r); return ((r ^ (r >>> 14)) >>> 0) / 4294967296; };
+}
+function cabRoundRect(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+}
+// finger dot with arrows: "drag any way"
+const CAB_ICON = ["......W......", ".....WWW.....", "....WWWWW....", ".............", "..W..OOO..W..",
+  ".WW.OOOOO.WW.", "WWW.OOOOO.WWW", ".WW.OOOOO.WW.", "..W..OOO..W..", ".............",
+  "....WWWWW....", ".....WWW.....", "......W......"];
+// a round arcade button: "hold to fire"
+const CAB_FIRE_ICON = ["....DDDDD....", "..DDOOOOODD..", ".DOOWWOOOOOD.", ".DOWWOOOOOOD.", "DOOWOOOOOOOOD",
+  "DOOOOOOOOOOOD", "DOOOOOOOOOOOD", "DOOOOOOOOOOOD", ".DOOOOOOOOOD.", ".DDOOOOOOODD.", "..DDDOOODDD..",
+  "....DDDDD....", "............."];
+// one touchpad panel: a dark slab with grip dots and clipped corners, no edge
+function cabPadPanel(g, r, col) {
+  const { x, y, w, h } = r;
+  g.fillStyle = cabMix(col.a, "#000000", 0.84);
+  g.fillRect(x + 2, y, w - 4, h); g.fillRect(x, y + 2, w, h - 4); g.fillRect(x + 1, y + 1, w - 2, h - 2);
+  g.fillStyle = cabMix(col.c, "#000000", 0.62);
+  for (let yy = y + 3; yy < y + h - 2; yy += 4)
+    for (let xx = x + 3 + ((yy - y) % 8 === 3 ? 0 : 2); xx < x + w - 2; xx += 4) g.fillRect(xx, yy, 1, 1);
+}
+function cabPadIcon(g, r, kind, col) {
+  const art = kind === "fire" ? CAB_FIRE_ICON : CAB_ICON;
+  const k = Math.min(r.w, r.h) > 70 ? 3 : 2;
+  const iw = art[0].length * k, ih = art.length * k;
+  if (iw + 6 > r.w || ih + 6 > r.h) return;
+  const ix = Math.round(r.x + (r.w - iw) / 2), iy = Math.round(r.y + (r.h - ih) / 2);
+  const dark = cabMix(col.a, "#000000", 0.45);
+  art.forEach((row, ry) => [...row].forEach((ch, rx) => {
+    if (ch === ".") return;
+    g.fillStyle = ch === "O" ? col.a : ch === "D" ? dark : "#ffffff";
+    g.fillRect(ix + rx * k, iy + ry * k, k, k);
+  }));
+}
+
+function cabDraw() {
+  const G = cabGeo;
+  if (!G) return;
+  let col;
+  const deck = cabDeck();
+  try { col = CAB.colors(); } catch (e) { return; }
+  const cset = cabSettings(), trim = CAB_TRIMS[cset.trim];
+  col = { a: col.a, b: col.b, c: trim || col.c, rim: trim || col.a };
+  const halves = padHalves(), slots = cabSlots();
+  const slotKey = slots.map(a => a ? [a.label, a.ready, a.count, a.charge == null ? "" : Math.round(a.charge * 20)].join("/") : "-").join();
+  const key = col.a + col.b + col.c + G.vw + "x" + G.vh + (deck ? "|" + deck.key : "") + JSON.stringify(cset) + halves.join() + slotKey;
+  if (key === cabKey) return;
+  cabKey = key;
+  cabButtons = []; cabHalfRects = []; cabHapRects = [];
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  cabBg.width = Math.round(G.vw * dpr); cabBg.height = Math.round(G.vh * dpr);
+  cabBg.style.width = G.vw + "px"; cabBg.style.height = G.vh + "px";
+
+  // everything chunky is drawn on a low-res canvas of "u"-sized pixels, then scaled up
+  const u = Math.max(2, Math.round(G.s));
+  const lw = Math.ceil(G.vw / u), lh = Math.ceil(G.vh / u);
+  const L = document.createElement("canvas");
+  L.width = lw; L.height = lh;
+  const g = L.getContext("2d");
+  const base = cabMix(col.a, "#000000", 0.9), band = cabMix(col.b, "#000000", 0.72);
+  g.fillStyle = base; g.fillRect(0, 0, lw, lh);
+  const rnd = cabRng(CAB.seed);
+  // diagonal sweeps with ragged, pixelly edges
+  g.fillStyle = band;
+  if (cset.back === "stars" || cset.back === "plain") g.fillStyle = "rgba(0,0,0,0)";
+  const gap = 34, slope = 0.55;
+  const phases = Array.from({ length: Math.ceil((lw + lh) / gap) + 2 }, () => rnd() * 1000);
+  for (let yy = 0; yy < lh; yy++) {
+    phases.forEach((ph, i) => {
+      const cx = i * gap - yy * slope;
+      const wob = Math.sin((yy + ph) * 0.21) * 2 + Math.sin((yy + ph) * 0.057) * 4;
+      const w = 7 + Math.sin((yy + ph) * 0.031) * 4;
+      if (w > 1.5) g.fillRect(Math.round(cx + wob), yy, Math.round(w), 1);
+    });
+  }
+  // stars
+  for (let i = 0; i < lw * lh / 90; i++) {
+    const sx = Math.floor(rnd() * lw), sy = Math.floor(rnd() * lh);
+    g.fillStyle = rnd() < 0.7 ? "#ffffff" : [col.a, col.b, col.c][i % 3];
+    g.globalAlpha = cset.back === "plain" ? 0 : 0.35 + rnd() * 0.65;
+    g.fillRect(sx, sy, 1, 1);
+  }
+  g.globalAlpha = 1;
+
+  // the touchpad, in low-res units: under the screen and no wider than it
+  // (portrait), or a half either side of the screen (landscape)
+  const scrL = Math.ceil((G.x - G.bez) / u), scrR = Math.floor((G.x + G.gw + G.bez) / u);
+  const left = Math.ceil(G.sL / u) + 3, right = Math.floor(lw - G.sR / u) - 3;
+  const top = Math.ceil(G.sT / u) + 3, bottom = Math.floor(lh - G.sB / u) - 3;
+  let whole, rects;
+  if (!G.land) {
+    const py = Math.ceil((G.y + G.gh + G.bez) / u) + 4;
+    whole = { x: scrL, y: py, w: scrR - scrL, h: bottom - py };
+    const hw = Math.floor(whole.w / 2);
+    rects = [{ x: whole.x, y: py, w: hw, h: whole.h }, { x: whole.x + hw, y: py, w: whole.w - hw, h: whole.h }];
+  } else {
+    const sw = scrR - scrL;
+    const lx = Math.max(left, scrL - 4 - sw), rx = scrR + 4;
+    rects = [{ x: lx, y: top, w: scrL - 4 - lx, h: bottom - top }, { x: rx, y: top, w: Math.min(right - rx, sw), h: bottom - top }];
+    whole = rects[1];
+  }
+  const hasPad = rects.every(r => r.w > 16 && r.h > 16);
+  cabJoined = !G.land && halves[0] !== "fire" && halves[1] !== "fire";   // two touch halves read as one pad
+  cabGlow.forEach(d => { d.style.display = "none"; });
+  if (hasPad && deck) cabDeckDraw(g, deck, whole, 0, u, col);
+  else if (hasPad) {
+    // ability slots take a row at the top of the fire half (or of the pad, with ONE PAD once one is filled)
+    if (slots.length) {
+      const fi = halves.indexOf("fire");
+      const host = fi >= 0 ? (G.land ? rects[fi] : { x: rects[fi].x + (fi ? 2 : 0), y: rects[fi].y, w: rects[fi].w - 2, h: rects[fi].h })
+        : slots.some(a => a) ? (G.land ? rects[1] : whole) : null;
+      if (host) {
+        const gap = 2, n = slots.length;
+        const sw = Math.floor((host.w - gap * (n - 1)) / n);
+        const sh = Math.max(10, Math.min(sw, Math.round(host.h * (fi >= 0 ? 0.28 : 0.22)), 40));
+        if (sw >= 10 && host.h - sh - gap > 24) {
+          slots.forEach((a, i) => cabSlotDraw(g, { x: host.x + i * (sw + gap), y: host.y, w: i === n - 1 ? host.w - i * (sw + gap) : sw, h: sh }, a, i, u, col));
+          const cut = sh + gap;
+          const trim = r => { r.y += cut; r.h -= cut; };
+          if (fi >= 0) trim(rects[fi]);
+          else if (G.land) trim(rects[1]);
+          else { rects.forEach(trim); trim(whole); }
+        }
+      }
+    }
+    const shown = cabJoined ? [whole] : rects.map((r, i) =>
+      G.land ? r : { x: r.x + (i ? 2 : 0), y: r.y, w: r.w - 2, h: r.h });   // a seam between two different halves
+    shown.forEach((r, i) => {
+      cabPadPanel(g, r, col);
+      cabPadIcon(g, r, halves[i], col);
+      Object.assign(cabGlow[i].style, { display: "block", left: r.x * u + "px", top: r.y * u + "px",
+        width: r.w * u + "px", height: r.h * u + "px", borderRadius: (2 * u) + "px",
+        boxShadow: "inset 0 0 " + (10 * u) + "px " + col.c + ", inset 0 0 " + (3 * u) + "px " + col.c });
+    });
+    cabHalfRects = rects.map(r => ({ x: r.x * u, y: r.y * u, w: r.w * u, h: r.h * u }));
+    cabHapRects = cabHalfRects.filter((r, i) => halves[i] === "fire");
+  }
+  cabLight();
+
+  // upscale the pixels, then the smooth bezel on top
+  const B = cabBg.getContext("2d");
+  B.setTransform(1, 0, 0, 1, 0, 0);
+  B.imageSmoothingEnabled = false;
+  B.drawImage(L, 0, 0, lw * u * dpr, lh * u * dpr);
+  B.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const bx = G.x - G.bez, by = G.y - G.bez, bw = G.gw + 2 * G.bez, bh = G.gh + 2 * G.bez;
+  const rad = G.bez * 1.6;
+  B.shadowColor = "rgba(0,0,0,0.7)"; B.shadowBlur = G.bez; B.shadowOffsetY = G.bez * 0.4;
+  const grd = B.createLinearGradient(0, by, 0, by + bh);
+  const bz = CAB_BEZELS[cset.bezel] || CAB_BEZELS.graphite;
+  grd.addColorStop(0, bz[0]); grd.addColorStop(0.5, bz[1]); grd.addColorStop(1, bz[2]);
+  B.fillStyle = grd; cabRoundRect(B, bx, by, bw, bh, rad); B.fill();
+  B.shadowColor = "transparent";
+  B.lineWidth = 2; B.strokeStyle = col.rim; cabRoundRect(B, bx + 1, by + 1, bw - 2, bh - 2, rad - 1); B.stroke();
+  B.lineWidth = 1; B.strokeStyle = "rgba(255,255,255,0.18)"; cabRoundRect(B, bx + 4, by + 4, bw - 8, bh - 8, rad - 3); B.stroke();
+  B.fillStyle = "#000000"; B.fillRect(G.x - 2, G.y - 2, G.gw + 4, G.gh + 4);
+}
+// one ability slot: a dim socket while empty, the game's icon once filled
+function cabSlotDraw(g, r, a, i, u, col) {
+  const { x, y, w, h } = r;
+  const ready = a && a.ready !== false;
+  g.fillStyle = a ? cabMix(col.a, "#000000", ready ? 0.7 : 0.82) : "#0a0a0a";
+  g.fillRect(x + 1, y, w - 2, h); g.fillRect(x, y + 1, w, h - 2);
+  g.fillStyle = !a ? cabMix(col.c, "#000000", 0.75) : ready ? col.c : cabMix(col.c, "#000000", 0.5);
+  g.fillRect(x + 1, y, w - 2, 1); g.fillRect(x + 1, y + h - 1, w - 2, 1); g.fillRect(x, y + 1, 1, h - 2); g.fillRect(x + w - 1, y + 1, 1, h - 2);
+  if (!a) {                                         // empty: its number, faint
+    const sc = h >= 22 ? 2 : 1;
+    cabText(g, String(i + 1), Math.round(x + (w - cabTextW("1", sc)) / 2), Math.round(y + (h - 5 * sc) / 2), cabMix("#ffffff", "#000000", 0.78), sc);
+    cabButtons.push({ x: x * u, y: y * u, w: w * u, h: h * u, on: () => {}, off: true });
+    return;
+  }
+  const ix = x + 2, iw = w - 4;
+  let ih = h - 4;
+  const lab = a.label ? cabFit([String(a.label)], iw, 1) : null;
+  if (lab && h >= 20) ih -= 6;
+  if (typeof a.draw === "function") { try { a.draw(g, ix, y + 2, iw, ih, ready ? col : Object.assign({}, col, { a: "#555555", c: "#444444" })); } catch (e) {} }
+  else if (Array.isArray(a.icon) && a.icon.length) {
+    const k = Math.max(1, Math.floor(Math.min(iw / a.icon[0].length, ih / a.icon.length)));
+    const ox = Math.round(ix + (iw - a.icon[0].length * k) / 2), oy = Math.round(y + 2 + (ih - a.icon.length * k) / 2);
+    a.icon.forEach((row, ry) => [...row].forEach((ch, rx) => {
+      if (ch === ".") return;
+      g.fillStyle = !ready ? "#555555" : ch === "W" ? "#ffffff" : ch === "D" ? cabMix(col.a, "#000000", 0.45) : ch === "C" ? col.c : col.a;
+      g.fillRect(ox + rx * k, oy + ry * k, k, k);
+    }));
+  }
+  if (lab && h >= 20) cabText(g, lab.lines[0], Math.round(x + (w - cabTextW(lab.lines[0], 1)) / 2), y + h - 7, ready ? "#ffffff" : "#777777", 1);
+  if (a.count > 1) cabText(g, String(a.count), x + w - 2 - cabTextW(String(a.count), 1), y + 2, "#ffffff", 1);
+  if (!ready && a.charge != null) {                 // recharging: a bar along the bottom
+    g.fillStyle = col.c; g.fillRect(x + 1, y + h - 2, Math.round((w - 2) * clamp(a.charge, 0, 1)), 1);
+  }
+  cabButtons.push({ x: x * u, y: y * u, w: w * u, h: h * u, on: () => cabUseSlot(i), off: !ready });
+}
+// the custom deck: a grid of buttons filling the touchpad panel
+function cabDeckDraw(g, deck, padR, th, u, col) {
+  const btns = deck.buttons || [];
+  if (!btns.length) return;
+  const { x: px, y: py, w: pw, h: ph } = padR;
+  const ix = px + 6, iy = py + Math.ceil(th / 2) + 4, iw = pw - 12, ih = ph - Math.ceil(th / 2) - 10;
+  if (btns.some(b => b.w)) return cabDeckFree(g, btns, ix, iy, iw, ih, u, col);
+  const gap = 3, cell = c => {
+    const r = Math.ceil(btns.length / c);
+    return { c, r, w: Math.floor((iw - gap * (c - 1)) / c), h: Math.floor((ih - gap * (r - 1)) / r) };
+  };
+  // columns: the caller's choice, else the most square buttons whose longest word fits
+  const word = Math.max(...btns.map(b => Math.max(...String(b.label || "").split(" ").map(w => cabTextW(w, 1)))));
+  let best = cell(deck.cols || 1);
+  if (!deck.cols) for (let c = 2; c <= 4; c++) {
+    const k = cell(c), fits = k.w - 4 >= word, bestFits = best.w - 4 >= word;
+    if ((fits && !bestFits) || (fits === bestFits && Math.min(k.w, k.h) > Math.min(best.w, best.h))) best = k;
+  }
+  const cols = best.c, bw = best.w, bh = best.h;
+  if (bw < 8 || bh < 8) return;
+  const sc = Math.min(...btns.map(b => cabFit([String(b.label || "")], bw - 4, 2).sc));   // one text size for all
+  btns.forEach((b, i) => {
+    const bx = ix + (i % cols) * (bw + gap), by = iy + Math.floor(i / cols) * (bh + gap);
+    g.fillStyle = b.active ? cabMix(col.c, "#000000", 0.55) : "#000000"; g.fillRect(bx, by, bw, bh);
+    g.fillStyle = b.active ? "#ffffff" : col.c;
+    g.fillRect(bx, by, bw, 1); g.fillRect(bx, by + bh - 1, bw, 1); g.fillRect(bx, by, 1, bh); g.fillRect(bx + bw - 1, by, 1, bh);
+    const lab = cabFit([String(b.label || "")], bw - 4, sc);
+    const lh = lab.lines.length * 6 * lab.sc;
+    lab.lines.forEach((l, j) => cabText(g, l, Math.round(bx + (bw - cabTextW(l, lab.sc)) / 2), by + bh - lh - 2 + j * 6 * lab.sc, "#ffffff", lab.sc));
+    if (b.draw && bh - lh - 8 > 6) { try { b.draw(g, bx + 3, by + 3, bw - 6, bh - lh - 8, col); } catch (e) {} }
+    cabButtons.push({ x: bx * u, y: by * u, w: bw * u, h: bh * u, on: b.on || (() => {}) });
+  });
+}
+// deck buttons placed by fractions of the panel
+function cabDeckFree(g, btns, ix, iy, iw, ih, u, col) {
+  const gap = 3;
+  btns.forEach(b => {
+    const bx = Math.round(ix + (b.x || 0) * (iw + gap)), by = Math.round(iy + (b.y || 0) * (ih + gap));
+    const bw = Math.round((b.w || 1) * (iw + gap)) - gap, bh = Math.round((b.h || 1) * (ih + gap)) - gap;
+    if (bw < 8 || bh < 8) return;
+    const edge = b.disabled ? cabMix(col.c, "#000000", 0.7) : b.active ? "#ffffff" : col.c;
+    g.fillStyle = b.disabled ? "#0a0a0a" : b.active ? cabMix(col.c, "#000000", 0.55) : b.passive ? cabMix(col.a, "#000000", 0.84) : "#000000";
+    g.fillRect(bx, by, bw, bh);
+    g.fillStyle = edge;
+    g.fillRect(bx, by, bw, 1); g.fillRect(bx, by + bh - 1, bw, 1); g.fillRect(bx, by, 1, bh); g.fillRect(bx + bw - 1, by, 1, bh);
+    const lab = cabFit([String(b.label || "")], bw - 6, 4);
+    const lh = lab.lines.length * 6 * lab.sc;
+    const room = bh - lh - 8;
+    const ly = b.draw && room > 10 ? by + bh - lh - 3 : Math.round(by + (bh - lh) / 2);
+    lab.lines.forEach((l, j) => cabText(g, l, Math.round(bx + (bw - cabTextW(l, lab.sc)) / 2), ly + j * 6 * lab.sc,
+      b.disabled ? cabMix("#ffffff", "#000000", 0.65) : "#ffffff", lab.sc));
+    if (b.draw && room > 10) { try { b.draw(g, bx + 3, by + 3, bw - 6, room, b.disabled ? Object.assign({}, col, { a: "#555555", c: "#444444" }) : col); } catch (e) {} }
+    if (!b.passive) cabButtons.push({ x: bx * u, y: by * u, w: bw * u, h: bh * u, on: b.disabled ? () => {} : b.on || (() => {}), off: !!b.disabled });
+  });
+}
+// the palette changes with the wave, so check now and then whether to repaint
+setInterval(() => { if (!document.hidden) cabDraw(); }, 500);
+window.addEventListener("orientationchange", () => setTimeout(cabLayout, 120));
+resize();
+// ---------- game menu (same block in every game; only MENU changes) ----------
+// MENU: this game's part of the menu (see the notes below)
+const MENU = {
+  hud: () => pal().hud,
+  // saved between rooms: score, hearts, level, boons and charges; the room starts over
+  save: () => {
+    if ((state !== "play" && state !== "levelup") || hearts <= 0) return null;
+    const next = cleared;
+    return { score, room: next ? room + 1 : room, kind: next ? "normal" : roomKind, hearts, maxHearts, level, xp, pending: pendingLevels,
+      boons, flare: flareCharges, flareKills, rerolls, matrons: next && isBossRoom(room) ? matrons : Math.max(0, matrons - (isBossRoom(room) ? 1 : 0)),
+      runEmbers, runXP, streak, rankAtStart };
+  },
+  load: s => {
+    startGame();
+    score = s.score | 0; room = Math.max(1, s.room | 0); maxHearts = clamp(s.maxHearts | 0, 1, MAX_HEARTS); hearts = clamp(s.hearts | 0, 1, maxHearts);
+    level = Math.max(1, s.level | 0); xp = Math.max(0, s.xp | 0); pendingLevels = Math.max(0, s.pending | 0);
+    boons = {}; if (s.boons && typeof s.boons === "object") for (const b of BOONS) if (s.boons[b.id]) boons[b.id] = clamp(s.boons[b.id] | 0, 0, b.max);
+    flareCharges = clamp(s.flare | 0, 0, FLARE_MAX); flareKills = Math.max(0, s.flareKills | 0); rerolls = Math.max(0, s.rerolls | 0);
+    matrons = Math.max(0, s.matrons | 0); runEmbers = s.runEmbers | 0; runXP = s.runXP | 0; streak = s.streak | 0; rankAtStart = s.rankAtStart | 0 || rankNow();
+    spawnRoom(["normal", "ember", "xp", "heal", "elite"].includes(s.kind) ? s.kind : "normal");
+  },
+  saveLine: s => "ROOM " + s.room + "  LV " + s.level + "  SCORE " + String(s.score).padStart(6, "0"),
+  howTo: [
+    { title: "HOW TO PLAY", text: [
+      "#GOAL",
+      "Wick the lantern ranger clears the crypt one room at a time. Creatures climb out of burrows in a few bursts. Beat them all and the doors open.",
+      "Every 5th room the Moth Matron waits. Each floor of 5 rooms has new colors.",
+      "#CONTROLS",
+      "Drag on the left pad like a stick to walk. Wick faces and aims the way he walks, and keeps facing that way when you let go.",
+      "Hold the FIRE button on the right to shoot where Wick is facing. The gold tick in front of him shows his aim.",
+      "The two small slots above FIRE are your abilities. Tap one to use it.",
+      "Keyboard: arrows or WASD walk and aim, Space fires, 1 and 2 use the abilities, P pauses, Esc opens this menu, M mutes.",
+      "#THE LANTERN",
+      "Rooms are dark outside your lantern's light and the corner braziers. Shots always glow, so you can see them coming.",
+      "#DOORS",
+      "A cleared room shows a reward over each door: EMBERS X2, XP X1.5, +1 HEART, or an ELITE room with more creatures and double score. Walk through the one you want.",
+    ] },
+    { title: "GROWING STRONGER", text: [
+      "#LEVEL UP",
+      "Every creature gives XP. Each level lets you pick 1 of 3 boons for this run: more bolts, piercing bolts, orbiting embers, faster fire and more.",
+      "Boons stack. REROLL deals 3 new cards (the Lucky Charm gives rerolls).",
+      "#EMBERS",
+      "Creatures and cleared rooms give embers, saved for good as you earn them. Spend them at the EMBER FORGE on the title screen: Heartwood, Keen Edge, Deep Quiver, Swift Boots, Bright Wick and Lucky Charm.",
+      "#RANGER RANK",
+      "All the XP you ever earn fills your Ranger Rank. New ranks unlock boons (Kindling, Back Shot, Scorch) and new abilities: Ember Rain at rank 8 and Ward at rank 12. Pick them in the forge.",
+      "#SCORE",
+      "Room clear: 100 x room number. No hit in a room: 250. The Matron: 3000 x how many you've beaten.",
+    ] },
+    { title: "THE CREATURES", cards: [
+      { name: "GLOOMWING", pts: "30", art: () => MOTH, fps: 10, lines: ["FLUTTERS AT YOU AND SPITS SLOW PURPLE ORBS."] },
+      { name: "BRAMBLET", pts: "20", art: () => BRAM, fps: 4, lines: ["SLOW THORN CRAWLER. COMES IN PAIRS."] },
+      { name: "HOLLOW", pts: "50", art: () => WISP, fps: 4, lines: ["FADES OUT AND COMES BACK NEAR YOU. ONLY HITTABLE WHILE SOLID."] },
+    ] },
+    { title: "THE CREATURES", cards: [
+      { name: "ROOTLING", pts: "60", art: () => [ROOT_HID, ROOT_UP], fps: 1, lines: ["HIDES AS A SPROUT, POPS UP AND FIRES SEEDS. HIT IT WHILE IT'S UP."] },
+      { name: "WEBSPINNER", pts: "60", art: () => WEAVER, fps: 4, lines: ["LEAVES WEBS THAT SLOW YOU DOWN. A FLARE BURNS THEM."] },
+      { name: "SHELLBACK", pts: "100", art: () => SHELL[2], fps: 4, lines: ["LINES UP AND CHARGES. ITS FRONT SHELL BLOCKS BOLTS, SO HIT IT FROM THE SIDE OR BEHIND."] },
+    ] },
+    { title: "THE BOSS", cards: [
+      { name: "THE MOTH MATRON", boss: true, fps: 4, pts: "3000 X MATRONS BEATEN", art: () => [MATRON, MATRON_FLAP],
+        lines: ["EVERY 5TH ROOM. FLASHES BEFORE SHE SPITS A RING OF ORBS, CALLS GLOOMWINGS, AND HER DUST SHRINKS YOUR LIGHT."] },
+    ] },
+    { title: "ABILITIES", cards: [
+      { name: "1  FLARE", pts: "1 CHARGE PER 18 KILLS", art: () => IC.flare, scale: 3, lines: ["A RING OF FIRE BURSTS OUT AROUND YOU AND BURNS EVERY SHOT IN IT. HOLD UP TO 2."] },
+      { name: "1  EMBER RAIN", pts: "RANK 8", art: () => IC.rain, scale: 3, lines: ["EMBERS FALL ON THE 10 NEAREST CREATURES."] },
+      { name: "2  DASH", pts: "RECHARGES IN 4", art: () => IC.dash, scale: 3, lines: ["A QUICK ROLL THE WAY YOU FACE. NOTHING HURTS YOU MID-ROLL."] },
+      { name: "2  WARD", pts: "RANK 12", art: () => IC.ward, scale: 3, lines: ["A BUBBLE THAT SOAKS ONE HIT FOR 6 SECONDS."] },
+    ] },
+    { title: "YOU", cards: [
+      { name: "WICK", art: () => [HERO.downa, HERO.downb], fps: 4, lines: ["THE LANTERN RANGER. HEARTS AT THE TOP RIGHT. LOSE THEM ALL AND THE RUN ENDS, BUT YOUR EMBERS AND RANK STAY."] },
+      { name: "BOLT", art: () => BOLT, scale: 3, lines: ["FLIES THE WAY YOU FACE UNTIL IT HITS SOMETHING."] },
+      { name: "URN", pts: "50", art: () => URN, scale: 2, lines: ["SHOOT IT FOR POINTS."] },
+    ] },
+  ],
+};
+
+// The menu behind the button at the top left (Escape on a keyboard). Opening it
+// pauses the game; it is a small panel, not a full page. BACK TO ARCADE saves a
+// game in progress in arcade.<game-id>.save, and the next time the game opens it
+// offers to resume it (a save is used once). ACHIEVEMENTS lists this game's 8,
+// LEADERBOARDS shows my top 5 and the world top 10 (tap a name to open that
+// player's profile in the hub), SETTINGS sets the cabinet trim, bezel and backdrop
+// (shared by every game, in arcade.cabinet), CONTROLS picks the touchpad layout
+// (this game) and drag sensitivity (every game), and HOW TO PLAY pages through the
+// instructions, then the cast drawn with the game's own sprites.
+const MENU_ITEM_H = 20;          // height of one menu row (logical px)
+const MENU_SAVE_DAYS = 30;       // a saved game older than this is dropped
+const MENU_SAVE_KEY = "arcade." + GAME_ID + ".save";
+const MENU_ITEMS = ["RESUME", "BACK TO ARCADE", "ACHIEVEMENTS", "LEADERBOARDS", "SETTINGS", "CONTROLS", "HOW TO PLAY"];
+for (const [k, v] of Object.entries({ ",": "000000000010100", "(": "001010010010001", ")": "100010010010100",
+  "?": "111001010000010", "<": "001010100010001", ">": "100010001010100", "%": "101001010100101" })) if (!FONT[k]) FONT[k] = v;   // a few extra glyphs for menu text
+const mnuC = document.createElement("canvas");
+mnuC.width = W; mnuC.height = H;
+mnuC.style.cssText = "position:fixed;z-index:3;pointer-events:none;image-rendering:pixelated;image-rendering:crisp-edges";
+document.body.appendChild(mnuC);
+const mg = mnuC.getContext("2d");
+mg.imageSmoothingEnabled = false;
+(function () {
+  const st = document.createElement("style");
+  st.textContent = ".arcade-menu-open .arrowpad{visibility:hidden}";   // game-made DOM controls hide while the menu is up
+  document.head.appendChild(st);
+})();
+const mnu = { open: false, view: "main", sel: 0, page: 0, tab: 1, pausedIt: false, t: 0, save: null, swipe: null, worldAt: -9, world: [] };
+window.arcadeMenuOpen = false;
+
+// ----- haptic ticks -----
+// Every button (menu, pause/menu, speaker, a game's deck buttons, fire buttons on the touchpad) carries an
+// invisible native switch control under the finger: on iPhone, Safari gives a
+// light haptic tick when a finger toggles one, the only haptic Safari offers web
+// pages. Android buzzes through navigator.vibrate. The switches only move while
+// no finger is down, so the one under a tap stays put until it has toggled.
+const HAPTICS_ON = true;
+const hapLayer = document.createElement("div");
+hapLayer.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;z-index:4;pointer-events:none";
+document.body.appendChild(hapLayer);
+const hapPool = [];
+let hapRects = [], hapFingers = 0, hapHoldUntil = 0, hapLast = "";
+const hapAdd = (x, y, w, h) => { hapRects.push([x, y, w, h]); };      // logical px on the game screen
+function hapSwitch() {
+  const sw = document.createElement("input");
+  sw.type = "checkbox"; sw.setAttribute("switch", ""); sw.tabIndex = -1;
+  sw.setAttribute("aria-hidden", "true"); sw.dataset.hap = "1";
+  sw.style.cssText = "position:fixed;margin:0;opacity:0.011;pointer-events:auto;touch-action:none;cursor:pointer;display:none";
+  sw.addEventListener("pointerdown", () => { try { if (navigator.vibrate) navigator.vibrate(10); } catch (e) {} });
+  sw.addEventListener("keydown", e => e.preventDefault());
+  hapLayer.appendChild(sw);
+  return sw;
+}
+function hapSync() {
+  if (!HAPTICS_ON || hapFingers > 0 || performance.now() < hapHoldUntil) return;
+  const r = cvs.getBoundingClientRect(), k = r.width / W;
+  const boxes = hapRects.map(([x, y, w, h]) => [r.left + x * k, r.top + y * k, w * k, h * k]);
+  if (!mnu.open) for (const b of cabButtons) if (!b.off) boxes.push([b.x, b.y, b.w, b.h]);    // a game's own deck buttons
+  if (!mnu.open) for (const b of cabHapRects) boxes.push([b.x, b.y, b.w, b.h]);         // fire buttons on the touchpad
+  const key = boxes.map(b => b.map(Math.round).join(",")).join(";");
+  if (key === hapLast) return;
+  hapLast = key;
+  boxes.forEach((b, i) => {
+    const sw = hapPool[i] || (hapPool[i] = hapSwitch());
+    Object.assign(sw.style, { display: "block", left: Math.round(b[0]) + "px", top: Math.round(b[1]) + "px", width: Math.round(b[2]) + "px", height: Math.round(b[3]) + "px" });
+  });
+  for (let i = boxes.length; i < hapPool.length; i++) hapPool[i].style.display = "none";
+}
+const hapCount = e => { hapFingers = e.touches ? e.touches.length : 0; hapHoldUntil = performance.now() + 150; };
+window.addEventListener("touchstart", hapCount, { capture: true, passive: true });
+window.addEventListener("touchend", hapCount, { capture: true, passive: true });
+window.addEventListener("touchcancel", hapCount, { capture: true, passive: true });
+window.addEventListener("pointerdown", e => { if (e.pointerType === "mouse") hapHoldUntil = performance.now() + 400; }, true);
+window.addEventListener("blur", () => { hapFingers = 0; });
+
+const menuPlaying = () => state !== "title" && state !== "gameover";
+function menuBeep(f, d) {
+  if (!actx || muted) return;
+  try {
+    const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+    o.type = "square"; o.frequency.setValueAtTime(f, t);
+    g.gain.setValueAtTime(0.04, t); g.gain.exponentialRampToValueAtTime(0.0001, t + (d || 0.06));
+    o.connect(g).connect(actx.destination); o.start(t); o.stop(t + (d || 0.06) + 0.02);
+  } catch (e) {}
+}
+function menuOpen(view) {
+  if (!mnu.open) {
+    mnu.pausedIt = false;
+    if (menuPlaying() && !paused) { paused = true; mnu.pausedIt = true; }
+    try { ptr = null; } catch (e) {}
+  }
+  mnu.open = true; mnu.view = view || "main"; mnu.sel = 0; mnu.page = 0; mnu.t = 0;
+  window.arcadeMenuOpen = true; document.body.classList.add("arcade-menu-open");
+  if (mnu.view === "main") menuBeep(660);
+}
+function menuClose() {
+  mnu.open = false; window.arcadeMenuOpen = false; document.body.classList.remove("arcade-menu-open");
+  if (mnu.pausedIt) paused = false;
+  mnu.pausedIt = false;
+  try { ptr = null; } catch (e) {}
+  menuBeep(440);
+}
+function menuGo(view) { mnu.view = view; mnu.page = 0; mnu.sel = 0; menuBeep(880); if (view === "board") syncWorld(); }
+
+// ----- saving and resuming -----
+function menuSaveGame() {
+  if (!menuPlaying() || !MENU.save) return false;
+  let data = null;
+  try { data = MENU.save(); } catch (e) { data = null; }
+  if (!data) return false;
+  const rec = { v: 1, at: Date.now(), data, line: "",
+    secs: Math.max(1, Math.round((Date.now() - playStart) / 1000)),
+    earned: earnedThisGame.slice(0, 12), stat: achStat };
+  try { rec.line = MENU.saveLine(data); } catch (e) {}
+  try { localStorage.setItem(MENU_SAVE_KEY, JSON.stringify(rec)); return true; } catch (e) { return false; }
+}
+function menuReadSave() {
+  try {
+    const r = JSON.parse(localStorage.getItem(MENU_SAVE_KEY) || "null");
+    if (r && r.v === 1 && r.data && Date.now() - r.at < MENU_SAVE_DAYS * 864e5) return r;
+  } catch (e) {}
+  menuDropSave();
+  return null;
+}
+function menuDropSave() { try { localStorage.removeItem(MENU_SAVE_KEY); } catch (e) {} }
+function menuResume() {
+  const r = mnu.save;
+  mnu.save = null; menuDropSave();
+  let ok = false;
+  try { MENU.load(r.data); ok = true; } catch (e) {}
+  if (ok) {
+    playStart = Date.now() - (r.secs || 0) * 1000;
+    earnedThisGame = Array.isArray(r.earned) ? r.earned : [];
+    achStat = r.stat && typeof r.stat === "object" ? r.stat : {};
+    if (score > hi) hi = score;
+    paused = false;
+  }
+  mnu.pausedIt = false; menuClose();
+}
+function menuHome(hash) {
+  menuSaveGame();
+  window.arcadeWant = "index.html" + (hash || "");
+  try { location.href = ARCADE_HOME + (hash || ""); } catch (e) {}
+}
+
+// ----- leaderboards -----
+function menuWorld() {
+  if (time - mnu.worldAt > 1) {
+    mnu.worldAt = time;
+    try {
+      const a = JSON.parse(localStorage.getItem(WORLD_KEY) || "[]");
+      mnu.world = Array.isArray(a) ? a.filter(e => e && typeof e.s === "number").slice(0, 10) : [];
+    } catch (e) { mnu.world = []; }
+  }
+  return mnu.world;
+}
+function menuMyId() { try { const p = JSON.parse(localStorage.getItem("arcade.profile") || "null"); return p && p.id ? p.id : ""; } catch (e) { return ""; } }
+
+// ----- drawing helpers (the 3x5 font from the cabinet section) -----
+function mText(s, x, y, col, sc, align) {
+  sc = sc || 1;
+  const w = cabTextW(s, sc);
+  if (align === "center") x = Math.round(x - w / 2); else if (align === "right") x -= w;
+  cabText(mg, s, x, y, col, sc);
+}
+function mBox(x, y, w, h, edge, fill) {
+  mg.fillStyle = fill || "#000000"; mg.fillRect(x, y, w, h);
+  mg.fillStyle = edge;
+  mg.fillRect(x, y, w, 1); mg.fillRect(x, y + h - 1, w, 1); mg.fillRect(x, y, 1, h); mg.fillRect(x + w - 1, y, 1, h);
+}
+function mButton(x, y, w, h, label, col, on) {
+  hapAdd(x, y, w, h);
+  mBox(x, y, w, h, on ? "#ffffff" : col, on ? cabMix(col, "#000000", 0.45) : "#000000");
+  mText(label, x + w / 2, y + Math.floor((h - 5) / 2), on ? "#ffffff" : col, 1, "center");
+}
+const menuHud = () => { try { return MENU.hud(); } catch (e) { return "#ffffff"; } };
+const inR = (q, x, y, w, h) => q.x >= x && q.x < x + w && q.y >= y && q.y < y + h;
+const MENU_ICON = ["#######", ".......", "#######", ".......", "#######"];
+function menuIcon(x, y, col) {
+  mg.fillStyle = col;
+  MENU_ICON.forEach((r, j) => { for (let i = 0; i < r.length; i++) if (r[i] === "#") mg.fillRect(x + i, y + j, 1, 1); });
+}
+// a sub-page's frame: title, and the X at the top left that leaves the page
+const SUB = { x: 6, y: 10, w: 228, h: 238 };
+function menuFrame(title, col) {
+  mBox(SUB.x, SUB.y, SUB.w, SUB.h, col);
+  mBox(SUB.x + 2, SUB.y + 2, SUB.w - 4, SUB.h - 4, cabMix(col, "#000000", 0.6));
+  mg.fillStyle = col; mg.fillRect(SUB.x, SUB.y, SUB.w, 15);
+  mText("X", SUB.x + 8, SUB.y + 5, "#000000", 1);
+  mText(title, W / 2, SUB.y + 5, "#000000", 1, "center");
+  hapAdd(SUB.x, SUB.y, 40, 15);
+}
+
+// ----- How to Play pages -----
+// MENU.howTo pages: { title, text: ["#HEADING", "line", ...] } (split over as many
+// pages as it needs), { title, cards: [card, ...] }, or { title, draw(g, t, x, y, w, h) }.
+// card: { name, art: () => canvas | [frames], pts, lines: [...], boss, fps, col }
+const HT = { x: 8, y: 22, w: 224, h: 206 };
+let menuPageCache = null;
+function menuPages() {
+  if (menuPageCache) return menuPageCache;
+  const out = [];
+  for (const pg of MENU.howTo || []) {
+    if (!pg.text) { out.push(pg); continue; }
+    // lay the text out, then cut it into pages, before a heading where possible
+    const rows = [];
+    for (const line of pg.text) {
+      if (line[0] === "#") { if (rows.length) rows.push({ gap: 4 }); rows.push({ head: line.slice(1) }); }
+      else for (const l of cabWrap([line], Math.floor((HT.w - 4) / 4))) rows.push({ t: l });
+      if (line[0] !== "#") rows.push({ gap: 3 });
+    }
+    const rowH = r => r.head ? 9 : r.gap ? r.gap : 7;
+    let cur = [], h = 0;
+    const flush = () => { while (cur.length && cur[cur.length - 1].gap) cur.pop(); if (cur.length) out.push({ title: pg.title, rows: cur }); cur = []; h = 0; };
+    rows.forEach((r, i) => {
+      if (!cur.length && r.gap) return;
+      // a heading that would leave no room for its first lines starts a new page
+      const need = r.head ? rowH(r) + 7 * Math.min(3, rows.slice(i + 1).findIndex(x => x.head || x.gap) + 1 || 3) : rowH(r);
+      if (h + need > HT.h - 4) flush();
+      if (!cur.length && r.gap) return;
+      cur.push(r); h += rowH(r);
+    });
+    flush();
+  }
+  menuPageCache = out;
+  return out;
+}
+function menuArt(card) {
+  let a = null;
+  try { a = card.art ? card.art() : null; } catch (e) { a = null; }
+  if (!a) return null;
+  const frames = Array.isArray(a) ? a : [a];
+  return frames[Math.floor(mnu.t * (card.fps || 4)) % frames.length];
+}
+// a small canvas drawn by fn(g), for How to Play art that isn't a sprite (cached by key)
+const menuArtCache = new Map();
+function menuCanvas(key, w, h, fn) {
+  let c = menuArtCache.get(key);
+  if (c) return c;
+  c = document.createElement("canvas"); c.width = w; c.height = h;
+  try { fn(c.getContext("2d")); } catch (e) {}
+  menuArtCache.set(key, c);
+  return c;
+}
+const menuCol = (c, col) => typeof c.col === "function" ? c.col() : c.col || col;
+function drawCards(cards, col) {
+  const bosses = cards.filter(c => c.boss), rest = cards.filter(c => !c.boss);
+  let y = HT.y + 2;
+  for (const c of bosses) {                       // bosses: big, animated, gently bobbing
+    const img = menuArt(c);
+    const big = rest.length || bosses.length > 1 ? 56 : 110;
+    if (img) {
+      const k = Math.max(1, Math.min(8, Math.floor((HT.w - 20) / img.width), Math.floor(big / img.height)));
+      const bw = img.width * k, bh = img.height * k, bx = Math.round(W / 2 - bw / 2);
+      const bob = Math.round(Math.sin(mnu.t * 3) * 2);
+      const glow = 0.14 + 0.08 * Math.sin(mnu.t * 5);
+      mg.globalAlpha = glow; mg.fillStyle = menuCol(c, col); mg.fillRect(bx - 4, y + 2, bw + 8, bh + 4); mg.globalAlpha = 1;
+      mg.drawImage(img, bx, y + 4 + bob, bw, bh);
+      y += bh + 12;
+    }
+    mText(c.name, W / 2, y, menuCol(c, col), 2, "center"); y += 12;
+    if (c.pts) { mText(c.pts, W / 2, y, "#ffffff", 1, "center"); y += 8; }
+    for (const l of cabWrap(c.lines || [], 52)) { mText(l, W / 2, y, "#cccccc", 1, "center"); y += 7; }
+    y += 6;
+  }
+  const n = rest.length;
+  if (!n) return;
+  // one art column for the page, wide enough for the widest picture
+  const imgs = rest.map(c => menuArt(c));
+  const kOf = (c, img) => c.scale || Math.max(1, Math.min(4, Math.floor(36 / img.width), Math.floor(30 / img.height)));
+  const artW = Math.max(40, ...rest.map((c, i) => imgs[i] ? imgs[i].width * kOf(c, imgs[i]) + 6 : 0));
+  const room = HT.y + HT.h - y;
+  const textW = HT.w - artW - 10, chars = Math.floor(textW / 4);
+  const rowsOf = c => cabWrap(c.lines || [], chars);
+  const hOf = (c, i) => Math.max(28, 7 + rowsOf(c).length * 7 + 4, imgs[i] ? imgs[i].height * kOf(c, imgs[i]) + 6 : 0);
+  const total = rest.reduce((s, c, i) => s + hOf(c, i), 0);
+  const gap = Math.max(2, Math.min(10, Math.floor((room - total) / n)));
+  rest.forEach((c, i) => {
+    const h = hOf(c, i), img = imgs[i];
+    mg.fillStyle = cabMix(menuCol(c, col), "#000000", 0.8); mg.fillRect(HT.x + 2, y, artW, h - 2);
+    if (img) {
+      const k = kOf(c, img);
+      mg.drawImage(img, Math.round(HT.x + 2 + artW / 2 - img.width * k / 2), Math.round(y + (h - 2) / 2 - img.height * k / 2), img.width * k, img.height * k);
+    }
+    const tx = HT.x + artW + 8;
+    mText(c.name, tx, y + 1, menuCol(c, col), 1);
+    if (c.pts) mText(c.pts, HT.x + HT.w - 2, y + 1, "#ffffff", 1, "right");
+    rowsOf(c).forEach((l, j) => mText(l, tx, y + 9 + j * 7, "#cccccc", 1));
+    y += h + gap;
+  });
+}
+function drawHowTo(col) {
+  const pages = menuPages(), n = pages.length;
+  mnu.page = clamp(mnu.page, 0, Math.max(0, n - 1));
+  const pg = pages[mnu.page] || { title: "HOW TO PLAY", rows: [] };
+  mg.fillStyle = "#000000"; mg.fillRect(0, 0, W, H);
+  mg.fillStyle = cabMix(col, "#000000", 0.82); mg.fillRect(0, 0, W, 16);
+  mg.fillStyle = col; mg.fillRect(0, 16, W, 1);
+  mText("X", 6, 6, col, 1);                       // top left: X leaves the manual (nothing at the top right)
+  mText(pg.title || "HOW TO PLAY", W / 2, 6, "#ffffff", 1, "center");
+  hapAdd(0, 0, 40, 16);
+  if (pg.rows) {
+    let y = HT.y + 2;
+    for (const r of pg.rows) {
+      if (r.head) { mText(r.head, HT.x + 2, y, col, 1); mg.fillStyle = cabMix(col, "#000000", 0.5); mg.fillRect(HT.x + 2, y + 6, cabTextW(r.head, 1), 1); y += 9; }
+      else if (r.gap) y += r.gap;
+      else { mText(r.t, HT.x + 2, y, "#ffffff", 1); y += 7; }
+    }
+  } else if (pg.cards) drawCards(pg.cards, col);
+  else if (pg.draw) { try { pg.draw(mg, mnu.t, HT.x, HT.y, HT.w, HT.h, col); } catch (e) {} }
+  // footer: page arrows and dots
+  const fy = H - 24;
+  mg.fillStyle = col; mg.fillRect(0, fy - 2, W, 1);
+  mButton(6, fy + 2, 52, 18, "< PREV", col, false);
+  mButton(W - 58, fy + 2, 52, 18, "NEXT >", col, false);
+  if (mnu.page === 0) { mg.fillStyle = "rgba(0,0,0,0.7)"; mg.fillRect(6, fy + 2, 52, 18); }
+  if (mnu.page >= n - 1) { mg.fillStyle = "rgba(0,0,0,0.7)"; mg.fillRect(W - 58, fy + 2, 52, 18); }
+  const dw = Math.min(10, Math.floor(100 / Math.max(1, n)));
+  for (let i = 0; i < n; i++) { mg.fillStyle = i === mnu.page ? "#ffffff" : cabMix(col, "#000000", 0.4); mg.fillRect(Math.round(W / 2 - n * dw / 2 + i * dw + 1), fy + 6, dw - 3, 3); }
+  mText((mnu.page + 1) + "/" + n, W / 2, fy + 13, "#888888", 1, "center");
+}
+function howToTap(q) {
+  const n = menuPages().length, fy = H - 24;
+  if (q.y < 18 && q.x < 40) { menuGo("main"); return; }
+  if (inR(q, 0, fy, 80, 30)) { if (mnu.page > 0) { mnu.page--; menuBeep(700); } return; }
+  if (inR(q, W - 80, fy, 80, 30)) { if (mnu.page < n - 1) { mnu.page++; menuBeep(900); } return; }
+  if (q.y > 18 && q.y < fy) {                     // tap the right half for next, left half for back
+    if (q.x > W / 2 && mnu.page < n - 1) { mnu.page++; menuBeep(900); }
+    else if (q.x <= W / 2 && mnu.page > 0) { mnu.page--; menuBeep(700); }
+  }
+}
+
+// ----- the other pages -----
+const ACH_ICON = ["..#..", ".###.", "#####", ".###.", ".#.#."];
+function drawAchPage(col) {
+  const got = ACHIEVEMENTS.filter(a => unlocked[a.id]).length;
+  menuFrame("ACHIEVEMENTS " + got + "/" + ACHIEVEMENTS.length, col);
+  const rh = 27, per = achPerPage(), pages = Math.ceil(ACHIEVEMENTS.length / per);
+  mnu.page = clamp(mnu.page, 0, pages - 1);
+  if (pages > 1) {                                  // more than fit: pages with arrows at the bottom
+    const fy = SUB.y + SUB.h - 20;
+    mButton(SUB.x + 6, fy, 52, 16, "< PREV", col, false);
+    mButton(SUB.x + SUB.w - 58, fy, 52, 16, "NEXT >", col, false);
+    if (mnu.page === 0) { mg.fillStyle = "rgba(0,0,0,0.7)"; mg.fillRect(SUB.x + 6, fy, 52, 16); }
+    if (mnu.page >= pages - 1) { mg.fillStyle = "rgba(0,0,0,0.7)"; mg.fillRect(SUB.x + SUB.w - 58, fy, 52, 16); }
+    mText((mnu.page + 1) + "/" + pages, W / 2, fy + 6, "#888888", 1, "center");
+  }
+  ACHIEVEMENTS.slice(mnu.page * per, mnu.page * per + per).forEach((a, k) => {
+    const i = mnu.page * per + k;
+    const y = SUB.y + 19 + k * rh, has = !!unlocked[a.id];
+    mBox(SUB.x + 6, y, SUB.w - 12, rh - 3, has ? "#ffd23f" : "#444444", has ? "#1a1400" : "#000000");
+    const sc = 2, ix = SUB.x + 11, iy = y + 7;
+    mg.fillStyle = has ? (Math.floor(mnu.t * 3 + i) % 6 ? "#ffd23f" : "#ffffff") : "#333333";
+    ACH_ICON.forEach((r, j) => { for (let k = 0; k < 5; k++) if (r[k] === "#") mg.fillRect(ix + k * sc, iy + j * sc, sc, sc); });
+    mText(a.name, SUB.x + 26, y + 4, has ? "#ffd23f" : "#888888", 1);
+    for (const [j, l] of cabWrap([a.desc || ""], 46).slice(0, 2).entries()) mText(l, SUB.x + 26, y + 11 + j * 6, has ? "#ffffff" : "#666666", 1);
+    if (has) mText("GOT", SUB.x + SUB.w - 10, y + 4, "#ffd23f", 1, "right");
+  });
+}
+function drawBoardPage(col) {
+  menuFrame("LEADERBOARDS", col);
+  mButton(SUB.x + 8, SUB.y + 20, 102, 16, "MY TOP 5", col, mnu.tab === 0);
+  mButton(SUB.x + SUB.w - 110, SUB.y + 20, 102, 16, "WORLD TOP 10", col, mnu.tab === 1);
+  const me = readPlayer(), myId = menuMyId(), top = SUB.y + 42, rh = 16;
+  if (mnu.tab === 0) {
+    const mine = loadScores();
+    for (let i = 0; i < 5; i++) {
+      const y = top + i * (rh + 4);
+      mBox(SUB.x + 8, y, SUB.w - 16, rh, i === 0 ? col : "#444444");
+      if (mine[i] != null && me) hapAdd(SUB.x + 8, y, SUB.w - 16, rh);
+      mText((i + 1) + ".", SUB.x + 16, y + 6, "#888888", 1);
+      mText(mine[i] != null ? (me || "YOU") : "---", SUB.x + 40, y + 6, "#ffffff", 1);
+      mText(mine[i] != null ? String(mine[i]).padStart(6, "0") : "------", SUB.x + SUB.w - 16, y + 6, i === 0 ? col : "#ffffff", 1, "right");
+    }
+    mText("SCORES ON THIS DEVICE", W / 2, top + 108, "#888888", 1, "center");
+    mText(me ? "TAP ONE TO SEE YOUR PROFILE" : "MAKE A PROFILE IN THE ARCADE HUB", W / 2, top + 118, "#888888", 1, "center");
+  } else {
+    const list = menuWorld();
+    if (!list.length) {
+      mText(LEADERBOARD_URL ? "NO WORLD SCORES YET" : "THE WORLD BOARD IS OFF", W / 2, top + 50, "#ffffff", 1, "center");
+      mText(worldBusy ? "LOADING..." : "GO ONLINE TO SEE THE BOARD", W / 2, top + 62, "#888888", 1, "center");
+    }
+    list.forEach((e, i) => {
+      const y = top + i * rh, mine = (e.p && e.p === myId) || (!e.p && e.n === me);
+      hapAdd(SUB.x + 8, y, SUB.w - 16, rh - 2);
+      mBox(SUB.x + 8, y, SUB.w - 16, rh - 2, mine ? "#ffffff" : i === 0 ? "#ffd23f" : "#333333", mine ? cabMix(col, "#000000", 0.6) : "#000000");
+      mText((i + 1) + ".", SUB.x + 16, y + 5, i === 0 ? "#ffd23f" : "#888888", 1);
+      mText(e.n, SUB.x + 40, y + 5, "#ffffff", 1);
+      mText(String(e.s).padStart(7, "0"), SUB.x + SUB.w - 26, y + 5, i === 0 ? "#ffd23f" : "#ffffff", 1, "right");
+      mText(">", SUB.x + SUB.w - 15, y + 5, col, 1);
+    });
+    if (list.length) mText("TAP A NAME TO SEE THEIR PROFILE", W / 2, SUB.y + SUB.h - 10, "#888888", 1, "center");
+  }
+}
+function boardTap(q) {
+  if (inR(q, SUB.x + 8, SUB.y + 18, 102, 20)) { mnu.tab = 0; menuBeep(800); return; }
+  if (inR(q, SUB.x + SUB.w - 110, SUB.y + 18, 102, 20)) { mnu.tab = 1; menuBeep(800); syncWorld(); return; }
+  const top = SUB.y + 42;
+  if (mnu.tab === 0) {
+    const i = Math.floor((q.y - top) / 20);
+    if (i >= 0 && i < 5 && loadScores()[i] != null && readPlayer() && q.y >= top) { menuBeep(990); menuHome("#profile"); }
+    return;
+  }
+  const i = Math.floor((q.y - top) / 16), e = menuWorld()[i];
+  if (!e || q.y < top) return;
+  menuBeep(990);
+  const mine = (e.p && e.p === menuMyId()) || (!e.p && e.n === readPlayer());
+  menuHome(mine ? "#profile" : "#profile=" + encodeURIComponent(e.p || "") + "&name=" + encodeURIComponent(e.n));
+}
+const SET_ROWS = [
+  { key: "trim", title: "TRIM COLOR", opts: ["auto"].concat(Object.keys(CAB_TRIMS)) },
+  { key: "bezel", title: "BEZEL", opts: Object.keys(CAB_BEZELS) },
+  { key: "back", title: "BACKDROP", opts: ["sweeps", "stars", "plain"] },
+];
+function setLayout() {          // every option's button, in logical px
+  const out = [];
+  let y = SUB.y + 22;
+  for (const row of SET_ROWS) {
+    y += 10;
+    const n = row.opts.length, cols = row.key === "trim" ? 5 : n > 3 ? 3 : n;
+    const bw = Math.floor((SUB.w - 16 - (cols - 1) * 4) / cols), bh = row.key === "trim" ? 18 : 20;
+    row.opts.forEach((o, i) => out.push({ row, o, x: SUB.x + 8 + (i % cols) * (bw + 4), y: y + Math.floor(i / cols) * (bh + 4), w: bw, h: bh }));
+    y += Math.ceil(n / cols) * (bh + 4) + 6;
+  }
+  return out;
+}
+function drawSetPage(col) {
+  menuFrame("SETTINGS", col);
+  const cur = cabSettings();
+  let lastRow = null;
+  for (const b of setLayout()) {
+    if (b.row !== lastRow) { lastRow = b.row; mText(b.row.title, SUB.x + 8, b.y - 9, col, 1); }
+    const on = (cur[b.row.key] || b.row.opts[0]) === b.o;
+    hapAdd(b.x, b.y, b.w, b.h);
+    mBox(b.x, b.y, b.w, b.h, on ? "#ffffff" : "#555555", "#000000");
+    if (b.row.key === "trim") {
+      if (b.o === "auto") { mText("AUTO", b.x + b.w / 2, b.y + 7, on ? "#ffffff" : "#aaaaaa", 1, "center"); }
+      else { mg.fillStyle = CAB_TRIMS[b.o]; mg.fillRect(b.x + 3, b.y + 3, b.w - 6, b.h - 6); }
+    } else if (b.row.key === "bezel") {
+      const st = CAB_BEZELS[b.o];
+      for (let i = 0; i < b.h - 10; i++) { mg.fillStyle = cabMix(st[0], st[1], Math.min(1, i / ((b.h - 10) / 2))); if (i > (b.h - 10) / 2) mg.fillStyle = cabMix(st[1], st[2], (i - (b.h - 10) / 2) / ((b.h - 10) / 2)); mg.fillRect(b.x + 3, b.y + 3 + i, 8, 1); }
+      mText(b.o, b.x + 14 + (b.w - 14) / 2, b.y + 8, on ? "#ffffff" : "#aaaaaa", 1, "center");
+    } else mText(b.o, b.x + b.w / 2, b.y + 8, on ? "#ffffff" : "#aaaaaa", 1, "center");
+    if (on) { mg.fillStyle = "#ffffff"; mg.fillRect(b.x + 1, b.y + 1, b.w - 2, 1); mg.fillRect(b.x + 1, b.y + b.h - 2, b.w - 2, 1); }
+  }
+  mText("THE CABINET AROUND THE SCREEN CHANGES", W / 2, SUB.y + SUB.h - 18, "#888888", 1, "center");
+  mText("AS YOU TAP. SHARED BY EVERY GAME.", W / 2, SUB.y + SUB.h - 10, "#888888", 1, "center");
+}
+function setTap(q) {
+  const b = setLayout().find(b => inR(q, b.x, b.y, b.w, b.h));
+  if (!b) return;
+  const cur = cabSettings();
+  cur[b.row.key] = b.o;
+  try { localStorage.setItem(CAB_SET_KEY, JSON.stringify(cur)); } catch (e) {}
+  menuBeep(1046);
+  cabKey = ""; cabDraw();
+}
+// ----- CONTROLS: the touchpad's layout (this game) and drag sensitivity (every game) -----
+function padPageLayout() {      // every button, in logical px
+  const out = [], list = padLayoutList();
+  const cols = 3, bw = Math.floor((SUB.w - 16 - (cols - 1) * 4) / cols), bh = 46;
+  let y = SUB.y + 32;
+  list.forEach((k, i) => out.push({ kind: "layout", o: k, x: SUB.x + 8 + (i % cols) * (bw + 4), y: y + Math.floor(i / cols) * (bh + 4), w: bw, h: bh }));
+  y += Math.ceil(list.length / cols) * (bh + 4) + 20;
+  const n = PAD_SENS.length, sw = Math.floor((SUB.w - 16 - (n - 1) * 4) / n);
+  for (let i = 0; i < n; i++) out.push({ kind: "sens", o: i, x: SUB.x + 8 + i * (sw + 4), y, w: sw, h: 20 });
+  return out;
+}
+function padMiniIcon(art, x, y, col) {
+  const dark = cabMix(col, "#000000", 0.45);
+  art.forEach((row, ry) => [...row].forEach((ch, rx) => {
+    if (ch === ".") return;
+    mg.fillStyle = ch === "O" ? col : ch === "D" ? dark : "#ffffff";
+    mg.fillRect(x + rx, y + ry, 1, 1);
+  }));
+}
+function drawPadPage(col) {
+  menuFrame("CONTROLS", col);
+  const cur = padLayoutName(), step = padSensStep();
+  let lastKind = null;
+  for (const b of padPageLayout()) {
+    if (b.kind !== lastKind) { lastKind = b.kind; mText(b.kind === "layout" ? "TOUCHPAD LAYOUT" : "DRAG SENSITIVITY", SUB.x + 8, b.y - 10, col, 1); }
+    const on = b.kind === "layout" ? b.o === cur : b.o === step;
+    hapAdd(b.x, b.y, b.w, b.h);
+    mBox(b.x, b.y, b.w, b.h, on ? "#ffffff" : "#555555", "#000000");
+    if (on) { mg.fillStyle = "#ffffff"; mg.fillRect(b.x + 1, b.y + 1, b.w - 2, 1); mg.fillRect(b.x + 1, b.y + b.h - 2, b.w - 2, 1); }
+    if (b.kind === "sens") { mText(String(b.o + 1), b.x + b.w / 2, b.y + 8, on ? "#ffffff" : "#aaaaaa", 1, "center"); continue; }
+    // a little picture of the pad: one slab, or two halves with their own icons
+    const halves = PAD_LAYOUTS[b.o].halves, px = b.x + 5, py = b.y + 5, pw = b.w - 10, ph = 24;
+    const slab = (x, w, kind) => {
+      mg.fillStyle = cabMix(col, "#000000", 0.8); mg.fillRect(x, py, w, ph);
+      const n = kind === "fire" ? cabSlotCount() : 0;   // ability slots above the button
+      for (let i = 0; i < n; i++) {
+        const sw = Math.floor((w - 2 - (n - 1)) / n);
+        mg.fillStyle = on ? cabMix(col, "#000000", 0.45) : "#444444"; mg.fillRect(x + 1 + i * (sw + 1), py + 1, sw, 4);
+      }
+      padMiniIcon(kind === "fire" ? CAB_FIRE_ICON : CAB_ICON, Math.round(x + (w - 13) / 2), py + (n ? 9 : 6), on ? col : "#888888");
+    };
+    if (halves[0] !== "fire" && halves[1] !== "fire") slab(px, pw, halves[0]);
+    else { const hw = Math.floor((pw - 2) / 2); slab(px, hw, halves[0]); slab(px + hw + 2, pw - hw - 2, halves[1]); }
+    mText(PAD_LAYOUTS[b.o].name, b.x + b.w / 2, b.y + b.h - 10, on ? "#ffffff" : "#aaaaaa", 1, "center");
+  }
+  const sens = padPageLayout().filter(b => b.kind === "sens"), sy = sens[0].y + sens[0].h + 4;
+  mText("SLOW", sens[0].x, sy, "#888888", 1);
+  mText("FAST", sens[sens.length - 1].x + sens[sens.length - 1].w, sy, "#888888", 1, "right");
+  const tips = { pad: CAB.pad && CAB.pad.fire ? "DRAG ON THE PAD TO MOVE. A HELD FINGER ALSO " + CAB.pad.fire + (/[SH]$/.test(CAB.pad.fire) ? "ES." : "S.") : "DRAG OR SWIPE ON THE PAD TO MOVE.",
+    movefire: "DRAG ON THE LEFT HALF. HOLD THE BUTTON ON THE RIGHT TO " + ((CAB.pad && CAB.pad.fire) || "FIRE") + ".",
+    firemove: "DRAG ON THE RIGHT HALF. HOLD THE BUTTON ON THE LEFT TO " + ((CAB.pad && CAB.pad.fire) || "FIRE") + "." };
+  const slotTip = cabSlotCount() && padHalves().includes("fire") ? " THE SMALL SLOTS ABOVE IT HOLD SPECIALS (KEYS 1-" + cabSlotCount() + ")." : "";
+  const tip = cabWrap([(tips[cur] || "") + slotTip], 52);
+  tip.forEach((l, i) => mText(l, W / 2, sy + 18 + i * 8, "#ffffff", 1, "center"));
+  mText("LAYOUT IS SAVED FOR THIS GAME.", W / 2, SUB.y + SUB.h - 18, "#888888", 1, "center");
+  mText("SENSITIVITY IS SHARED BY EVERY GAME.", W / 2, SUB.y + SUB.h - 10, "#888888", 1, "center");
+}
+function padTap(q) {
+  const b = padPageLayout().find(b => inR(q, b.x, b.y, b.w, b.h));
+  if (!b) return;
+  menuBeep(1046);
+  if (b.kind === "layout") padSetLayout(b.o); else padSetSens(b.o);
+}
+function menuBox() { return { x: 4, y: 10, w: 140, h: 18 + MENU_ITEMS.length * MENU_ITEM_H + (menuPlaying() ? 12 : 4) }; }
+function drawMain(col) {
+  const b = menuBox();
+  mBox(b.x, b.y, b.w, b.h, col);
+  mBox(b.x + 2, b.y + 2, b.w - 4, b.h - 4, cabMix(col, "#000000", 0.6));
+  mg.fillStyle = col; mg.fillRect(b.x, b.y, b.w, 14);
+  mText(menuPlaying() ? "PAUSED" : "MENU", b.x + b.w / 2, b.y + 5, "#000000", 1, "center");
+  MENU_ITEMS.forEach((it, i) => {
+    const y = b.y + 17 + i * MENU_ITEM_H, on = i === mnu.sel;
+    mg.fillStyle = on ? cabMix(col, "#000000", 0.55) : "#000000"; mg.fillRect(b.x + 4, y, b.w - 8, MENU_ITEM_H - 2);
+    mText(it, b.x + 9, y + 4, on ? "#ffffff" : i === 0 ? col : "#ffffff", 2);
+    hapAdd(b.x + 4, y, b.w - 8, MENU_ITEM_H - 2);
+  });
+  if (menuPlaying()) mText("GOING BACK SAVES YOUR GAME", b.x + b.w / 2, b.y + b.h - 9, "#888888", 1, "center");
+}
+function mainPick(i) {
+  if (i === 0) menuClose();
+  else if (i === 1) { menuBeep(990); menuHome(""); }
+  else menuGo(["", "", "ach", "board", "set", "pad", "howto"][i]);
+}
+function drawResume(col) {
+  const r = mnu.save, x = 20, y = 70, w = 200, h = 112;
+  mBox(x, y, w, h, col);
+  mBox(x + 2, y + 2, w - 4, h - 4, cabMix(col, "#000000", 0.6));
+  mText("WELCOME BACK!", W / 2, y + 10, col, 2, "center");
+  mText("YOU HAVE A SAVED GAME", W / 2, y + 30, "#ffffff", 1, "center");
+  mText(r.line || "", W / 2, y + 40, "#ffd23f", 1, "center");
+  mButton(x + 12, y + 58, w - 24, 20, "RESUME", col, true);
+  mButton(x + 12, y + 84, w - 24, 18, "NEW GAME", col, false);
+}
+function resumeTap(q) {
+  const x = 20, y = 70, w = 200;
+  if (inR(q, x + 12, y + 56, w - 24, 24)) { menuBeep(1046); menuResume(); return; }
+  if (inR(q, x + 12, y + 82, w - 24, 22)) { mnu.save = null; menuDropSave(); menuClose(); }
+}
+
+// ----- frame: follow the game canvas, draw the button or the open menu -----
+let menuLastPos = "";
+function menuFrameLoop(now) {
+  const pos = cvs.style.left + cvs.style.top + cvs.style.width + cvs.style.height;
+  if (pos !== menuLastPos) {
+    menuLastPos = pos;
+    mnuC.style.left = cvs.style.left; mnuC.style.top = cvs.style.top;
+    mnuC.style.width = cvs.style.width; mnuC.style.height = cvs.style.height;
+  }
+  mnu.t += 1 / 60;
+  mg.clearRect(0, 0, W, H);
+  hapRects = [];
+  if (!mnu.open) { hapAdd(0, -6, 22, 16); hapAdd(W - 20, -6, 20, 16); }          // menu button, speaker
+  if (!mnu.open && typeof gameHapRects === "function") for (const b of gameHapRects()) hapAdd(b.x, b.y, b.w, b.h);   // the game's own canvas buttons
+  else if (mnu.view !== "howto") hapAdd(0, -6, 22, 16);
+  const col = menuHud();
+  if (!mnu.open) {
+    mg.fillStyle = "#000000"; mg.fillRect(0, 0, 10, 8);
+    menuIcon(1, 1, col);
+  } else {
+    if (mnu.view !== "howto") { mg.fillStyle = "rgba(0,0,0,0.6)"; mg.fillRect(0, 0, W, H); }
+    if (mnu.view !== "howto") { mg.fillStyle = "#000000"; mg.fillRect(0, 0, 10, 8); menuIcon(1, 1, "#ffffff"); }
+    if (mnu.view === "main") drawMain(col);
+    else if (mnu.view === "ach") drawAchPage(col);
+    else if (mnu.view === "board") drawBoardPage(col);
+    else if (mnu.view === "set") drawSetPage(col);
+    else if (mnu.view === "pad") drawPadPage(col);
+    else if (mnu.view === "howto") drawHowTo(col);
+    else if (mnu.view === "resume" && mnu.save) drawResume(col);
+  }
+  hapSync();
+  requestAnimationFrame(menuFrameLoop);
+}
+function menuXY(e) {
+  const r = cvs.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height };
+}
+function menuTap(q) {
+  const v = mnu.view;
+  if (v === "resume") { resumeTap(q); return; }
+  if (v === "howto") { howToTap(q); return; }
+  if (v === "main") {
+    const b = menuBox();
+    if (q.y < 18 && q.x < 26) { menuClose(); return; }
+    if (!inR(q, b.x, b.y, b.w, b.h)) { menuClose(); return; }
+    const i = Math.floor((q.y - b.y - 17) / MENU_ITEM_H);
+    if (i >= 0 && i < MENU_ITEMS.length) mainPick(i);
+    return;
+  }
+  if (inR(q, SUB.x, SUB.y - 6, 40, 22)) { menuGo("main"); return; }
+  if (!inR(q, SUB.x, SUB.y, SUB.w, SUB.h)) { menuGo("main"); return; }
+  if (v === "board") boardTap(q);
+  else if (v === "set") setTap(q);
+  else if (v === "pad") padTap(q);
+  else if (v === "ach") achTap(q);
+}
+// the achievements page shows 8 to a page, or 7 and page arrows when a game has more
+const achPerPage = () => ACHIEVEMENTS.length > 8 ? 7 : 8;
+function achTap(q) {
+  const pages = Math.ceil(ACHIEVEMENTS.length / achPerPage());
+  if (pages < 2) return;
+  if (q.x > W / 2 && mnu.page < pages - 1) { mnu.page++; menuBeep(900); }
+  else if (q.x <= W / 2 && mnu.page > 0) { mnu.page--; menuBeep(700); }
+}
+window.addEventListener("pointerdown", e => {
+  try { unlockAudio(); } catch (err) {}
+  const q = menuXY(e);
+  if (!mnu.open) {
+    if (q.y >= -14 && q.y < 18 && q.x >= -14 && q.x < 26) {
+      e.stopImmediatePropagation();
+      menuOpen("main");
+    }
+    return;
+  }
+  e.stopImmediatePropagation();
+  mnu.swipe = mnu.view === "howto" ? { id: e.pointerId, x: e.clientX, y: e.clientY, q } : null;
+  if (mnu.view !== "howto") menuTap(q);
+}, { capture: true, passive: false });
+window.addEventListener("pointerup", e => {
+  if (!mnu.open || !mnu.swipe || mnu.swipe.id !== e.pointerId) return;
+  const r = cvs.getBoundingClientRect(), dx = (e.clientX - mnu.swipe.x) * W / r.width;
+  const q = mnu.swipe.q;
+  mnu.swipe = null;
+  const n = menuPages().length;
+  if (dx < -24) { if (mnu.page < n - 1) { mnu.page++; menuBeep(900); } }
+  else if (dx > 24) { if (mnu.page > 0) { mnu.page--; menuBeep(700); } }
+  else howToTap(q);
+}, true);
+window.addEventListener("keydown", e => {
+  if (!mnu.open) {
+    if (e.code === "Escape") { e.stopImmediatePropagation(); e.preventDefault(); menuOpen("main"); }
+    return;
+  }
+  e.stopImmediatePropagation(); e.preventDefault();
+  const v = mnu.view;
+  if (e.code === "KeyM") { try { toggleMute(); } catch (err) {} return; }
+  if (v === "resume") { if (e.code === "Enter" || e.code === "Space") menuResume(); else if (e.code === "Escape") { mnu.save = null; menuDropSave(); menuClose(); } return; }
+  if (e.code === "Escape" || e.code === "Backspace") { if (v === "main") menuClose(); else menuGo("main"); return; }
+  if (v === "main") {
+    if (e.code === "ArrowUp" || e.code === "KeyW") mnu.sel = (mnu.sel + MENU_ITEMS.length - 1) % MENU_ITEMS.length;
+    if (e.code === "ArrowDown" || e.code === "KeyS") mnu.sel = (mnu.sel + 1) % MENU_ITEMS.length;
+    if (e.code === "Enter" || e.code === "Space") mainPick(mnu.sel);
+  } else if (v === "howto") {
+    const n = menuPages().length;
+    if ((e.code === "ArrowRight" || e.code === "KeyD" || e.code === "Space") && mnu.page < n - 1) mnu.page++;
+    if ((e.code === "ArrowLeft" || e.code === "KeyA") && mnu.page > 0) mnu.page--;
+  } else if (v === "board" && (e.code === "ArrowLeft" || e.code === "ArrowRight")) mnu.tab = 1 - mnu.tab;
+  else if (v === "ach" && (e.code === "ArrowLeft" || e.code === "ArrowRight")) achTap({ x: e.code === "ArrowRight" ? W : 0, y: 0 });
+}, true);
+mnu.save = menuReadSave();
+if (mnu.save) menuOpen("resume");
+requestAnimationFrame(menuFrameLoop);
+</script>
+</body>
+</html>

@@ -223,6 +223,33 @@ const ALL_GAMES = [
       colors: { A: "#4fffe0", B: "#2a8a9a", W: "#ffffff" } },
   },
   {
+    id: "lantern-lair",
+    title: "Lantern Lair",
+    file: "games/lantern-lair.html",
+    blurb: "Light your way through the crypt and grow stronger every run.",
+    color: "#ffb040", color2: "#9cf27a",
+    icon: ["...AA...", "..A..A..", ".AAAAAA.", ".ABCCBA.", ".ABCCBA.", ".ABBBBA.", ".AAAAAA.", "..AAAA.."],
+    iconColors: { A: "#c8902a", B: "#ffd040", C: "#fff6c0" },
+    awards: [
+      { id: "bronze", name: "CANDLE KEEPER", desc: "SCORE 5,000", score: 5000 },
+      { id: "silver", name: "TORCHBEARER", desc: "SCORE 20,000", score: 20000 },
+      { id: "gold", name: "BEACON OF THE DEEP", desc: "SCORE 60,000", score: 60000 },
+      { id: "matron", name: "MATRON DOWN", desc: "DEFEAT THE MOTH MATRON" },
+      { id: "unsinged", name: "UNSINGED", desc: "CLEAR A ROOM WITHOUT TAKING A HIT" },
+      { id: "outflank", name: "OUTFLANKED", desc: "DEFEAT A SHELLBACK" },
+      { id: "elite", name: "GLUTTON FOR GLOOM", desc: "CLEAR AN ELITE ROOM" },
+      { id: "level10", name: "SEASONED RANGER", desc: "REACH LEVEL 10 IN ONE RUN" },
+      { id: "wildfire", name: "WILDFIRE", desc: "DEFEAT 8 CREATURES WITH ONE FLARE" },
+      { id: "hoarder", name: "BOON HOARDER", desc: "HOLD 5 DIFFERENT BOONS" },
+      { id: "streak3", name: "STEADY FLAME", desc: "CLEAR 3 ROOMS IN A ROW WITHOUT A HIT" },
+      { id: "streak5", name: "UNBROKEN LIGHT", desc: "CLEAR 5 ROOMS IN A ROW WITHOUT A HIT" },
+      { id: "room20", name: "LORD OF THE LAIR", desc: "REACH ROOM 20" },
+    ],
+    relic: { name: "EVERFLAME LANTERN",
+      rows: ["...AAA...", "..A...A..", ".AAAAAAA.", ".ABYWYBA.", ".ABWWWBA.", ".ABYWYBA.", ".AAAAAAA.", "..AAAAA..", "...CCC..."],
+      colors: { A: "#c8902a", B: "#ff8a3a", Y: "#ffd040", W: "#fff6c0", C: "#7a4a28" } },
+  },
+  {
     id: "turf-thunder",
     shelved: true,          // offline for now: delete this line (and move the file back to games/) to bring it back
     title: "Turf Thunder",
@@ -856,6 +883,107 @@ const GUIDES = {
           "||......A|.....AAA|....AABAA|....AABAA|...AAAAAAA|...AAAAAAA|...AABABAA|..AA..A..AA|..A.......A||",
           "|......A|..A...C...A|.....CCC|.....CDC|....CCDCC|.A..CCCCC..A|...CCCCCCC|...CCDCDCC|..CC.....CC|..A.......A|......A|",
           "|.A.........A|......E|.....EEE|.....EFE|....EEFEE|....EEEEE|...EEEEEEE|...EEFEFEE|..EE.....EE|..E.......E|.A.........A|",
+        ] } },
+    ] },
+  ],
+  "lantern-lair": [
+    { title: "HOW TO PLAY", text: [
+      "#GOAL",
+      "Wick the lantern ranger clears the crypt one room at a time. Creatures climb out of burrows in a few bursts. Beat them all and the doors open.",
+      "Every 5th room the Moth Matron waits. Each floor of 5 rooms has new colors.",
+      "#CONTROLS",
+      "Drag on the left pad like a stick to walk. Wick faces and aims the way he walks, and keeps facing that way when you let go.",
+      "Hold the FIRE button on the right to shoot where Wick is facing. The gold tick in front of him shows his aim.",
+      "The two small slots above FIRE are your abilities. Tap one to use it.",
+      "Keyboard: arrows or WASD walk and aim, Space fires, 1 and 2 use the abilities, P pauses, Esc opens this menu, M mutes.",
+      "#THE LANTERN",
+      "Rooms are dark outside your lantern's light and the corner braziers. Shots always glow, so you can see them coming.",
+      "#DOORS",
+      "A cleared room shows a reward over each door: EMBERS X2, XP X1.5, +1 HEART, or an ELITE room with more creatures and double score. Walk through the one you want.",
+    ] },
+    { title: "GROWING STRONGER", text: [
+      "#LEVEL UP",
+      "Every creature gives XP. Each level lets you pick 1 of 3 boons for this run: more bolts, piercing bolts, orbiting embers, faster fire and more.",
+      "Boons stack. REROLL deals 3 new cards (the Lucky Charm gives rerolls).",
+      "#EMBERS",
+      "Creatures and cleared rooms give embers, saved for good as you earn them. Spend them at the EMBER FORGE on the title screen: Heartwood, Keen Edge, Deep Quiver, Swift Boots, Bright Wick and Lucky Charm.",
+      "#RANGER RANK",
+      "All the XP you ever earn fills your Ranger Rank. New ranks unlock boons (Kindling, Back Shot, Scorch) and new abilities: Ember Rain at rank 8 and Ward at rank 12. Pick them in the forge.",
+      "#SCORE",
+      "Room clear: 100 x room number. No hit in a room: 250. The Matron: 3000 x how many you've beaten.",
+    ] },
+    { title: "THE CREATURES", cards: [
+      { name: "GLOOMWING", pts: "30", fps: 10, lines: ["FLUTTERS AT YOU AND SPITS SLOW PURPLE ORBS."],
+        art: { colors: {"A":"#7c3ccc","B":"#b86cff","C":"#4a2a20","D":"#ffe060"}, frames: [
+          "AA.......AA|ABA.B.B.ABA|ABBA.C.ABBA|.ABBCDCBBA|.ADBCCCBDA|ABBA.C.ABBA|ABA..C..ABA|AA.......AA",
+          "|..A.B.B.A|.ABA.C.ABA|.ABBCDCBBA|.ADBCCCBDA|.ABA.C.ABA|..A..C..A|",
+        ] } },
+      { name: "BRAMBLET", pts: "20", fps: 4, lines: ["SLOW THORN CRAWLER. COMES IN PAIRS."],
+        art: { colors: {"A":"#e0b070","B":"#a8653a","C":"#7a4426","D":"#ff4040","E":"#5a3418"}, frames: [
+          "..A..A..A|.ABBBBBBA|ABBCBBCBBA|.BDBBBBDB|ABBBBBBBBA|.BCBBBBCB|ABBBBBBBBA|.A.E..E.A",
+          ".A..A..A|.ABBBBBBA|ABBCBBCBBA|.BDBBBBDB|ABBBBBBBBA|.BCBBBBCB|ABBBBBBBBA|E.A..A.E.A",
+        ] } },
+      { name: "HOLLOW", pts: "50", fps: 4, lines: ["FADES OUT AND COMES BACK NEAR YOU. ONLY HITTABLE WHILE SOLID."],
+        art: { colors: {"A":"#3fa8d8","B":"#c8f4ff","C":"#123048"}, frames: [
+          "..AAAA|.ABBBBA|ABBBBBBA|ABCBBCBA|ABBBBBBA|ABBCCBBA|.ABBBBA|..ABBA|...AA.A|..A..A",
+          "..AAAA|.ABBBBA|ABBBBBBA|ABCBBCBA|ABBBBBBA|ABBBBBBA|.ABCCBA|..ABBA|..A.AA|.A....A",
+        ] } },
+    ] },
+    { title: "THE CREATURES", cards: [
+      { name: "ROOTLING", pts: "60", fps: 1, lines: ["HIDES AS A SPROUT, POPS UP AND FIRES SEEDS. HIT IT WHILE IT'S UP."],
+        art: { colors: {"A":"#5f9447","B":"#9cd06a","C":"#5a2218","D":"#8a3a2a","E":"#3f6b3a","F":"#1a0a08","G":"#f0e0c0"}, frames: [
+          "||||||....A..A|...ABAABA|....AAAA|..CCDDDDCC|CC.C.CC.C.CC|.C..C..C..C",
+          "....AA.AA|...ABAABA|....AAAA|.....EE|...DDDDDD|..DDCDDCDD|.DDDDDDDDDD|.DDFFFFFFDD|.DDFGFFGFDD|..DDDDDDDD|CC.C.CC.C.CC|.C..C..C..C",
+        ] } },
+      { name: "WEBSPINNER", pts: "60", fps: 4, lines: ["LEAVES WEBS THAT SLOW YOU DOWN. A FLARE BURNS THEM."],
+        art: { colors: {"A":"#8a8098","B":"#2a2238","C":"#c84a6a","D":"#ffe060","E":"#ffffff"}, frames: [
+          "A....BBBB....A|.A..BCCCCB..A|..ABCDCCDCBA|AAABCCCCCCBAAA|...BCCEECCB|AAABCCCCCCBAAA|..A.BCCCCB.A|.A...BBBB...A|A............A",
+          ".A...BBBB...A|..A.BCCCCB.A|A..BCDCCDCB..A|.AABCCCCCCBAA|...BCCEECCB|.AABCCCCCCBAA|A..ABCCCCBA..A|..A..BBBB..A|.A..........A",
+        ] } },
+      { name: "SHELLBACK", pts: "100", fps: 4, lines: ["LINES UP AND CHARGES. ITS FRONT SHELL BLOCKS BOLTS, SO HIT IT FROM THE SIDE OR BEHIND."],
+        art: { colors: {"A":"#1e5a64","B":"#1a2a30","C":"#3a9aa8","D":"#a8f0f0","E":"#2a4a54","F":"#ff4040","G":"#c8d0d8"}, frames: [
+          "...AAAAAAAA|B.ACCCCCCCCA.B|.ACCCDCCDCCCA|BACCCCAACCCCAB|.ACCCCAACCCCA|BACCCCCCCCCCAB|.ACCDCCCCDCCA|..ACCCCCCCCA|...BEFEEFEB|....BEEEEB|...G......G|..G........G",
+          "...AAAAAAAA|..ACCCCCCCCA|BACCCDCCDCCCAB|.ACCCCAACCCCA|BACCCCAACCCCAB|.ACCCCCCCCCCA|BACCDCCCCDCCAB|..ACCCCCCCCA|...BEFEEFEB|....BEEEEB|...G......G|...G......G",
+        ] } },
+    ] },
+    { title: "THE BOSS", cards: [
+      { name: "THE MOTH MATRON", pts: "3000 X MATRONS BEATEN", boss: true, fps: 4, lines: ["EVERY 5TH ROOM. FLASHES BEFORE SHE SPITS A RING OF ORBS, CALLS GLOOMWINGS, AND HER DUST SHRINKS YOUR LIGHT."],
+        art: { colors: {"A":"#5a2a9a","B":"#9a5ae0","C":"#ffe060","D":"#c8a0ff","E":"#ff7a2a","F":"#3a2018","G":"#6a4030"}, frames: [
+          "AA....................................AA|ABAA................................AABA|ABBBAA............................AABBBA|ABCBBBAA.......D........D.......AABBBCBA|ABBBBBBBAA......D......D......AABBBBBBBA|ABBBCCBBBBAA.....D....D.....AABBBBCCBBBA|ABBBCECBBBBBAA....FFFF....AABBBBBCECBBBA|.ABBCCBBBBBBBBAA.FFFFFF.AABBBBBBBBCCBBA|.ABBBBBBBBBBBBBBAFFFFFFABBBBBBBBBBBBBBA|.ABBBBBBBCBBBBBBAFCCCCFABBBBBBCBBBBBBBA|..ABBBBBCECBBBBAFFCCCCFFABBBBCECBBBBBA|..ABBBBBBCBBBBAFFFFFFFFFFABBBBCBBBBBBA|...ABBBBBBBBBAFFFDDDDDDFFFABBBBBBBBBA|....AABBBBBAAFFFFDFFFFDFFFFAABBBBBAA|......AAAAA..FFFFFFFFFFFFFF..AAAAA|......ABBBA...FFFFFFFFFFFF...ABBBA|.....ABBBBBA..FFGFFFFFFGFF..ABBBBBA|....ABBCBBBBA.FFFFFFFFFFFF.ABBBBCBBA|....ABCECBBBA..FFGFFFFGFF..ABBBCECBA|....ABBCBBBBA..FFFFFFFFFF..ABBBBCBBA|.....ABBBBBA....FFGFFGFF....ABBBBBA|......AAAAA.....FFFFFFFF.....AAAAA|................FFFFFFFF|.................FFFFFF|..................FFFF|...................FF",
+          "|||ABCBBBAA.......D........D.......AABBBCBA|ABBBBBBBAA......D......D......AABBBBBBBA|ABBBCCBBBBAA.....D....D.....AABBBBCCBBBA|ABBBCECBBBBBAA....FFFF....AABBBBBCECBBBA|.ABBCCBBBBBBBBAA.FFFFFF.AABBBBBBBBCCBBA|.ABBBBBBBBBBBBBBAFFFFFFABBBBBBBBBBBBBBA|.ABBBBBBBCBBBBBBAFCCCCFABBBBBBCBBBBBBBA|..ABBBBBCECBBBBAFFCCCCFFABBBBCECBBBBBA|..ABBBBBBCBBBBAFFFFFFFFFFABBBBCBBBBBBA|...ABBBBBBBBBAFFFDDDDDDFFFABBBBBBBBBA|....AABBBBBAAFFFFDFFFFDFFFFAABBBBBAA|......AAAAA..FFFFFFFFFFFFFF..AAAAA|......ABBBA...FFFFFFFFFFFF...ABBBA|.....ABBBBBA..FFGFFFFFFGFF..ABBBBBA|....ABBCBBBBA.FFFFFFFFFFFF.ABBBBCBBA|....ABCECBBBA..FFGFFFFGFF..ABBBCECBA|....ABBCBBBBA..FFFFFFFFFF..ABBBBCBBA|.....ABBBBBA....FFGFFGFF....ABBBBBA|......AAAAA.....FFFFFFFF.....AAAAA|................FFFFFFFF|.................FFFFFF|..................FFFF|...................FF",
+        ] } },
+    ] },
+    { title: "ABILITIES", cards: [
+      { name: "1  FLARE", pts: "1 CHARGE PER 18 KILLS", scale: 3, lines: ["A RING OF FIRE BURSTS OUT AROUND YOU AND BURNS EVERY SHOT IN IT. HOLD UP TO 2."],
+        art: { colors: {"A":"#ff7a2a","B":"#ffd040","C":"#fff6c0"}, frames: [
+          "...A.A.A|....BBB|A.BBCCCBB.A|.BCC...CCB|.BC.....CB|ABC.....CBA|.BC.....CB|.BCC...CCB|A.BBCCCBB.A|....BBB|...A.A.A",
+        ] } },
+      { name: "1  EMBER RAIN", pts: "RANK 8", scale: 3, lines: ["EMBERS FALL ON THE 10 NEAREST CREATURES."],
+        art: { colors: {"A":"#ff7a2a","B":"#ffd040"}, frames: [
+          "A....A|.B....B|..A..A|A..B...A|.B..A.B|...B|BBBBBBBB",
+        ] } },
+      { name: "2  DASH", pts: "RECHARGES IN 4", scale: 3, lines: ["A QUICK ROLL THE WAY YOU FACE. NOTHING HURTS YOU MID-ROLL."],
+        art: { colors: {"A":"#c8f4ff","B":"#2a5e30","C":"#f2c79a"}, frames: [
+          "|..A...BB|.A...BBBB|...A.BCCB|.A..BBBBB|A..BBBBB|.A..BBB|...A.B.B|..A.B...B",
+        ] } },
+      { name: "2  WARD", pts: "RANK 12", scale: 3, lines: ["A BUBBLE THAT SOAKS ONE HIT FOR 6 SECONDS."],
+        art: { colors: {"A":"#3fa8d8","B":"#c8f4ff"}, frames: [
+          "..AAAA|.ABBBBA|ABB..BBA|AB....BA|AB....BA|.AB..BA|..ABBA|...AA",
+        ] } },
+    ] },
+    { title: "YOU", cards: [
+      { name: "WICK", fps: 4, lines: ["THE LANTERN RANGER. HEARTS AT THE TOP RIGHT. LOSE THEM ALL AND THE RUN ENDS, BUT YOUR EMBERS AND RANK STAY."],
+        art: { colors: {"A":"#173d1f","B":"#2a5e30","C":"#f2c79a","D":"#2a1a10","E":"#123018","F":"#224a27","G":"#7a4a28","H":"#ffd040","I":"#c8902a","J":"#a0683a","K":"#fff2a0","L":"#5a3418"}, frames: [
+          ".....AAAA|....ABBBBA|...ABBBBBBA|...ABCCCCBA|...ACDCCDCA|...ABCCCCBA|....EFFFFE|..EEFFGGFFEE|.HIEFFGGFFEJJ|IKIEFFFFFFEJ|HIHEFFLLFFE|...EFFFFFFE|...EFFEEFFE|...EFF..FFE|...EFE..EFE|...LLL..LLL",
+          ".....AAAA|....ABBBBA|...ABBBBBBA|...ABCCCCBA|...ACDCCDCA|...ABCCCCBA|....EFFFFE|..EEFFGGFFEE|.HIEFFGGFFEJJ|IKIEFFFFFFEJ|HIHEFFLLFFE|...EFFFFFFE|...EFFEEFFE|...EFFE.FFE|....EFE.LLL|....LLL",
+        ] } },
+      { name: "BOLT", scale: 3, lines: ["FLIES THE WAY YOU FACE UNTIL IT HITS SOMETHING."],
+        art: { colors: {"A":"#ff7a2a","B":"#ffd040","C":"#ffffff"}, frames: [
+          "ABA|BCB|ABA",
+        ] } },
+      { name: "URN", pts: "50", scale: 2, lines: ["SHOOT IT FOR POINTS."],
+        art: { colors: {"A":"#2a1a10","B":"#9a6a40","C":"#c8a070"}, frames: [
+          "..AAAA|.ABBBBA|..ABBA|.ABBBBA|ABCBBBBA|ABBBBBBA|ABBBCBBA|.ABBBBA|..AAAA",
         ] } },
     ] },
   ],
@@ -1559,7 +1687,7 @@ const PER_PAGE = GRID_COLS * GRID_ROWS;
 const HUB_SLOTS = [
   "dusk-defender", "prism-pounder",      // page 1
   "vortex-vanguard", "spore-storm",
-  "meteor-mayhem", null,                 // page 2
+  "meteor-mayhem", "lantern-lair",       // page 2
   null, "hive-heist",
 ];
 const SLOT_OF = (() => {                         // GAMES index -> slot
