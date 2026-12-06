@@ -727,7 +727,7 @@ function updateServe(dt) {
   serveTimer += dt;
   const b = balls[0];
   b.x = pad.x + pad.w / 2 - 1; b.y = PAD_Y - BALL; b.trail = [];
-  const held = (ptr || keys.Space || keys.ArrowUp || keys.KeyW) && serveTimer > SERVE_DELAY;
+  const held = ((ptr && ptr.fire) || cabFireHeld() || keys.Space || keys.ArrowUp || keys.KeyW) && serveTimer > SERVE_DELAY;
   if (held || serveTimer > AUTO_SERVE) {
     serving = false; b.stuck = false;
     const lean = (Math.random() < 0.5 ? -1 : 1) * (12 + Math.random() * 14);
@@ -984,7 +984,7 @@ function draw() {
     text("POUNDER", W / 2, 94, p.t1, 4, "center");
     text("A CRYSTAL-SHATTERING ARCADE GAME", W / 2, 120, "#ffffff", 1, "center");
     if (Math.floor(time * 2) % 2 === 0) text("TOUCH TO PLAY", W / 2, 134, p.hud, 2, "center");
-    text("DRAG ANYWHERE TO MOVE", W / 2, 154, "#cccccc", 1, "center");
+    text("DRAG ON THE PAD TO MOVE", W / 2, 154, "#cccccc", 1, "center");
     text("HOLD A FINGER DOWN TO LAUNCH", W / 2, 162, "#cccccc", 1, "center");
     text("KEYBOARD: ARROWS + SPACE", W / 2, 170, "#cccccc", 1, "center");
     text("TOP SCORES", W / 2, 184, p.t3, 1, "center");
@@ -1036,12 +1036,14 @@ window.addEventListener("pointerdown", e => {
   }
   if (paused) { paused = false; return; }
   if (state === "title" || (state === "gameover" && goTimer <= 0)) { startGame(); serveTimer = -0.3; }
-  ptr = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  const role = cabRole(e);                       // only touches on the touchpad play
+  if (!role || role === "fire") return;          // a fire button is read by cabFireHeld()
+  ptr = { id: e.pointerId, x: e.clientX, y: e.clientY, fire: role === "both" };
 }, { passive: false });
 window.addEventListener("pointermove", e => {
   if (!ptr || e.pointerId !== ptr.id) return;
   const r = cvs.getBoundingClientRect();
-  touchDX += (e.clientX - ptr.x) * W / r.width * SENS;
+  touchDX += (e.clientX - ptr.x) * W / r.width * SENS * cabSens();
   ptr.x = e.clientX; ptr.y = e.clientY;
 });
 const endPtr = e => { if (ptr && e.pointerId === ptr.id) ptr = null; unlockAudio(); };
@@ -1109,10 +1111,19 @@ requestAnimationFrame(frame);
 // ---------- cabinet frame (same block in every game; only CAB changes) ----------
 // The game screen sits near the top so thumbs stay below it, inside a bezel.
 // The rest of the screen is a cabinet backdrop (pixel sweeps and stars) in this
-// game's current palette (it changes with the wave). Portrait screens get
-// a touchpad under the game; landscape puts the touchpad in the right panel.
-// The touchpad is a guide: a drag works anywhere. It lights up while a finger
-// is down.
+// game's current palette (it changes with the wave).
+// The touchpad: portrait screens get it under the game, never wider than the
+// screen; landscape puts its two halves either side of the screen. Only touches
+// that land on the pad play the game. The pad is two halves, each its own
+// control: "pad" (drag to move, a held finger also fires), "move" (drag to move
+// only) or "fire" (a button: hold it to fire or act). Two touch halves side by
+// side look like one pad. CAB.pad.layouts lists the layouts this game offers
+// (PAD_LAYOUTS, the first is the default); the player picks one on the game
+// menu's CONTROLS page (kept in arcade.<game-id>.pad), and the drag sensitivity
+// there is shared by every game (arcade.pad). A half lights up while a finger is on it.
+// Games ask cabRole(e) on pointerdown ("both", "move", "fire" or null when the
+// touch is not on the pad), cabFireHeld() for a held fire button, and multiply
+// their drag by cabSens().
 // Custom deck (optional): a game can give CAB a deck() that returns null for the
 // touchpad, or { key, title, cols, buttons: [{ label, active, on(), draw(g, x, y, w, h, col) }] }
 // to show a grid of buttons in the touchpad's place (key changes whenever the
@@ -1124,7 +1135,7 @@ requestAnimationFrame(frame);
 const CAB_DECK_MIN = 0.30;       // portrait: keep at least this share of the height for thumbs
 const CAB = {
   title: "PRISM POUNDER",
-  hint: ["DRAG ANYWHERE TO MOVE", "HOLD A FINGER TO LAUNCH"],
+  pad: { fire: "LAUNCH", layouts: ["pad", "movefire", "firemove"] },   // touchpad layouts for the CONTROLS page (PAD_LAYOUTS), the first is the default
   seed: 44,
   colors: () => { const p = pal(); return { a: p.wallHi, b: p.t4, c: p.t1 }; },
 };
@@ -1140,6 +1151,40 @@ function cabSettings() {
   try { const o = JSON.parse(localStorage.getItem(CAB_SET_KEY) || "{}"); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; }
   catch (e) { return {}; }
 }
+// ----- the touchpad's halves and the CONTROLS settings -----
+const PAD_SET_KEY = "arcade.pad";                    // shared by every game: { sens: 0-6 }
+const PAD_SENS = [0.5, 0.65, 0.8, 1, 1.25, 1.55, 1.9];   // drag multipliers; 3 = the game's own feel
+const PAD_SENS_DEFAULT = 3;
+const PAD_LAYOUTS = {                                // [left half, right half]
+  pad: { name: "ONE PAD", halves: ["pad", "pad"] },
+  movefire: { name: "PAD + BUTTON", halves: ["move", "fire"] },
+  firemove: { name: "BUTTON + PAD", halves: ["fire", "move"] },
+};
+const padLayoutKey = () => "arcade." + GAME_ID + ".pad";
+function padLayoutList() {
+  try { const l = (CAB.pad && CAB.pad.layouts || ["pad"]).filter(k => PAD_LAYOUTS[k]); return l.length ? l : ["pad"]; }
+  catch (e) { return ["pad"]; }
+}
+let padSet = (() => {
+  try { const o = JSON.parse(localStorage.getItem(PAD_SET_KEY) || "{}"); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; }
+  catch (e) { return {}; }
+})();
+let padLayoutCur = (() => { try { return localStorage.getItem(padLayoutKey()); } catch (e) { return null; } })();
+function padLayoutName() { const l = padLayoutList(); return l.includes(padLayoutCur) ? padLayoutCur : l[0]; }
+const padHalves = () => PAD_LAYOUTS[padLayoutName()].halves;
+function padSensStep() { const i = padSet.sens; return Number.isInteger(i) && i >= 0 && i < PAD_SENS.length ? i : PAD_SENS_DEFAULT; }
+const cabSens = () => PAD_SENS[padSensStep()];
+function padSetLayout(name) {
+  if (!PAD_LAYOUTS[name]) return;
+  padLayoutCur = name;
+  try { localStorage.setItem(padLayoutKey(), name); } catch (e) {}
+  padDown.clear(); cabLight();
+  cabKey = ""; cabDraw();
+}
+function padSetSens(i) {
+  padSet = Object.assign({}, padSet, { sens: clamp(i, 0, PAD_SENS.length - 1) });
+  try { localStorage.setItem(PAD_SET_KEY, JSON.stringify(padSet)); } catch (e) {}
+}
 const cabBg = document.createElement("canvas");
 cabBg.style.cssText = "position:fixed;left:0;top:0;z-index:0;pointer-events:none";
 document.body.insertBefore(cabBg, document.body.firstChild);
@@ -1149,6 +1194,8 @@ cabSafe.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;visibility
   "padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)";
 document.body.appendChild(cabSafe);
 let cabButtons = [];             // the custom deck's buttons, in css px
+let cabHalfRects = [];           // the touchpad's two halves, in css px (empty while a deck shows)
+let cabHapRects = [];            // fire buttons on the pad: they get a haptic switch
 window.addEventListener("pointerdown", e => {
   if (window.arcadeMenuOpen) return;            // the game menu takes every tap while it is open
   const b = cabButtons.find(b => e.clientX >= b.x && e.clientX < b.x + b.w && e.clientY >= b.y && e.clientY < b.y + b.h);
@@ -1160,16 +1207,58 @@ window.addEventListener("pointerdown", e => {
   cabDraw();
 }, { capture: true, passive: false });
 function cabDeck() { try { return CAB.deck ? CAB.deck() : null; } catch (e) { return null; } }
-const cabGlow = document.createElement("div");   // lights the touchpad edge while a finger is down
-cabGlow.style.cssText = "position:fixed;z-index:0;pointer-events:none;opacity:0;transition:opacity .12s;display:none";
-document.body.appendChild(cabGlow);
-let cabFingers = 0;
-const cabLight = () => { cabGlow.style.opacity = cabFingers > 0 ? "1" : "0"; };
-window.addEventListener("pointerdown", () => { cabFingers++; cabLight(); }, true);
-const cabLift = () => { cabFingers = Math.max(0, cabFingers - 1); cabLight(); };
-window.addEventListener("pointerup", cabLift, true);
-window.addEventListener("pointercancel", cabLift, true);
-window.addEventListener("blur", () => { cabFingers = 0; cabLight(); });
+function cabHalfAt(x, y) {
+  return cabHalfRects.findIndex(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
+}
+// what a new touch does: "both" (move, and a held finger fires), "move", "fire", or null (not on the pad)
+function cabRole(e) {
+  if (window.arcadeMenuOpen) return null;
+  const i = cabHalfAt(e.clientX, e.clientY);
+  if (i < 0) return null;
+  const k = padHalves()[i];
+  return k === "pad" ? "both" : k;
+}
+// fingers (and a mouse) down on the pad, by the half they landed on. Raw touch
+// events keep this right even where iOS stops a finger's pointer events (a
+// finger held on a haptic switch).
+const padDown = new Map();
+function cabFireHeld() {
+  if (window.arcadeMenuOpen) return false;
+  const h = padHalves();
+  for (const i of padDown.values()) if (h[i] === "fire") return true;
+  return false;
+}
+const cabGlow = [0, 1].map(() => {               // lights a half while a finger is on it
+  const d = document.createElement("div");
+  d.style.cssText = "position:fixed;z-index:0;pointer-events:none;opacity:0;transition:opacity .12s;display:none;box-sizing:border-box";
+  document.body.appendChild(d);
+  return d;
+});
+let cabJoined = false;
+function cabLight() {
+  const on = [false, false];
+  for (const i of padDown.values()) if (i >= 0) on[cabJoined ? 0 : i] = true;
+  cabGlow.forEach((d, i) => { d.style.opacity = on[i] ? "1" : "0"; });
+}
+const padTouch = e => {
+  if (e.type === "touchstart" && !window.arcadeMenuOpen)
+    for (const t of e.changedTouches) { const i = cabHalfAt(t.clientX, t.clientY); if (i >= 0) padDown.set("t" + t.identifier, i); }
+  const live = new Set([...e.touches].map(t => "t" + t.identifier));
+  for (const k of [...padDown.keys()]) if (k[0] === "t" && !live.has(k)) padDown.delete(k);
+  cabLight();
+};
+window.addEventListener("touchstart", padTouch, { capture: true, passive: true });
+window.addEventListener("touchend", padTouch, { capture: true, passive: true });
+window.addEventListener("touchcancel", padTouch, { capture: true, passive: true });
+window.addEventListener("pointerdown", e => {
+  if (e.pointerType === "touch" || window.arcadeMenuOpen) return;
+  const i = cabHalfAt(e.clientX, e.clientY);
+  if (i >= 0) { padDown.set("m" + e.pointerId, i); cabLight(); }
+}, true);
+const padLift = e => { if (padDown.delete("m" + e.pointerId)) cabLight(); };
+window.addEventListener("pointerup", padLift, true);
+window.addEventListener("pointercancel", padLift, true);
+window.addEventListener("blur", () => { padDown.clear(); cabLight(); });
 let cabGeo = null, cabKey = "";
 
 function cabLayout() {
@@ -1213,7 +1302,7 @@ function cabText(g, str, x, y, color, sc) {       // the 3x5 font onto any canva
   }
 }
 const cabTextW = (str, sc) => String(str).length * 4 * sc - sc;
-function cabWrap(lines, maxChars) {               // break long hint lines on spaces
+function cabWrap(lines, maxChars) {               // break long lines on spaces
   const out = [];
   for (const line of lines) {
     let cur = "";
@@ -1246,6 +1335,32 @@ function cabRoundRect(g, x, y, w, h, r) {
 const CAB_ICON = ["......W......", ".....WWW.....", "....WWWWW....", ".............", "..W..OOO..W..",
   ".WW.OOOOO.WW.", "WWW.OOOOO.WWW", ".WW.OOOOO.WW.", "..W..OOO..W..", ".............",
   "....WWWWW....", ".....WWW.....", "......W......"];
+// a round arcade button: "hold to fire"
+const CAB_FIRE_ICON = ["....DDDDD....", "..DDOOOOODD..", ".DOOWWOOOOOD.", ".DOWWOOOOOOD.", "DOOWOOOOOOOOD",
+  "DOOOOOOOOOOOD", "DOOOOOOOOOOOD", "DOOOOOOOOOOOD", ".DOOOOOOOOOD.", ".DDOOOOOOODD.", "..DDDOOODDD..",
+  "....DDDDD....", "............."];
+// one touchpad panel: a dark slab with grip dots and clipped corners, no edge
+function cabPadPanel(g, r, col) {
+  const { x, y, w, h } = r;
+  g.fillStyle = cabMix(col.a, "#000000", 0.84);
+  g.fillRect(x + 2, y, w - 4, h); g.fillRect(x, y + 2, w, h - 4); g.fillRect(x + 1, y + 1, w - 2, h - 2);
+  g.fillStyle = cabMix(col.c, "#000000", 0.62);
+  for (let yy = y + 3; yy < y + h - 2; yy += 4)
+    for (let xx = x + 3 + ((yy - y) % 8 === 3 ? 0 : 2); xx < x + w - 2; xx += 4) g.fillRect(xx, yy, 1, 1);
+}
+function cabPadIcon(g, r, kind, col) {
+  const art = kind === "fire" ? CAB_FIRE_ICON : CAB_ICON;
+  const k = Math.min(r.w, r.h) > 70 ? 3 : 2;
+  const iw = art[0].length * k, ih = art.length * k;
+  if (iw + 6 > r.w || ih + 6 > r.h) return;
+  const ix = Math.round(r.x + (r.w - iw) / 2), iy = Math.round(r.y + (r.h - ih) / 2);
+  const dark = cabMix(col.a, "#000000", 0.45);
+  art.forEach((row, ry) => [...row].forEach((ch, rx) => {
+    if (ch === ".") return;
+    g.fillStyle = ch === "O" ? col.a : ch === "D" ? dark : "#ffffff";
+    g.fillRect(ix + rx * k, iy + ry * k, k, k);
+  }));
+}
 
 function cabDraw() {
   const G = cabGeo;
@@ -1255,10 +1370,11 @@ function cabDraw() {
   try { col = CAB.colors(); } catch (e) { return; }
   const cset = cabSettings(), trim = CAB_TRIMS[cset.trim];
   col = { a: col.a, b: col.b, c: trim || col.c, rim: trim || col.a };
-  const key = col.a + col.b + col.c + G.vw + "x" + G.vh + (deck ? "|" + deck.key : "") + JSON.stringify(cset);
+  const halves = padHalves();
+  const key = col.a + col.b + col.c + G.vw + "x" + G.vh + (deck ? "|" + deck.key : "") + JSON.stringify(cset) + halves.join();
   if (key === cabKey) return;
   cabKey = key;
-  cabButtons = [];
+  cabButtons = []; cabHalfRects = []; cabHapRects = [];
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
   cabBg.width = Math.round(G.vw * dpr); cabBg.height = Math.round(G.vh * dpr);
   cabBg.style.width = G.vw + "px"; cabBg.style.height = G.vh + "px";
@@ -1294,103 +1410,41 @@ function cabDraw() {
   }
   g.globalAlpha = 1;
 
-  // layout in low-res units: screen, title plate, touchpad
-  const keep = [];               // art stays clear of these
-  const scr = { x: (G.x - G.bez) / u - 2, y: (G.y - G.bez) / u - 2, w: (G.gw + 2 * G.bez) / u + 4, h: (G.gh + 2 * G.bez) / u + 4 };
-  keep.push(scr);
-  const hit = (r, list) => list.some(k => r.x < k.x + k.w && r.x + r.w > k.x && r.y < k.y + k.h && r.y + r.h > k.y);
+  // the touchpad, in low-res units: under the screen and no wider than it
+  // (portrait), or a half either side of the screen (landscape)
+  const scrL = Math.ceil((G.x - G.bez) / u), scrR = Math.floor((G.x + G.gw + G.bez) / u);
   const left = Math.ceil(G.sL / u) + 3, right = Math.floor(lw - G.sR / u) - 3;
   const top = Math.ceil(G.sT / u) + 3, bottom = Math.floor(lh - G.sB / u) - 3;
-  const titleBig = Math.max(1, Math.min(3, Math.floor(lw / 70)));
-  let title, tcx, ty, padR;
+  let whole, rects;
   if (!G.land) {
-    title = cabFit([CAB.title], lw - 16, titleBig);
-    tcx = lw / 2; ty = Math.round(scr.y + scr.h + 3 + title.sc + 3);
-    const tH = title.lines.length * 6 * title.sc;
-    const py = ty + tH + title.sc + 8;
-    padR = { x: left, y: py, w: right - left, h: bottom - py };
+    const py = Math.ceil((G.y + G.gh + G.bez) / u) + 4;
+    whole = { x: scrL, y: py, w: scrR - scrL, h: bottom - py };
+    const hw = Math.floor(whole.w / 2);
+    rects = [{ x: whole.x, y: py, w: hw, h: whole.h }, { x: whole.x + hw, y: py, w: whole.w - hw, h: whole.h }];
   } else {
-    const lx = left, lW = scr.x - left - 2;
-    title = cabFit(CAB.title.split(" "), lW - 8, titleBig);
-    tcx = lx + lW / 2; ty = Math.round(lh * 0.18);
-    const px = Math.ceil(scr.x + scr.w) + 2;
-    padR = { x: px, y: top + 6, w: right - px, h: bottom - top - 6 };   // room for the label tab
+    const sw = scrR - scrL;
+    const lx = Math.max(left, scrL - 4 - sw), rx = scrR + 4;
+    rects = [{ x: lx, y: top, w: scrL - 4 - lx, h: bottom - top }, { x: rx, y: top, w: Math.min(right - rx, sw), h: bottom - top }];
+    whole = rects[1];
   }
-  // title plate
-  {
-    const sc = title.sc, lineH = 6 * sc, bh = title.lines.length * lineH - sc;
-    const bw = Math.max(...title.lines.map(l => cabTextW(l, sc))), bx = Math.round(tcx - bw / 2);
-    const p = 3 + sc;
-    g.fillStyle = "#000000"; g.fillRect(bx - p, ty - p, bw + 2 * p, bh + 2 * p);
-    g.fillStyle = col.rim;
-    g.fillRect(bx - p, ty - p, bw + 2 * p, 1); g.fillRect(bx - p, ty + bh + p - 1, bw + 2 * p, 1);
-    g.fillRect(bx - p, ty - p, 1, bh + 2 * p); g.fillRect(bx + bw + p - 1, ty - p, 1, bh + 2 * p);
-    keep.push({ x: bx - p - 2, y: ty - p - 2, w: bw + 2 * p + 4, h: bh + 2 * p + 4 });
-    title.lines.forEach((l, i) => {
-      const lx = Math.round(tcx - cabTextW(l, sc) / 2), ly = ty + i * lineH;
-      if (sc > 1) cabText(g, l, lx + Math.max(1, sc >> 1), ly + Math.max(1, sc >> 1), col.b, sc);
-      cabText(g, l, lx, ly, col.a, sc);
+  const hasPad = rects.every(r => r.w > 16 && r.h > 16);
+  cabJoined = !G.land && halves[0] !== "fire" && halves[1] !== "fire";   // two touch halves read as one pad
+  cabGlow.forEach(d => { d.style.display = "none"; });
+  if (hasPad && deck) cabDeckDraw(g, deck, whole, 0, u, col);
+  else if (hasPad) {
+    const shown = cabJoined ? [whole] : rects.map((r, i) =>
+      G.land ? r : { x: r.x + (i ? 2 : 0), y: r.y, w: r.w - 2, h: r.h });   // a seam between two different halves
+    shown.forEach((r, i) => {
+      cabPadPanel(g, r, col);
+      cabPadIcon(g, r, halves[i], col);
+      Object.assign(cabGlow[i].style, { display: "block", left: r.x * u + "px", top: r.y * u + "px",
+        width: r.w * u + "px", height: r.h * u + "px", borderRadius: (2 * u) + "px",
+        boxShadow: "inset 0 0 " + (10 * u) + "px " + col.c + ", inset 0 0 " + (3 * u) + "px " + col.c });
     });
+    cabHalfRects = rects.map(r => ({ x: r.x * u, y: r.y * u, w: r.w * u, h: r.h * u }));
+    cabHapRects = cabHalfRects.filter((r, i) => halves[i] === "fire");
   }
-
-  // the touchpad: solid panel, grip dots, bright chamfered edge, label tab, drag icon, hints
-  const hasPad = padR.w > 30 && padR.h > 24;
-  const inPad = [];              // things inside the pad the ghost art must avoid
-  if (hasPad) {
-    const { x: px, y: py, w: pw, h: ph } = padR;
-    g.fillStyle = cabMix(col.a, "#000000", 0.84); g.fillRect(px + 2, py + 2, pw - 4, ph - 4);
-    g.fillStyle = cabMix(col.c, "#000000", 0.62);
-    for (let yy = py + 5; yy < py + ph - 4; yy += 4)
-      for (let xx = px + 5 + ((yy - py) % 8 ? 2 : 0); xx < px + pw - 4; xx += 4) g.fillRect(xx, yy, 1, 1);
-    keep.push({ x: px - 3, y: py - 3, w: pw + 6, h: ph + 6 });
-  }
-  if (hasPad) {
-    const { x: px, y: py, w: pw, h: ph } = padR;
-    // chamfered double edge
-    g.fillStyle = col.c;
-    g.fillRect(px + 3, py, pw - 6, 2); g.fillRect(px + 3, py + ph - 2, pw - 6, 2);
-    g.fillRect(px, py + 3, 2, ph - 6); g.fillRect(px + pw - 2, py + 3, 2, ph - 6);
-    g.fillRect(px + 2, py + 2, 1, 1); g.fillRect(px + pw - 3, py + 2, 1, 1);
-    g.fillRect(px + 2, py + ph - 3, 1, 1); g.fillRect(px + pw - 3, py + ph - 3, 1, 1);
-    g.fillStyle = "#000000";
-    g.fillRect(px + 3, py + 2, pw - 6, 1); g.fillRect(px + 3, py + ph - 3, pw - 6, 1);
-    g.fillRect(px + 2, py + 3, 1, ph - 6); g.fillRect(px + pw - 3, py + 3, 1, ph - 6);
-    // "TOUCHPAD" tab on the top edge
-    const tabSc = pw > 120 ? 2 : 1, tab = deck ? String(deck.title || "PICK ONE") : "TOUCHPAD";
-    const tw = cabTextW(tab, tabSc) + 6 * tabSc, th = 5 * tabSc + 4 * tabSc;
-    const tx = Math.round(px + (pw - tw) / 2), tyy = py - Math.floor(th / 2);
-    g.fillStyle = col.c; g.fillRect(tx, tyy, tw, th);
-    cabText(g, tab, tx + 3 * tabSc, tyy + 2 * tabSc, "#000000", tabSc);
-    if (deck) cabDeckDraw(g, deck, padR, th, u, col);
-    else {
-    // icon + hints, centred in the pad
-    const hint = cabFit(CAB.hint, pw - 12, Math.min(2, titleBig));
-    const hH = hint.lines.length * 7 * hint.sc - 2 * hint.sc;
-    const iconK = ph - th - hH > 70 ? 3 : 2;
-    const iconH = CAB_ICON.length * iconK;
-    const showIcon = ph - th / 2 - hH - 10 > iconH + 8;
-    const blockH = hH + (showIcon ? iconH + 6 * hint.sc : 0);
-    let cy = Math.round(py + th / 2 + (ph - th / 2 - blockH) / 2);
-    if (showIcon) {
-      const ix = Math.round(px + pw / 2 - (CAB_ICON[0].length * iconK) / 2);
-      CAB_ICON.forEach((row, ry) => [...row].forEach((ch, rx) => {
-        if (ch === ".") return;
-        g.fillStyle = ch === "O" ? col.a : "#ffffff";
-        g.fillRect(ix + rx * iconK, cy + ry * iconK, iconK, iconK);
-      }));
-      cy += iconH + 6 * hint.sc;
-    }
-    hint.lines.forEach((l, i) => {
-      const lx = Math.round(px + pw / 2 - cabTextW(l, hint.sc) / 2), ly = cy + i * 7 * hint.sc;
-      g.fillStyle = "#000000"; g.fillRect(lx - hint.sc, ly - hint.sc, cabTextW(l, hint.sc) + 2 * hint.sc, 7 * hint.sc);
-      cabText(g, l, lx, ly, "#ffffff", hint.sc);
-    });
-    Object.assign(cabGlow.style, { display: "block", left: px * u + "px", top: py * u + "px",
-      width: pw * u + "px", height: ph * u + "px", boxSizing: "border-box",
-      border: (2 * u) + "px solid " + col.c, boxShadow: "0 0 " + (6 * u) + "px " + col.c + ", inset 0 0 " + (8 * u) + "px " + col.c });
-    }
-    if (deck) cabGlow.style.display = "none";
-  } else cabGlow.style.display = "none";
+  cabLight();
 
   // upscale the pixels, then the smooth bezel on top
   const B = cabBg.getContext("2d");
@@ -1497,7 +1551,7 @@ const MENU = {
       "Bounce your spark off the deflector and shatter every crystal in the wall to clear the level.",
       "Where the spark hits the deflector sets its angle: the middle sends it straight up, the edges send it out wide.",
       "#CONTROLS",
-      "Drag anywhere to slide the deflector. It follows your finger but never sits under it.",
+      "Drag on the touchpad to slide the deflector. It follows your finger but never sits under it.",
       "Hold a finger down to launch the spark. It also launches by itself after a few seconds.",
       "Keyboard: arrows or A/D, Space launches, P pauses, Esc opens this menu, M mutes.",
       "#SCORING",
@@ -1562,12 +1616,13 @@ function menuPadArt() {
 // offers to resume it (a save is used once). ACHIEVEMENTS lists this game's 8,
 // LEADERBOARDS shows my top 5 and the world top 10 (tap a name to open that
 // player's profile in the hub), SETTINGS sets the cabinet trim, bezel and backdrop
-// (shared by every game, in arcade.cabinet), and HOW TO PLAY pages through the
+// (shared by every game, in arcade.cabinet), CONTROLS picks the touchpad layout
+// (this game) and drag sensitivity (every game), and HOW TO PLAY pages through the
 // instructions, then the cast drawn with the game's own sprites.
 const MENU_ITEM_H = 20;          // height of one menu row (logical px)
 const MENU_SAVE_DAYS = 30;       // a saved game older than this is dropped
 const MENU_SAVE_KEY = "arcade." + GAME_ID + ".save";
-const MENU_ITEMS = ["RESUME", "BACK TO ARCADE", "ACHIEVEMENTS", "LEADERBOARDS", "SETTINGS", "HOW TO PLAY"];
+const MENU_ITEMS = ["RESUME", "BACK TO ARCADE", "ACHIEVEMENTS", "LEADERBOARDS", "SETTINGS", "CONTROLS", "HOW TO PLAY"];
 for (const [k, v] of Object.entries({ ",": "000000000010100", "(": "001010010010001", ")": "100010010010100",
   "?": "111001010000010", "<": "001010100010001", ">": "100010001010100", "%": "101001010100101" })) if (!FONT[k]) FONT[k] = v;   // a few extra glyphs for menu text
 const mnuC = document.createElement("canvas");
@@ -1585,7 +1640,7 @@ const mnu = { open: false, view: "main", sel: 0, page: 0, tab: 1, pausedIt: fals
 window.arcadeMenuOpen = false;
 
 // ----- haptic ticks -----
-// Every button (menu, pause/menu, speaker, a game's deck buttons) carries an
+// Every button (menu, pause/menu, speaker, a game's deck buttons, fire buttons on the touchpad) carries an
 // invisible native switch control under the finger: on iPhone, Safari gives a
 // light haptic tick when a finger toggles one, the only haptic Safari offers web
 // pages. Android buzzes through navigator.vibrate. The switches only move while
@@ -1612,6 +1667,7 @@ function hapSync() {
   const r = cvs.getBoundingClientRect(), k = r.width / W;
   const boxes = hapRects.map(([x, y, w, h]) => [r.left + x * k, r.top + y * k, w * k, h * k]);
   if (!mnu.open) for (const b of cabButtons) if (!b.off) boxes.push([b.x, b.y, b.w, b.h]);    // a game's own deck buttons
+  if (!mnu.open) for (const b of cabHapRects) boxes.push([b.x, b.y, b.w, b.h]);         // fire buttons on the touchpad
   const key = boxes.map(b => b.map(Math.round).join(",")).join(";");
   if (key === hapLast) return;
   hapLast = key;
@@ -2000,6 +2056,63 @@ function setTap(q) {
   menuBeep(1046);
   cabKey = ""; cabDraw();
 }
+// ----- CONTROLS: the touchpad's layout (this game) and drag sensitivity (every game) -----
+function padPageLayout() {      // every button, in logical px
+  const out = [], list = padLayoutList();
+  const cols = 3, bw = Math.floor((SUB.w - 16 - (cols - 1) * 4) / cols), bh = 46;
+  let y = SUB.y + 32;
+  list.forEach((k, i) => out.push({ kind: "layout", o: k, x: SUB.x + 8 + (i % cols) * (bw + 4), y: y + Math.floor(i / cols) * (bh + 4), w: bw, h: bh }));
+  y += Math.ceil(list.length / cols) * (bh + 4) + 20;
+  const n = PAD_SENS.length, sw = Math.floor((SUB.w - 16 - (n - 1) * 4) / n);
+  for (let i = 0; i < n; i++) out.push({ kind: "sens", o: i, x: SUB.x + 8 + i * (sw + 4), y, w: sw, h: 20 });
+  return out;
+}
+function padMiniIcon(art, x, y, col) {
+  const dark = cabMix(col, "#000000", 0.45);
+  art.forEach((row, ry) => [...row].forEach((ch, rx) => {
+    if (ch === ".") return;
+    mg.fillStyle = ch === "O" ? col : ch === "D" ? dark : "#ffffff";
+    mg.fillRect(x + rx, y + ry, 1, 1);
+  }));
+}
+function drawPadPage(col) {
+  menuFrame("CONTROLS", col);
+  const cur = padLayoutName(), step = padSensStep();
+  let lastKind = null;
+  for (const b of padPageLayout()) {
+    if (b.kind !== lastKind) { lastKind = b.kind; mText(b.kind === "layout" ? "TOUCHPAD LAYOUT" : "DRAG SENSITIVITY", SUB.x + 8, b.y - 10, col, 1); }
+    const on = b.kind === "layout" ? b.o === cur : b.o === step;
+    hapAdd(b.x, b.y, b.w, b.h);
+    mBox(b.x, b.y, b.w, b.h, on ? "#ffffff" : "#555555", "#000000");
+    if (on) { mg.fillStyle = "#ffffff"; mg.fillRect(b.x + 1, b.y + 1, b.w - 2, 1); mg.fillRect(b.x + 1, b.y + b.h - 2, b.w - 2, 1); }
+    if (b.kind === "sens") { mText(String(b.o + 1), b.x + b.w / 2, b.y + 8, on ? "#ffffff" : "#aaaaaa", 1, "center"); continue; }
+    // a little picture of the pad: one slab, or two halves with their own icons
+    const halves = PAD_LAYOUTS[b.o].halves, px = b.x + 5, py = b.y + 5, pw = b.w - 10, ph = 24;
+    const slab = (x, w, kind) => {
+      mg.fillStyle = cabMix(col, "#000000", 0.8); mg.fillRect(x, py, w, ph);
+      padMiniIcon(kind === "fire" ? CAB_FIRE_ICON : CAB_ICON, Math.round(x + (w - 13) / 2), py + 6, on ? col : "#888888");
+    };
+    if (halves[0] !== "fire" && halves[1] !== "fire") slab(px, pw, halves[0]);
+    else { const hw = Math.floor((pw - 2) / 2); slab(px, hw, halves[0]); slab(px + hw + 2, pw - hw - 2, halves[1]); }
+    mText(PAD_LAYOUTS[b.o].name, b.x + b.w / 2, b.y + b.h - 10, on ? "#ffffff" : "#aaaaaa", 1, "center");
+  }
+  const sens = padPageLayout().filter(b => b.kind === "sens"), sy = sens[0].y + sens[0].h + 4;
+  mText("SLOW", sens[0].x, sy, "#888888", 1);
+  mText("FAST", sens[sens.length - 1].x + sens[sens.length - 1].w, sy, "#888888", 1, "right");
+  const tips = { pad: CAB.pad && CAB.pad.fire ? "DRAG ON THE PAD TO MOVE. A HELD FINGER ALSO " + CAB.pad.fire + (/[SH]$/.test(CAB.pad.fire) ? "ES." : "S.") : "DRAG OR SWIPE ON THE PAD TO MOVE.",
+    movefire: "DRAG ON THE LEFT HALF. HOLD THE BUTTON ON THE RIGHT TO " + ((CAB.pad && CAB.pad.fire) || "FIRE") + ".",
+    firemove: "DRAG ON THE RIGHT HALF. HOLD THE BUTTON ON THE LEFT TO " + ((CAB.pad && CAB.pad.fire) || "FIRE") + "." };
+  const tip = cabWrap([tips[cur] || ""], 52);
+  tip.forEach((l, i) => mText(l, W / 2, sy + 18 + i * 8, "#ffffff", 1, "center"));
+  mText("LAYOUT IS SAVED FOR THIS GAME.", W / 2, SUB.y + SUB.h - 18, "#888888", 1, "center");
+  mText("SENSITIVITY IS SHARED BY EVERY GAME.", W / 2, SUB.y + SUB.h - 10, "#888888", 1, "center");
+}
+function padTap(q) {
+  const b = padPageLayout().find(b => inR(q, b.x, b.y, b.w, b.h));
+  if (!b) return;
+  menuBeep(1046);
+  if (b.kind === "layout") padSetLayout(b.o); else padSetSens(b.o);
+}
 function menuBox() { return { x: 4, y: 10, w: 140, h: 18 + MENU_ITEMS.length * MENU_ITEM_H + (menuPlaying() ? 12 : 4) }; }
 function drawMain(col) {
   const b = menuBox();
@@ -2018,7 +2131,7 @@ function drawMain(col) {
 function mainPick(i) {
   if (i === 0) menuClose();
   else if (i === 1) { menuBeep(990); menuHome(""); }
-  else menuGo(["", "", "ach", "board", "set", "howto"][i]);
+  else menuGo(["", "", "ach", "board", "set", "pad", "howto"][i]);
 }
 function drawResume(col) {
   const r = mnu.save, x = 20, y = 70, w = 200, h = 112;
@@ -2061,6 +2174,7 @@ function menuFrameLoop(now) {
     else if (mnu.view === "ach") drawAchPage(col);
     else if (mnu.view === "board") drawBoardPage(col);
     else if (mnu.view === "set") drawSetPage(col);
+    else if (mnu.view === "pad") drawPadPage(col);
     else if (mnu.view === "howto") drawHowTo(col);
     else if (mnu.view === "resume" && mnu.save) drawResume(col);
   }
@@ -2087,6 +2201,7 @@ function menuTap(q) {
   if (!inR(q, SUB.x, SUB.y, SUB.w, SUB.h)) { menuGo("main"); return; }
   if (v === "board") boardTap(q);
   else if (v === "set") setTap(q);
+  else if (v === "pad") padTap(q);
 }
 window.addEventListener("pointerdown", e => {
   try { unlockAudio(); } catch (err) {}
