@@ -438,6 +438,7 @@ let los = START_YARD, firstDown = START_YARD + 10, down = 1, spotX = 120, losY =
 let playIdx = 0, offense = [], defense = [], qb = null, ball = null, target = null;
 let qbRan = false, blitz = false, driveClean = true, tdCount = 0, previewed = false;
 let stick = null, lastCanPass = null;   // the joystick finger; whether PASS was lit last frame
+let aimSide = 0;                        // -1 / 1: the side the joystick last pointed, 0 = not yet
 let camY = 0, particles = [], popups = [];
 let touchDX = 0, touchDY = 0, pendX = 0, pendY = 0, ptr = null, huddleDX = 0;
 const keys = {};
@@ -471,7 +472,7 @@ function setupPlay() {
   const k = { dl: 0.88, lb: 0.95, db: 1, s: 1.02 };
   for (const d of defense) d.spdK = k[d.role];
   ball = { mode: "held", carrier: qb };
-  target = null; qbRan = false; blitz = false; stick = null; previewed = false;
+  target = null; qbRan = false; blitz = false; stick = null; previewed = false; aimSide = 0;
   pendX = pendY = touchDX = touchDY = huddleDX = 0;
   for (const o of offense.concat(defense)) { o.fx = o.x; o.fy = o.y; }     // their spots in formation
   applyRoutes();
@@ -580,6 +581,7 @@ function moveCarrier(c, dt) {
     const dx = stick.x - stick.ax, dy = stick.y - stick.ay, m = Math.hypot(dx, dy);
     const sp = (c === qb ? QB_SPEED : RUN_SPEED) * clamp((m - STICK_DEAD) / (STICK_R - STICK_DEAD), 0, 1);
     const mx = m > 0 ? dx / m * sp * dt : 0, my = m > 0 ? dy / m * sp * dt : 0;
+    if (Math.abs(dx) > STICK_DEAD * 1.5) aimSide = Math.sign(dx);   // PASS throws to this side
     c.x += mx; c.y = clamp(c.y + my, 0, WORLD_H);
     c.vx = dt > 0 ? mx / dt : 0; c.vy = dt > 0 ? my / dt : 0;
     touchDX = touchDY = pendX = pendY = 0;
@@ -589,6 +591,8 @@ function moveCarrier(c, dt) {
   const kx = ((keys.ArrowRight || keys.KeyD) ? 1 : 0) - ((keys.ArrowLeft || keys.KeyA) ? 1 : 0);
   const ky = ((keys.ArrowDown || keys.KeyS) ? 1 : 0) - ((keys.ArrowUp || keys.KeyW) ? 1 : 0);
   pendX += kx * RUN_SPEED * dt; pendY += ky * RUN_SPEED * dt;
+  if (kx) aimSide = kx;
+  else if (Math.abs(touchDX) + Math.abs(pendX) > 0.5) aimSide = Math.sign(pendX + touchDX) || aimSide;
   const pm = Math.hypot(pendX, pendY);
   if (pm > 28) { pendX *= 28 / pm; pendY *= 28 / pm; }        // don't bank a long swipe
   let mx = pendX, my = pendY;
@@ -711,7 +715,8 @@ function openness(r) {
 }
 function updateTarget() {
   if (!preThrow()) { target = null; return; }
-  const wrs = offense.filter(o => o.role === "wr");
+  const wrs = offense.filter(o => o.role === "wr").sort((a, b) => a.x - b.x);
+  if (aimSide) { target = aimSide < 0 ? wrs[0] : wrs[1]; return; }   // the side you last pushed toward
   if (!target) target = wrs[0];
   const other = wrs[0] === target ? wrs[1] : wrs[0];
   if (openness(other) > openness(target) + 8) target = other;
@@ -1093,7 +1098,7 @@ function draw() {
     if (Math.floor(time * 2) % 2 === 0) text("TOUCH TO PLAY", W / 2, 100, p.hud, 2, "center");
     text("HUDDLE: TAP A PLAY, TAP AGAIN TO CALL IT", W / 2, 120, "#cccccc", 1, "center");
     text("TAP SNAP, THEN LEFT JOYSTICK RUNS", W / 2, 128, "#cccccc", 1, "center");
-    text("PASS THROWS TO THE MARKED RECEIVER", W / 2, 136, "#cccccc", 1, "center");
+    text("PASS THROWS TO THE SIDE YOU STEERED", W / 2, 136, "#cccccc", 1, "center");
     text("KEYBOARD: ARROWS + SPACE", W / 2, 144, "#cccccc", 1, "center");
     text("TOP SCORES", W / 2, 162, US.H, 1, "center");
     for (let i = 0; i < 5; i++) {
@@ -1201,9 +1206,25 @@ window.addEventListener("pointermove", e => {
   } else { touchDX += dx * k; touchDY += dy * k; }
   ptr.x = e.clientX; ptr.y = e.clientY;
 });
+// Safari can stop pointer events for a finger held on a button (the snap finger),
+// so the joystick also follows the raw touch nearest to it, and only a lifted
+// finger lets it go.
+const nearStick = t => Math.hypot(t.clientX - stick.x, t.clientY - stick.y);
+window.addEventListener("touchmove", e => {
+  if (!stick || !e.touches.length) return;
+  let best = null, bd = 1e9;
+  for (const t of e.touches) { const d = nearStick(t); if (d < bd) { bd = d; best = t; } }
+  if (best && bd < 140) { stick.x = best.clientX; stick.y = best.clientY; showStick(); }
+}, { capture: true, passive: true });
+const touchLift = e => {
+  if (!stick) return;
+  if (![...e.touches].some(t => nearStick(t) < 70)) { stick = null; showStick(); }
+};
+window.addEventListener("touchend", touchLift, { capture: true, passive: true });
+window.addEventListener("touchcancel", touchLift, { capture: true, passive: true });
 const endPtr = e => {
   unlockAudio();
-  if (stick && e.pointerId === stick.id) { stick = null; showStick(); return; }
+  if (stick && e.pointerId === stick.id) { if (e.type === "pointerup") { stick = null; showStick(); } return; }
   if (!ptr || e.pointerId !== ptr.id) return;
   if (e.type === "pointerup" && performance.now() - ptr.t < TAP_MS && ptr.moved < TAP_MOVE) act();
   ptr = null; huddleDX = 0;
