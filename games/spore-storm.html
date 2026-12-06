@@ -35,7 +35,9 @@
 // ---------- grid & tuning ----------
 const CELL = 8, COLS = 30, ROWS = 32;
 const W = COLS * CELL, H = ROWS * CELL;      // 240 x 256 logical pixels
-const ZONE_TOP = ROWS - 6;                   // player can roam the bottom 6 rows
+const ZONE_ROWS = 8;                         // player can roam the bottom 8 rows
+const ZONE_TOP = ROWS - ZONE_ROWS;
+const FLEA_ZONE_MUSH = 7;                    // a flea drops when your zone has fewer mushrooms than this
 const SENS = 1.3;                            // touch drag sensitivity
 const BULLET_SPEED = 440;                    // px per second
 const EXTRA_LIFE_EVERY = 12000;
@@ -666,7 +668,7 @@ function updateFlea(dt) {
     fleaCheck -= dt;
     if (fleaCheck <= 0) {
       fleaCheck = 1.2;
-      if (zoneMushCount() < 5 && Math.random() < 0.6) {
+      if (zoneMushCount() < FLEA_ZONE_MUSH && Math.random() < 0.6) {
         flea = { x: ((Math.random() * COLS) | 0) * CELL, y: CELL, vy: 90 + Math.min(wave, 10) * 6, hp: 2, lastR: 1 };
         sfx.flea();
       }
@@ -1380,7 +1382,7 @@ const MENU = {
       "A long bug crawls down through a field of mushrooms. Shoot every part of it to clear the wave.",
       "Hit a body part and it turns into a mushroom, and the bug splits in two. Every piece you miss keeps coming.",
       "#CONTROLS",
-      "Drag anywhere to move. Your shooter follows your finger but never sits under it. You can roam the bottom six rows.",
+      "Drag anywhere to move. Your shooter follows your finger but never sits under it. You can roam the bottom eight rows.",
       "Hold a finger down to keep firing. Only one shot flies at a time, so close shots fire faster.",
       "Keyboard: arrows or WASD, Space fires, P pauses, Esc opens this menu, M mutes.",
       "#TIPS",
