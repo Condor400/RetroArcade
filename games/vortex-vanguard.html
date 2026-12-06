@@ -43,7 +43,27 @@ const KEY_SPEED = 130;                       // keyboard move speed, px per seco
 const BOLT_SPEED = 380;                      // player bolts, px per second
 const FIRE_GAP = 0.16;                       // seconds between volleys
 const MAX_VOLLEYS = 2;                       // volleys on screen at once
-const MAX_WINGMATES = 2;
+const MAX_WINGMATES = 4;                     // two at each side
+// tougher waves for touch players
+const SPLITTER_WAVE = 5;                     // from this wave some Lancers are Splitters: they burst into 2 diving Mites
+const LANCER_HP_WAVE = 9;                    // from this wave Lancers take 2 hits
+const WARDEN_HP_WAVE = 13;                   // from this wave Wardens take 3 hits
+const MAX_DIVERS = 8;                        // most enemies diving at once (late waves)
+const NO_DIVE_BONUS = 2000;                  // clear the formation before anyone dives
+// slot 1: Fan formation, every volley spreads wide
+const FAN_SECS = 10;
+const FAN_KILLS = 30;                        // kills that charge one Fan formation
+const FAN_MAX = 2, FAN_START = 1;            // charges you can hold / start with
+const FAN_SPREAD = 0.27;                     // sideways drift of an angled bolt per px it climbs
+// slot 2: Mirror plate
+const MIRROR_SECS = 10;                      // lasts this long, or until it takes a hit
+const MIRROR_RECHARGE = 30;                  // seconds before it can be raised again
+const MIRROR_STUN = 3;                       // a snare beam bounced back stuns its Warden this long
+// weapon rank: +1 for each wave cleared without losing a ship, -1 for each ship lost
+const RANK_MAX = 3;
+const RANK_FIRE_GAP = [FIRE_GAP, 0.13, 0.13, 0.13];
+const RANK_VOLLEYS = [MAX_VOLLEYS, MAX_VOLLEYS, 3, 3];
+// rank 3: your ship fires two bolts and wingmate bolts go through one enemy
 const START_LIVES = 3;
 const EXTRA_LIFE_EVERY = 20000;
 const ENTRY_SPEED = 140;                     // fly-in speed on wave 1
@@ -133,11 +153,11 @@ const SPR = {
   },
   lancer0: {
     rows: [".....AAA.....", "....ABBBA....", ".WW.ABBBA.WW.", "WWWAAAAAAAWWW", ".W.AEAAAEA.W.", "...AAAAAAA...", "....A.A.A....", "...AA...AA...", "...A.....A..."],
-    colors: p => ({ A:p.lan, B:p.lanB, W:p.lanW, E:p.eye }),
+    colors: lancerColors,
   },
   lancer1: {
     rows: [".....AAA.....", ".WW.ABBBA.WW.", "WWW.ABBBA.WWW", "W..AAAAAAA..W", "...AEAAAEA...", "...AAAAAAA...", "....A.A.A....", "....AA.AA....", ".....A.A....."],
-    colors: p => ({ A:p.lan, B:p.lanB, W:p.lanW, E:p.eye }),
+    colors: lancerColors,
   },
   warden0: {
     rows: ["..C....C....C..", "..CC..CCC..CC..", "...CCAAAAACC...", "...AAABBBAAA...", "..AAABBBBBAAA..", "WWAAAEEAEEAAAWW",
@@ -151,6 +171,8 @@ const SPR = {
   },
 };
 const KIND_NAMES = ["mite", "lancer", "warden"];
+// a Splitter wears Mite colours in its core; a hurt Lancer turns the Warden's hurt colour
+function lancerColors(p, v) { v = v || ""; return { A: v.includes("hurt") ? p.hurt : p.lan, B: v.includes("split") ? p.mite : p.lanB, W:p.lanW, E:p.eye }; }
 
 const spriteCache = new Map();
 function sprite(name, p, variant) {
@@ -292,6 +314,12 @@ const sfx = {
   wave:    () => [262, 330, 392, 523, 392, 523, 659].forEach((f, i) => tone(f, 0.09, "triangle", 0.06, null, i * 0.08)),
   bonus:   () => [659, 784, 988, 1319, 988, 1319].forEach((f, i) => tone(f, 0.1, "square", 0.035, null, i * 0.09)),
   over:    () => [392, 330, 262, 196].forEach((f, i) => tone(f, 0.25, "triangle", 0.07, null, i * 0.22)),
+  split:   () => { tone(1200, 0.05, "square", 0.035, 600); tone(900, 0.05, "square", 0.03, 400, 0.04); },
+  charged: () => [659, 988, 1319].forEach((f, i) => tone(f, 0.07, "triangle", 0.05, null, i * 0.05)),
+  fanUp:   () => [392, 523, 659, 784, 1047].forEach((f, i) => tone(f, 0.06, "square", 0.035, null, i * 0.04)),
+  mirrorUp: () => [1047, 1319, 1568].forEach((f, i) => tone(f, 0.1, "sine", 0.06, null, i * 0.04)),
+  mirrorHit: () => { noise(0.2, 0.12, 4000); tone(1800, 0.25, "sine", 0.06, 500); },
+  rankUp:  () => [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.07, "square", 0.04, null, i * 0.05)),
 };
 
 // ---------- back to the arcade hub ----------
@@ -490,7 +518,7 @@ let score = 0, lives = START_LIVES, wave = 1, nextLife = EXTRA_LIFE_EVERY;
 let scores = loadScores(), hi = scores[0] || 0, isBest = false;
 let enemies = [], spawnQ = [], spawnT = 0, eShots = [], bolts = [], cores = [], risers = [], rescues = [];
 let particles = [], popups = [], vortexFx = [], stars = [];
-let ship = { x: W / 2 - 6, alive: true, inv: 0 }, wing = { L: false, R: false };
+let ship = { x: W / 2 - 6, alive: true, inv: 0 }, wing = { L: false, R: false, LL: false, RR: false };
 let capture = null;                       // the player's ship being pulled up by a Warden
 let fx = W / 2, swayAmt = 1, breathAmt = 0, formT = 0;
 let diveTimer = 0, fireCd = 0, readyTimer = 0, dieTimer = 0, goTimer = 0;
@@ -498,6 +526,7 @@ let isBonus = false, bonusHits = 0, bonusTotal = 0, bonusT = 0;
 let clearing = false, clearTimer = 0, bannerText = "", bannerText2 = "", bannerTimer = 0;
 let beamSndT = 0, beamSndFlip = false;
 let touchDX = 0, ptr = null;
+let rank = 0, fanCharges = FAN_START, fanKills = 0, fanTime = 0, mirrorTime = 0, mirrorCd = 0, dived = false;
 const keys = {};
 
 const pal = () => PALETTES[(wave - 1) % PALETTES.length];
@@ -505,8 +534,13 @@ const lvl = () => Math.min(wave, 12) - 1;
 const entrySpeed = () => ENTRY_SPEED + lvl() * SPEED_PER_WAVE;
 const diveSpeed = () => DIVE_SPEED + lvl() * SPEED_PER_WAVE;
 const shipCX = () => ship.x + SHIP_W / 2;
-const wingCount = () => (wing.L ? 1 : 0) + (wing.R ? 1 : 0);
-const wingX = side => side === "L" ? ship.x - 11 : ship.x + SHIP_W + 2;   // left edge of a wingmate
+const WING_SIDES = ["L", "R", "LL", "RR"];         // the order wingmates join in
+const wingCount = () => WING_SIDES.reduce((n, k) => n + (wing[k] ? 1 : 0), 0);
+const WING_OFF = { L: -11, R: SHIP_W + 2, LL: -22, RR: SHIP_W + 13 };
+const wingX = side => ship.x + WING_OFF[side];   // left edge of a wingmate
+const wingLeft = () => wing.LL ? 22 : wing.L ? 11 : 0;            // room the flight takes left of the ship
+const wingRight = () => wing.RR ? 22 : wing.R ? 11 : 0;
+const clampShip = () => { ship.x = clamp(ship.x, wingLeft(), W - SHIP_W - wingRight()); };
 
 // ---------- stars ----------
 function makeStars() {
@@ -564,12 +598,18 @@ const BONUS_GROUPS = [
 ];
 const GROUP_GAP = 2.0, IN_GROUP_GAP = 0.12;
 
+function enemyHp(kind, mode) {
+  if (mode === "flyby") return 1;
+  if (kind === 2) return wave >= WARDEN_HP_WAVE ? 3 : 2;
+  if (kind === 1) return wave >= LANCER_HP_WAVE ? 2 : 1;
+  return 1;
+}
 function makeEnemy(kind, c, r, from, mir, mode) {
   return {
     kind, c, r, mode, mir,
     x: mir < 0 ? W - from.x : from.x, y: from.y, h: mir < 0 ? 180 - from.h : from.h,
     script: from.script, si: 0, st: 0, speed: entrySpeed(),
-    hp: kind === 2 && mode !== "flyby" ? 2 : 1, alive: true, gone: false,
+    hp: enemyHp(kind, mode), maxHp: enemyHp(kind, mode), split: false, stray: false, stun: 0, alive: true, gone: false,
     captive: null, pulling: false, entered: false, leader: null, ox: 0, oy: 0, phase: 0,
     fireT: 0, shotsLeft: 0, loopBack: false, age: 0, beamT: 0, tx: 0,
     entryShot: wave >= 2 && Math.random() < 0.06 + Math.min(wave, 10) * 0.012,
@@ -577,7 +617,7 @@ function makeEnemy(kind, c, r, from, mir, mode) {
 }
 
 function spawnWave() {
-  enemies = []; spawnQ = []; spawnT = 0; eShots = []; risers = [];
+  enemies = []; spawnQ = []; spawnT = 0; eShots = []; risers = []; dived = false;
   isBonus = wave % BONUS_EVERY === 3;
   bonusHits = 0; bonusT = 0; bonusTotal = 0;
   swayAmt = 1; breathAmt = 0; diveTimer = 2.5; clearing = false;
@@ -601,6 +641,7 @@ function updateSpawns(dt) {
   while (spawnQ.length && spawnQ[0].t <= spawnT) {
     const q = spawnQ.shift();
     const e = makeEnemy(q.kind, q.c, q.r, q.from, q.mir, q.mode);
+    if (e.kind === 1 && q.mode === "enter" && wave >= SPLITTER_WAVE && (q.c + q.r) % 3 === 0) e.split = true;
     enemies.push(e);
     if (q.first) vortexFx.push({ x: clamp(e.x, 10, W - 10), y: clamp(e.y, 18, H - 10), t: 1.2 });
   }
@@ -643,12 +684,14 @@ function enemyFire(e, aimJitter = 0) {
   sfx.eshot();
 }
 function wrapOrExit(e) {
+  if (e.y > H + 12 && e.stray) { e.gone = true; return; }   // a Splitter's Mites just fly off
   if (e.y > H + 12) {
     e.y = -12; e.x = slotPos(e.c, e.r).x; e.h = 90;
     e.mode = "return"; e.speed = diveSpeed();
   }
 }
 function startDive(e, snare) {
+  dived = true;
   e.mode = snare ? "snareDive" : "dive";
   e.phase = 0; e.h = 270; e.speed = diveSpeed();
   const dir = e.x < W / 2 ? -1 : 1;                          // loop away from the middle
@@ -690,11 +733,21 @@ function snareStep(e, dt) {
   // hovering, casting the beam
   e.h = turnToward(e.h, 90, 360 * dt);
   if (e.pulling) return;                                   // holds still while something rises
+  if (e.stun > 0) {                                        // dazed by its own beam
+    e.stun -= dt;
+    if (e.stun <= 0) { e.mode = "dive"; e.phase = 2; e.h = 90; }
+    return;
+  }
   e.beamT += dt;
   beamSndT -= dt;
   if (beamSndT <= 0) { beamSndT = 0.09; beamSndFlip = !beamSndFlip; sfx.beam(beamSndFlip ? 520 : 780); }
   if (beamFrac(e) >= 1 && state === "play" && ship.alive && ship.inv <= 0 &&
-      Math.abs(shipCX() - e.x) < SNARE_REACH) caught(e);
+      Math.abs(shipCX() - e.x) < SNARE_REACH) {
+    if (mirrorTime > 0) {                                  // the Mirror plate bounces the beam back
+      useUpMirror(); e.stun = MIRROR_STUN; e.beamT = 2.95;
+      popup(e.x, e.y - 10, "STUNNED"); explode(e.x, e.y, "#ffffff", 14, 40);
+    } else caught(e);
+  }
   if (e.beamT > 2.9) { e.mode = "dive"; e.phase = 2; e.h = 90; }
 }
 const beamFrac = e => e.mode !== "snare" ? 0 : e.pulling ? 1 :
@@ -703,8 +756,8 @@ const beamFrac = e => e.mode !== "snare" ? 0 : e.pulling ? 1 :
 function caught(w) {
   w.pulling = true;
   sfx.capture();
-  if (wingCount() > 0) {                                   // a wingmate gets taken first
-    const side = wing.R ? "R" : "L";
+  if (wingCount() > 0) {                                   // a wingmate gets taken first, the outermost
+    const side = ["RR", "LL", "R", "L"].find(k => wing[k]);
     wing[side] = false;
     risers.push({ x: wingX(side) + 4.5, y: SHIP_Y + 8, w, type: "wing", a: 0 });
     bannerText = "WINGMATE TAKEN"; bannerText2 = ""; bannerTimer = 1.4;
@@ -770,8 +823,8 @@ function updateDives(dt) {
   const n = enemies.length;
   const inForm = enemies.filter(e => e.mode === "form");
   const divers = enemies.filter(isAttacking).length;
-  const maxD = n <= 6 ? n : Math.min(2 + Math.floor(wave / 2), 7);
-  const gap = n <= 6 ? 0.4 : Math.max(0.55, 2.1 - wave * 0.13);
+  const maxD = n <= 6 ? n : Math.min(2 + Math.floor(wave / 2), MAX_DIVERS);
+  const gap = n <= 6 ? 0.4 : Math.max(0.45, 2.1 - wave * 0.13);
   if (!inForm.length || divers >= maxD) { diveTimer = 0.2; return; }
   diveTimer = gap * (0.7 + Math.random() * 0.6);
   const wardens = inForm.filter(e => e.kind === 2);
@@ -801,14 +854,18 @@ function updateShip(dt) {
   dx += kx * KEY_SPEED * dt;
   if (ship.inv > 0) ship.inv -= dt;
   if (!ship.alive) return;
-  const minX = wing.L ? 11 : 0, maxX = W - SHIP_W - (wing.R ? 11 : 0);
-  ship.x = clamp(ship.x + dx, minX, maxX);
+  ship.x += dx; clampShip();
   fireCd -= dt;
-  if (((ptr && ptr.fire) || cabFireHeld() || keys.Space) && fireCd <= 0 && bolts.length < MAX_VOLLEYS * (1 + wingCount())) {
-    fireCd = FIRE_GAP;
-    bolts.push({ x: ship.x + 6, y: SHIP_Y - 2 });
-    if (wing.L) bolts.push({ x: wingX("L") + 4, y: SHIP_Y + 2 });
-    if (wing.R) bolts.push({ x: wingX("R") + 4, y: SHIP_Y + 2 });
+  const fan = fanTime > 0, perVolley = (rank >= 3 ? 2 : 1) + (fan ? 2 : 0) + wingCount();
+  if (((ptr && ptr.fire) || cabFireHeld() || keys.Space) && fireCd <= 0 && bolts.length + perVolley <= RANK_VOLLEYS[rank] * perVolley) {
+    fireCd = RANK_FIRE_GAP[rank];
+    if (rank >= 3) bolts.push({ x: ship.x + 4, y: SHIP_Y - 2 }, { x: ship.x + 8, y: SHIP_Y - 2 });
+    else bolts.push({ x: ship.x + 6, y: SHIP_Y - 2 });
+    if (fan) bolts.push({ x: ship.x + 6, y: SHIP_Y - 2, vx: -FAN_SPREAD }, { x: ship.x + 6, y: SHIP_Y - 2, vx: FAN_SPREAD });
+    for (const k of WING_SIDES) if (wing[k]) {
+      const out = k === "L" || k === "R" ? 1 : 2, dir = k[0] === "L" ? -1 : 1;
+      bolts.push({ x: wingX(k) + 4, y: SHIP_Y + 2, vx: fan ? dir * FAN_SPREAD * out * 0.6 : 0, pierce: rank >= 3 ? 2 : 1 });
+    }
     sfx.shoot();
   }
 }
@@ -818,12 +875,16 @@ function updateBolts(dt) {
     let rem = BOLT_SPEED * dt;
     while (rem > 0 && !b.dead) {
       const st = Math.min(4, rem);
-      rem -= st; b.y -= st;
-      if (b.y < CELL) { b.dead = true; break; }
+      rem -= st; b.y -= st; b.x += (b.vx || 0) * st;
+      if (b.y < CELL || b.x < -2 || b.x > W + 2) { b.dead = true; break; }
       for (const e of enemies) {
-        if (!e.alive || e.pulling) continue;
+        if (!e.alive || e.pulling || e === b.last) continue;
         const hb = hitBox(e);
-        if (Math.abs(b.x - e.x) < hb && Math.abs(b.y - e.y) < hb) { b.dead = true; hitEnemy(e); break; }
+        if (Math.abs(b.x - e.x) < hb && Math.abs(b.y - e.y) < hb) {
+          b.last = e; b.pierce = (b.pierce || 1) - 1;
+          if (b.pierce <= 0) b.dead = true;
+          hitEnemy(e); break;
+        }
       }
     }
   }
@@ -834,6 +895,7 @@ function hitEnemy(e) {
   const p = pal();
   if (e.hp > 1) { e.hp--; sfx.hurt(); return; }
   e.alive = false;
+  if (e.mode !== "flyby") chargeFan(e.kind === 2 ? 3 : 1);
   const col = [p.mite, p.lan, p.war][e.kind];
   if (e.mode === "flyby") {
     bonusHits++; addScore(100);
@@ -850,11 +912,12 @@ function hitEnemy(e) {
   if (attacking && pts >= 400) popup(e.x, e.y - 6, pts);
   explode(e.x, e.y, col, e.kind === 2 ? 22 : 12, e.kind === 2 ? 60 : 50);
   if (e.kind === 2) sfx.big(); else sfx.hit();
+  if (e.split) splitInto(e);
   if (e.captive) {
     const cy = e.y - 13;
     if (attacking) {
       rescues.push({ x: e.x, y: cy, a: 0 });
-      addScore(RESCUE_POINTS); popup(e.x, cy - 8, "RESCUE");
+      addScore(RESCUE_POINTS); popup(e.x, cy - 8, "RESCUE"); chargeFan(FAN_KILLS);
       unlock("rescue");
       sfx.rescue();
     } else {
@@ -870,15 +933,26 @@ function addWingmate() {
   return ok;
 }
 function joinWingmate() {
-  if (!wing.L) { wing.L = true; ship.x = Math.max(ship.x, 11); return true; }
-  if (!wing.R) { wing.R = true; ship.x = Math.min(ship.x, W - SHIP_W - 11); return true; }
-  return false;
+  const k = WING_SIDES.find(s => !wing[s]);
+  if (!k || wingCount() >= MAX_WINGMATES) return false;
+  wing[k] = true; clampShip();
+  return true;
+}
+// a Splitter bursts into two Mites that dive straight at you
+function splitInto(e) {
+  for (const d of [-1, 1]) {
+    const m = makeEnemy(0, e.c, e.r, S(e.x + d * 4, e.y, 90, []), 1, "dive");
+    Object.assign(m, { mode: "dive", phase: 1, h: 90 + d * 30, speed: diveSpeed() * 1.1, entered: true, entryShot: false,
+      stray: true, shotsLeft: 0, loopBack: false });
+    enemies.push(m);
+  }
+  sfx.split();
 }
 function updateRescues(dt) {
   for (const r of rescues) {
     r.a += 360 * dt;
     if (!ship.alive) { r.y = Math.min(r.y + 20 * dt, SHIP_Y - 30); continue; }
-    const side = !wing.L ? "L" : !wing.R ? "R" : null;
+    const side = wingCount() < MAX_WINGMATES ? WING_SIDES.find(k => !wing[k]) : null;
     const tx = side ? wingX(side) + 4.5 : shipCX(), ty = SHIP_Y + 6;
     const dx = tx - r.x, dy = ty - r.y, d = Math.hypot(dx, dy), st = 110 * dt;
     if (d <= st + 1) {
@@ -892,7 +966,7 @@ function updateRescues(dt) {
 function updateCores(dt) {
   for (const c of cores) {
     c.y += 48 * dt;
-    if (ship.alive && overlap(c.x - 3, c.y - 3, 7, 7, ship.x - (wing.L ? 11 : 0), SHIP_Y, SHIP_W + (wing.L ? 11 : 0) + (wing.R ? 11 : 0), 13)) {
+    if (ship.alive && overlap(c.x - 3, c.y - 3, 7, 7, ship.x - wingLeft(), SHIP_Y, SHIP_W + wingLeft() + wingRight(), 13)) {
       c.done = true; sfx.core();
       if (addWingmate()) { bannerText = "WINGMATE JOINS"; bannerText2 = ""; bannerTimer = 1.2; }
       else { addScore(500); popup(c.x, c.y - 6, 500); }
@@ -904,10 +978,17 @@ function updateCores(dt) {
 function updateEnemyShots(dt) {
   for (const s of eShots) {
     s.x += s.vx * dt; s.y += s.vy * dt;
-    if (s.y > H || s.x < -4 || s.x > W + 4) { s.dead = true; continue; }
+    if (s.y > H || s.y < CELL || s.x < -4 || s.x > W + 4) { s.dead = true; continue; }
+    if (s.mirror) {                                        // bounced off the Mirror plate: it hits the swarm now
+      for (const e of enemies) if (e.alive && !e.pulling && Math.abs(s.x - e.x) < hitBox(e) && Math.abs(s.y - e.y) < hitBox(e)) { s.dead = true; hitEnemy(e); break; }
+      continue;
+    }
     if (state !== "play" || !ship.alive || ship.inv > 0) continue;
-    if (overlap(s.x - 1, s.y - 2, 2, 4, ship.x + 3, SHIP_Y + 3, 7, 9)) { s.dead = true; killShip(); continue; }
-    for (const side of ["L", "R"]) {
+    if (overlap(s.x - 1, s.y - 2, 2, 4, ship.x + 3, SHIP_Y + 3, 7, 9)) {
+      if (mirrorTime > 0) { s.mirror = true; s.vx = -s.vx; s.vy = -Math.abs(s.vy) * 1.6; useUpMirror(); continue; }
+      s.dead = true; killShip(); continue;
+    }
+    for (const side of WING_SIDES) {
       if (wing[side] && overlap(s.x - 1, s.y - 2, 2, 4, wingX(side) + 1, SHIP_Y + 4, 7, 7)) { s.dead = true; loseWing(side); break; }
     }
   }
@@ -918,8 +999,12 @@ function checkCollisions() {
   for (const e of enemies) {
     if (!e.alive || e.mode === "form" || e.pulling) continue;
     const hb = hitBox(e) - 1;
-    if (overlap(e.x - hb, e.y - hb, hb * 2, hb * 2, ship.x + 2, SHIP_Y + 3, 9, 9)) { e.hp = 1; hitEnemy(e); killShip(); return; }
-    for (const side of ["L", "R"]) {
+    if (overlap(e.x - hb, e.y - hb, hb * 2, hb * 2, ship.x + 2, SHIP_Y + 3, 9, 9)) {
+      e.hp = 1; hitEnemy(e);
+      if (mirrorTime > 0) { useUpMirror(); return; }
+      killShip(); return;
+    }
+    for (const side of WING_SIDES) {
       if (wing[side] && overlap(e.x - hb, e.y - hb, hb * 2, hb * 2, wingX(side) + 1, SHIP_Y + 3, 7, 8)) { e.hp = 1; hitEnemy(e); loseWing(side); break; }
     }
   }
@@ -936,6 +1021,46 @@ function killShip() {
   explode(shipCX(), SHIP_Y + 6, "#ffffff", 16, 30);
   sfx.death();
 }
+
+// ---------- abilities (touchpad slots 1 and 2, keys 1 and 2) ----------
+function chargeFan(n) {
+  if (state === "title" || state === "gameover") return;
+  if (fanCharges >= FAN_MAX) { fanKills = 0; return; }
+  fanKills += n;
+  while (fanKills >= FAN_KILLS && fanCharges < FAN_MAX) {
+    fanKills -= FAN_KILLS; fanCharges++; sfx.charged();
+    popup(shipCX(), SHIP_Y - 10, "FAN READY");
+  }
+  if (fanCharges >= FAN_MAX) fanKills = 0;
+}
+const canAct = () => state === "play" && ship.alive && !paused && !clearing;
+function useFan() {
+  if (!canAct() || fanCharges <= 0 || fanTime > 0) return;
+  fanCharges--; fanTime = FAN_SECS; sfx.fanUp();
+}
+function useMirror() {
+  if (!canAct() || mirrorCd > 0 || mirrorTime > 0) return;
+  mirrorTime = MIRROR_SECS; sfx.mirrorUp();
+}
+function useUpMirror() {
+  mirrorTime = 0; mirrorCd = MIRROR_RECHARGE; ship.inv = Math.max(ship.inv, 1);
+  explode(shipCX(), SHIP_Y + 6, "#ffffff", 16, 45); sfx.mirrorHit();
+}
+function updateAbilities(dt) {
+  if (fanTime > 0) fanTime = Math.max(0, fanTime - dt);
+  if (mirrorTime > 0) { mirrorTime -= dt; if (mirrorTime <= 0) { mirrorTime = 0; mirrorCd = MIRROR_RECHARGE; } }
+  else if (mirrorCd > 0) mirrorCd = Math.max(0, mirrorCd - dt);
+}
+const ICON_FAN = ["W..W..W", ".W.W.W.", "..WWW..", "...C...", "..CCC..", ".CCCCC.", ".C...C."];
+const ICON_MIRROR = ["...C...", "..CWC..", ".CWWWC.", "CWWCWWC", ".CWWWC.", "..CWC..", "...C..."];
+function slotInfo(i) {
+  if (i === 0) return { label: "FAN", icon: ICON_FAN, count: fanCharges,
+    ready: canAct() && fanCharges > 0 && fanTime <= 0, charge: fanTime > 0 ? fanTime / FAN_SECS : fanCharges >= FAN_MAX ? 1 : fanKills / FAN_KILLS };
+  if (i === 1) return { label: "MIRROR", icon: ICON_MIRROR,
+    ready: canAct() && mirrorCd <= 0 && mirrorTime <= 0, charge: mirrorTime > 0 ? mirrorTime / MIRROR_SECS : 1 - mirrorCd / MIRROR_RECHARGE };
+  return null;
+}
+function useSlot(i) { if (i === 0) useFan(); else if (i === 1) useMirror(); }
 
 // ---------- effects ----------
 function explode(x, y, color, n = 12, spd = 50) {
@@ -969,20 +1094,23 @@ function addScore(n) {
 function startGame() {
   playStart = Date.now(); worldBest = loadWorldBest(); resetAchievements();
   score = 0; lives = START_LIVES; wave = 1; nextLife = EXTRA_LIFE_EVERY; isBest = false;
-  ship = { x: W / 2 - 6, alive: true, inv: 0 }; wing = { L: false, R: false };
+  ship = { x: W / 2 - 6, alive: true, inv: 0 }; wing = { L: false, R: false, LL: false, RR: false };
   bolts = []; cores = []; rescues = []; particles = []; popups = []; vortexFx = [];
+  rank = 0; fanCharges = FAN_START; fanKills = 0; fanTime = 0; mirrorTime = 0; mirrorCd = 0;
   capture = null; paused = false; readyTimer = 0; fireCd = 0;
   state = "play";
   spawnWave();
 }
 function respawnShip() {
-  ship = { x: clamp(W / 2 - 6, wing.L ? 11 : 0, W - SHIP_W - (wing.R ? 11 : 0)), alive: true, inv: 2 };
+  ship = { x: W / 2 - 6, alive: true, inv: 2 }; clampShip();
+  fanTime = 0; mirrorTime = 0;
   capture = null; eShots = [];
   state = "play"; readyTimer = 1.4; diveTimer = 2;
   bannerText = "READY"; bannerText2 = ""; bannerTimer = 1.4;
 }
 function shipLost() {
   achStat.died = 1;
+  if (rank > 0) { rank--; popup(W / 2, SHIP_Y - 20, "RANK " + rank); }
   lives--;
   if (lives <= 0) gameOver(); else respawnShip();
 }
@@ -1039,6 +1167,7 @@ function update(dt) {
   updateCores(dt);
   updateEnemyShots(dt);
   if (state === "play") updateShip(dt);
+  updateAbilities(dt);
   updateBolts(dt);
   checkCollisions();
 
@@ -1061,7 +1190,17 @@ function update(dt) {
         bannerText = perfect ? "PERFECT!" : "HITS " + bonusHits + " OF " + bonusTotal;
         bannerText2 = "BONUS " + pts; bannerTimer = 3;
         clearTimer = 3; sfx.bonus();
-      } else { clearTimer = 1.2; if (!achStat.died) unlock("clean"); }
+      } else {
+        clearTimer = 2; const notes = [];
+        if (!achStat.died) {                                // a clean wave: rank up and a new wingmate
+          unlock("clean");
+          if (rank < RANK_MAX) { rank++; notes.push("RANK " + rank); setTimeout(sfx.rankUp, 300); }
+          if (addWingmate()) notes.push("WINGMATE");
+        }
+        if (!dived) { addScore(NO_DIVE_BONUS); bannerText = "NO-DIVE CLEAR"; bannerText2 = "+" + NO_DIVE_BONUS + (notes.length ? "  " + notes.join("  ") : ""); bannerTimer = 2; }
+        else if (notes.length) { bannerText = "WAVE CLEAR"; bannerText2 = notes.join("  "); bannerTimer = 2; }
+        fanTime = 0;
+      }
     } else {
       clearTimer -= dt;
       if (clearTimer <= 0) { wave++; achStat.died = 0; if (wave >= 12) unlock("wave12"); spawnWave(); }
@@ -1083,6 +1222,7 @@ function drawHUD(p) {
   if (state !== "title") {
     const spare = Math.max(0, lives - 1);
     for (let i = 0; i < Math.min(spare, 5); i++) ctx.drawImage(sprite("mini", p, ""), W - 26 - i * 8, 2);
+    for (let i = 0; i < RANK_MAX; i++) { ctx.fillStyle = i < rank ? p.hud : "#333333"; ctx.fillRect(42 + i * 5, 1, 4, 5); }   // weapon rank pips
   }
   // speaker / mute button
   ctx.fillStyle = muted ? "#777777" : "#ffffff";
@@ -1125,7 +1265,9 @@ function draw() {
 
   for (const e of enemies) {
     const frame = (Math.floor(time * 4 + e.c * 0.5) % 2 + 2) % 2;
-    const variant = e.kind === 2 && e.hp === 1 && e.mode !== "flyby" ? "hurt" : "";
+    const hurt = e.maxHp > 1 && e.hp < e.maxHp && (e.kind === 2 ? e.hp === 1 : true);
+    const variant = (e.split ? "split" : "") + (hurt ? "hurt" : "");
+    if (e.stun > 0 && Math.floor(time * 16) % 2) continue;
     drawRot(KIND_NAMES[e.kind] + frame, p, variant, e.h - 90, e.x, e.y);
     if (e.captive) {
       const a = (e.h - 90) * RAD;
@@ -1144,7 +1286,7 @@ function draw() {
     ctx.fillStyle = "#ffffff"; ctx.fillRect(Math.round(c.x), Math.round(c.y), 1, 1);
   }
   for (const s of eShots) {
-    ctx.fillStyle = Math.floor(time * 16) % 2 ? "#ffffff" : p.beam1;
+    ctx.fillStyle = s.mirror ? p.hud : Math.floor(time * 16) % 2 ? "#ffffff" : p.beam1;
     ctx.fillRect(Math.round(s.x) - 1, Math.round(s.y) - 2, 2, 4);
   }
   for (const b of bolts) {
@@ -1156,8 +1298,12 @@ function draw() {
     ctx.drawImage(sprite("ship", p, Math.floor(time * 12) % 2 ? "f1" : ""), Math.round(ship.x), SHIP_Y);
   }
   if ((state === "play" || state === "dying" || state === "captured") && (showShip || !ship.alive)) {
-    if (wing.L) drawWingmate(wingX("L") + 4.5, SHIP_Y + 7.5, 0);
-    if (wing.R) drawWingmate(wingX("R") + 4.5, SHIP_Y + 7.5, 0);
+    for (const k of WING_SIDES) if (wing[k]) drawWingmate(wingX(k) + 4.5, SHIP_Y + 7.5, 0);
+    if (ship.alive && mirrorTime > 0 && !(mirrorTime < 1.5 && Math.floor(time * 10) % 2)) {   // the Mirror plate over the ship
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(Math.round(ship.x) - 1, SHIP_Y - 4, SHIP_W + 2, 1);
+      ctx.fillStyle = p.hud; ctx.fillRect(Math.round(ship.x) + 1, SHIP_Y - 3, SHIP_W - 2, 1);
+    }
+    if (fanTime > 0) { ctx.fillStyle = p.hud; ctx.fillRect(0, H - 2, Math.ceil(W * fanTime / FAN_SECS), 2); }
   }
   for (const q of particles) { ctx.fillStyle = q.color; ctx.fillRect(Math.round(q.x), Math.round(q.y), 1, 1); }
   for (const q of popups) text(q.text, q.x, Math.round(q.y), "#ffffff", 1, "center");
@@ -1170,7 +1316,7 @@ function draw() {
     text("VANGUARD", W / 2, 124, p.war, 3, "center");
     text("BREAK THE SWARM FROM THE VORTEX", W / 2, 145, "#ffffff", 1, "center");
     if (Math.floor(time * 2) % 2 === 0) text("TOUCH TO PLAY", W / 2, 156, p.hud, 2, "center");
-    text("DRAG TO MOVE - HOLD TO FIRE", W / 2, 172, "#cccccc", 1, "center");
+    text("DRAG TO MOVE - HOLD THE BUTTON TO FIRE", W / 2, 172, "#cccccc", 1, "center");
     text("SHOOT A WARDEN IN FLIGHT TO", W / 2, 182, "#cccccc", 1, "center");
     text("WIN BACK A CAPTURED SHIP", W / 2, 189, "#cccccc", 1, "center");
     text("TOP SCORES", W / 2, 200, p.lan, 1, "center");
@@ -1276,7 +1422,7 @@ document.addEventListener("visibilitychange", () => {
 // ---------- boot ----------
 makeStars();
 spawnWave();          // attract-mode swarm on the title screen
-let last = performance.now();
+let last = performance.now(), slotRedraw = 0;
 function frame(now) {
   let dt = (now - last) / 1000;
   last = now;
@@ -1284,6 +1430,8 @@ function frame(now) {
   if (dt > 0.05) dt = 0.05;
   if (!paused) update(dt); else touchDX = 0;
   if (!paused) updateAchToasts(dt);
+  slotRedraw -= dt;
+  if (slotRedraw <= 0) { slotRedraw = 0.1; cabDraw(); }   // the ability slots on the touchpad follow the game
   draw();
   drawAchToast();
   requestAnimationFrame(frame);
@@ -1324,9 +1472,9 @@ requestAnimationFrame(frame);
 const CAB_DECK_MIN = 0.30;       // portrait: keep at least this share of the height for thumbs
 const CAB = {
   title: "VORTEX VANGUARD",
-  pad: { fire: "FIRE", layouts: ["pad", "movefire", "firemove"], slots: 2 },   // touchpad layouts for the CONTROLS page (PAD_LAYOUTS), the first is the default; slots: ability slots by the fire button
-  ability: i => null,             // no abilities yet: both slots stay empty
-  useAbility: i => {},
+  pad: { fire: "FIRE", layouts: ["movefire", "pad", "firemove"], slots: 2 },   // touchpad layouts for the CONTROLS page (PAD_LAYOUTS), the first is the default; slots: ability slots by the fire button
+  ability: i => slotInfo(i),      // 1 Fan formation, 2 Mirror plate (see "abilities")
+  useAbility: i => useSlot(i),
   seed: 66,
   colors: () => { const p = pal(); return { a: p.hud, b: p.lan, c: p.mite }; },
 };
@@ -1801,12 +1949,16 @@ const MENU = {
     const lost = state === "dying" || state === "captured";
     const lv = lost ? lives - 1 : lives;
     if (lv <= 0) return null;
-    return { score, lives: lv, wave: clearing ? wave + 1 : wave, nextLife, wingL: !!wing.L, wingR: !!wing.R };
+    return { score, lives: lv, wave: clearing ? wave + 1 : wave, nextLife, wingL: !!wing.L, wingR: !!wing.R, wingLL: !!wing.LL, wingRR: !!wing.RR,
+      rank: lost ? Math.max(0, rank - 1) : rank, fan: fanCharges, fanKills, mirrorCd: Math.ceil(mirrorCd) };
   },
   load: s => {
     startGame();
     score = s.score; lives = s.lives; wave = s.wave; nextLife = s.nextLife;
-    wing = { L: !!s.wingL, R: !!s.wingR };
+    wing = { L: !!s.wingL, R: !!s.wingR, LL: !!s.wingLL, RR: !!s.wingRR };
+    rank = clamp(s.rank | 0, 0, RANK_MAX); fanCharges = clamp(s.fan == null ? FAN_START : s.fan | 0, 0, FAN_MAX);
+    fanKills = clamp(s.fanKills | 0, 0, FAN_KILLS - 1); mirrorCd = clamp(+s.mirrorCd || 0, 0, MIRROR_RECHARGE);
+    clampShip();
     spawnWave();
   },
   saveLine: s => "WAVE " + s.wave + "   SCORE " + String(s.score).padStart(6, "0"),
@@ -1815,23 +1967,32 @@ const MENU = {
       "#GOAL",
       "The swarm swirls out of the vortex and lines up in formation, then peels off to dive at you. Shoot them all to clear the wave.",
       "#CONTROLS",
-      "Drag on the touchpad to slide your ship. It follows your finger but never sits under it.",
-      "Hold a finger down to keep firing. Two volleys fly at a time.",
-      "Keyboard: arrows or A/D, Space fires, P pauses, Esc opens this menu, M mutes.",
+      "Drag on the left half of the touchpad to slide your ship. It follows your finger but never sits under it.",
+      "Hold the button on the right to keep firing. Two volleys fly at a time. Swap or merge the halves on the CONTROLS page.",
+      "The two small slots above the button are your abilities: 1 FAN FORMATION and 2 MIRROR PLATE. Tap one to use it.",
+      "Keyboard: arrows or A/D, Space fires, 1 and 2 use the abilities, P pauses, Esc opens this menu, M mutes.",
+      "#EARN YOUR POWER",
+      "Clear a wave without losing a ship to raise your weapon RANK (up to 3, shown at the top) and gain a wingmate. Losing a ship drops one rank.",
+      "RANK 1: faster fire. RANK 2: three volleys at a time. RANK 3: your ship fires two bolts and wingmate bolts go through an enemy.",
+      "Clear the formation before anyone dives for a 2000 bonus.",
       "#SNARE BEAM",
       "A Warden may hover low and cast a striped gravity beam. Get caught and it hauls your ship away.",
       "Shoot that Warden while it is flying, not in formation, to win your ship back as a wingmate.",
       "#WINGMATES",
-      "Up to two wingmates fly at your sides and fire with you. A hit on a wingmate costs only the wingmate, and a beam takes a wingmate before it takes you.",
+      "Up to four wingmates fly at your sides, two each side, and fire with you. A hit on a wingmate costs only the wingmate, and a beam takes your outermost wingmate before it takes you.",
+      "Win wingmates by rescuing a captured ship, catching a wing core, or clearing a wave without losing a ship.",
       "#BONUS RUN",
       "Waves 3, 7, 11 and so on: 40 flyers loop through without shooting. 100 each, 10000 for all 40.",
       "Extra ship every 20000 points. The swarm gets faster up to wave 12.",
+      "#TOUGHER WAVES",
+      "From wave 5 Splitters burst into two diving Mites. From wave 9 Lancers take two hits, and from wave 13 Wardens take three. Up to 8 enemies dive at once.",
     ] },
     { title: "THE SWARM", cards: [
       { name: "MITE", pts: "50 / 100", art: () => [sprite("mite0", pal()), sprite("mite1", pal())], lines: ["THE FRONT ROWS. DIVES STRAIGHT AT YOU. DOUBLE POINTS WHEN SHOT DIVING."] },
-      { name: "LANCER", pts: "80 / 160", art: () => [sprite("lancer0", pal()), sprite("lancer1", pal())], lines: ["THE MIDDLE ROWS. LOOPS DOWN AND SOMETIMES SWINGS BACK UP TO STRIKE AGAIN."] },
+      { name: "LANCER", pts: "80 / 160", art: () => [sprite("lancer0", pal()), sprite("lancer1", pal())], lines: ["THE MIDDLE ROWS. LOOPS DOWN AND SOMETIMES SWINGS BACK UP. TAKES 2 HITS FROM WAVE 9."] },
+      { name: "SPLITTER", pts: "80 / 160", art: () => [sprite("lancer0", pal(), "split"), sprite("lancer1", pal(), "split")], lines: ["FROM WAVE 5. A LANCER WITH A MITE-COLORED CORE. SHOT DOWN, IT BURSTS INTO TWO MITES THAT DIVE AT YOU."] },
       { name: "WARDEN", pts: "150-1200", art: () => [sprite("warden0", pal()), sprite("warden1", pal()), sprite("warden0", pal(), "hurt"), sprite("warden1", pal(), "hurt")], fps: 3,
-        lines: ["THE TOP ROW. TAKES 2 HITS AND CHANGES COLOR AFTER THE FIRST. DIVES WITH LANCER ESCORTS: 400 TO 1200 IF YOU GET IT THEN."] },
+        lines: ["THE TOP ROW. TAKES 2 HITS (3 FROM WAVE 13) AND CHANGES COLOR WHEN ONE IS LEFT. DIVES WITH LANCER ESCORTS: 400 TO 1200 IF YOU GET IT THEN."] },
     ] },
     { title: "THE WARDEN'S SNARE", cards: [
       { name: "SNARE BEAM", boss: true, fps: 10, art: () => menuSnare(), col: () => pal().war,
@@ -1840,12 +2001,25 @@ const MENU = {
     ] },
     { title: "YOUR FLIGHT", cards: [
       { name: "VANGUARD", fps: 8, art: () => [sprite("ship", pal()), sprite("ship", pal(), "f1")], lines: ["YOUR SHIP. ONE HIT AND IT'S A SHIP GONE."] },
-      { name: "WINGMATE", fps: 8, art: () => [sprite("wing", pal()), sprite("wing", pal(), "f1")], lines: ["FLIES AT YOUR SIDE AND FIRES WITH YOU. UP TO TWO."] },
+      { name: "WINGMATE", fps: 8, art: () => [sprite("wing", pal()), sprite("wing", pal(), "f1")], lines: ["FLIES AT YOUR SIDE AND FIRES WITH YOU. UP TO FOUR, TWO EACH SIDE."] },
       { name: "WING CORE", art: () => menuCoreArt(), fps: 5, lines: ["A WARDEN SHOT DOWN IN FLIGHT MAY DROP ONE. CATCH IT FOR A NEW WINGMATE."] },
-      { name: "CAPTURED SHIP", pts: "1000", art: () => sprite("ship", pal(), "cap"), lines: ["YOUR OLD SHIP, TURNED RED. RESCUE IT AND IT JOINS YOU."] },
+      { name: "CAPTURED SHIP", pts: "1000", art: () => sprite("ship", pal(), "cap"), lines: ["YOUR OLD SHIP, TURNED RED. RESCUE IT AND IT JOINS YOU, AND FAN FORMATION GETS A FULL CHARGE."] },
+    ] },
+    { title: "ABILITIES", cards: [
+      { name: "1  FAN FORMATION", pts: "10 SECONDS", art: () => slotArt("fan", ICON_FAN), scale: 3,
+        lines: ["YOUR SHIP ADDS TWO ANGLED BOLTS AND YOUR WINGMATES FAN THEIR SHOTS OUTWARD. 30 KILLS EARN A CHARGE. HOLD UP TO 2. YOU START WITH 1."] },
+      { name: "2  MIRROR PLATE", pts: "10 SECONDS", art: () => slotArt("mirror", ICON_MIRROR), scale: 3,
+        lines: ["TAKES ONE HIT AND SENDS THE SHOT BACK INTO THE SWARM. A SNARE BEAM BOUNCES BACK AND STUNS ITS WARDEN FOR 3 SECONDS. RECHARGES IN 30."] },
     ] },
   ],
 };
+function slotArt(key, rows) {       // a touchpad slot icon, for the How to Play page
+  const p = pal();
+  return menuCanvas("icon" + key + p.id, rows[0].length, rows.length, g => rows.forEach((r, y) => [...r].forEach((ch, x) => {
+    if (ch === ".") return;
+    g.fillStyle = ch === "W" ? "#ffffff" : p.hud; g.fillRect(x, y, 1, 1);
+  })));
+}
 function menuCoreArt() {
   return [0, 1].map(b => menuCanvas("core" + b, 7, 7, g => {
     g.fillStyle = b ? "#ffcc33" : "#3fe0c0"; g.fillRect(2, 0, 3, 7); g.fillRect(0, 2, 7, 3);
