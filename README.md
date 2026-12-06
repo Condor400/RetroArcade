@@ -15,6 +15,8 @@ games/                one self-contained .html file per game
 _shelved/             games taken offline for now (GitHub Pages doesn't serve folders starting with _)
   burrow-bound.html   Burrow Bound (Frogger-style)
   turf-thunder.html   Turf Thunder (football)
+tools/
+  sync-guides.js      copies each game's HOW TO PLAY pages and sprites into the hub
 scriptable/           Scriptable launcher that opens the hub on iPhone/iPad
 server/               the shared world high-score board (Cloudflare Worker + D1)
   leaderboard-worker.js
@@ -36,7 +38,9 @@ screens) returns to the hub.
 ## Adding a game
 
 Put the file in `games/`, then add one entry to the `GAMES` list near the top of `index.html`
-(id, title, file, blurb, colors, an 8x8 icon and how-to-play lines). Games save their top 5 scores
+(id, title, file, blurb, colors, an 8x8 icon). The hub's HOW TO tab shows the game's own
+HOW TO PLAY menu pages (text and character cards with their sprites) from the `GUIDES` block in
+`index.html`; refresh it with `node tools/sync-guides.js` whenever a game's pages or sprites change. Games save their top 5 scores
 in localStorage under `arcade.<game-id>.scores`, which the hub reads.
 Also add the game's id to `GAMES` in `server/leaderboard-worker.js` so the world board accepts it.
 
@@ -53,5 +57,6 @@ See `server/SETUP.md` to set the board up.
 
 A shelved game is kept ready but hidden. To bring one back:
 1. Move its file from `_shelved/` to `games/`.
-2. In `index.html`, delete the `shelved: true` line from its GAMES entry.
+2. In `index.html`, delete the `shelved: true` line from its GAMES entry, then run
+   `node tools/sync-guides.js` to copy its HOW TO PLAY pages into the hub.
 3. In `server/leaderboard-worker.js`, delete `shelved: true` from its GAMES entry (its scores and achievements were kept).
