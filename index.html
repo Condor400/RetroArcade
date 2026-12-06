@@ -434,16 +434,22 @@ const GUIDES = {
       "A swarm marches back and forth and creeps down toward the moon. Shoot every invader to clear the wave before they land.",
       "Four floating rocks give you cover, but shots chip them away, yours and theirs.",
       "#CONTROLS",
-      "Drag on the touchpad to slide your ship. It follows your finger but never sits under it.",
-      "Hold a finger down to keep firing. Two bolts fly at a time.",
-      "Keyboard: arrows or A/D, Space fires, P pauses, Esc opens this menu, M mutes.",
+      "Drag on the left half of the touchpad to slide your ship. It follows your finger but never sits under it.",
+      "Hold the button on the right to keep firing. Two bolts fly at a time. Swap or merge the halves on the CONTROLS page.",
+      "The two small slots above the button are your abilities: 1 MOONFALL and 2 ORB SHIELD. Tap one to use it.",
+      "Keyboard: arrows or A/D, Space fires, 1 and 2 use the abilities, P pauses, Esc opens this menu, M mutes.",
       "#WAVES",
       "Every even wave brings a mini-boss. Every 5th wave the Gloam Mother comes down, and on wave 10 a mini-boss escorts her.",
       "Each wave wears new colors, and the swarm marches faster as it shrinks.",
+      "From wave 6 Hornets take two hits and a sixth row joins the swarm. From wave 11 it is ten columns wide.",
+      "#EARN YOUR POWER",
+      "Clear a wave without losing a life to raise your weapon RANK (up to 3) and build a turret on a rock. Losing a life drops one rank.",
+      "RANK 1: Lancer bolts go through 3 invaders. RANK 2: faster fire. RANK 3: three bolts at a time.",
+      "Hit with 60% of your bolts in a wave for a 500 bonus, 80% for 1000.",
       "Extra life every 5000 points.",
     ] },
     { title: "THE SWARM", cards: [
-      { name: "HORNET", pts: "30", lines: ["THE TOP ROW. FIRES ZIGZAG SHOTS."],
+      { name: "HORNET", pts: "30 / 50", lines: ["THE TOP ROW. FIRES AIMED ORBS. FROM WAVE 6 IT TAKES TWO HITS (A WHITE MARK) AND IS WORTH 50."],
         art: { colors: {"A":"#ff8fc8","B":"#ffe14f"}, frames: [
           "AA........AA|.AA.AAAA.AA|..AAAAAAAA|..ABAAAABA|...AAAAAA|..AA.AA.AA|.AA..AA..AA|AA........AA",
           ".A........A|.AA.AAAA.AA|..AAAAAAAA|..ABAAAABA|...AAAAAA|..AA.AA.AA|..A..AA..A|..A......A",
@@ -515,6 +521,20 @@ const GUIDES = {
       { name: "ROCK", lines: ["COVER. EVERY SHOT THAT HITS IT CHIPS A PIECE AWAY."],
         art: { colors: {"A":"#3fc890","B":"#a8ffd8"}, frames: [
           "......AAAAA|....AAABBAAAA|..AAAABBBBAAAAAA|.AAAAAABBAAAAAAAAA|AAAAAAAAAAAAABBAAAA|AAABBAAAAAAABBBBAAAA|AABBBBAAAAAAABBAAAAA|AAABBAAAAAAAAAAAAAA|.AAAAAAAAAABBAAAAA|..AAAAAAAABBBBAAA|....AAAAAAABBAA|.......AAAAA",
+        ] } },
+    ] },
+    { title: "ABILITIES", cards: [
+      { name: "1  MOONFALL", pts: "1 CHARGE PER 30 KILLS", scale: 3, lines: ["A BEAM OF MOONLIGHT WIPES OUT THE THREE COLUMNS ABOVE YOU AND EVERY SHOT IN THEM. HOLD UP TO 2. YOU START WITH 1, AND THE GLOAM MOTHER GIVES ONE."],
+        art: { colors: {"A":"#ffffff"}, frames: [
+          "..AAA|.AA|AA|AA|AA|.AA|..AAA",
+        ] } },
+      { name: "2  ORB SHIELD", pts: "8 SECONDS   RECHARGES IN 25", scale: 3, lines: ["A BUBBLE THAT SOAKS ONE HIT. IT BLINKS WHEN IT IS ABOUT TO RUN OUT."],
+        art: { colors: {"A":"#5ff2ff","B":"#ffffff"}, frames: [
+          "..AAA|.A...A|A..B..A|A.BBB.A|A..B..A|.A...A|..AAA",
+        ] } },
+      { name: "ROCK TURRET", pts: "UP TO 4", scale: 3, lines: ["EACH CLEAN WAVE BUILDS ONE ON A ROCK. IT FIRES BY ITSELF AND TAKES ONE ENEMY SHOT FOR YOU. A CRUSHED ROCK TAKES ITS TURRET WITH IT."],
+        art: { colors: {"A":"#ffffff","B":"#5ff2ff"}, frames: [
+          "..A|..A|.BAB|BBBBB|B.B.B",
         ] } },
     ] },
   ],
