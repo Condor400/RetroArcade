@@ -143,7 +143,7 @@ const ALL_GAMES = [
       { id: "clean", name: "HOLD THE LINE", desc: "CLEAR A WAVE WITHOUT LOSING A LIFE" },
       { id: "twinboss", name: "TWIN TAKEDOWN", desc: "DOWN A MINI-BOSS WITH TWIN SHOT" },
       { id: "wave10", name: "LONG NIGHT", desc: "REACH WAVE 10" },
-      { id: "moonstrike", name: "MOONSTRIKE", desc: "DESTROY 8 INVADERS WITH ONE MOONFALL" },
+      { id: "moonstrike", name: "TWIN STORM", desc: "DESTROY 20 INVADERS DURING ONE TWIN SHOT" },
       { id: "skewer", name: "SKEWERED", desc: "ONE LANCER BOLT DESTROYS 3 INVADERS" },
       { id: "streak3", name: "STEADY WATCH", desc: "CLEAR 3 WAVES IN A ROW WITHOUT LOSING A LIFE" },
       { id: "streak5", name: "UNBROKEN LINE", desc: "CLEAR 5 WAVES IN A ROW WITHOUT LOSING A LIFE" },
@@ -521,7 +521,7 @@ const GUIDES = {
   "dusk-defender": [
     { title: "SHOP AND RANK", text: [
       "#MOONGLASS",
-      "Everything you score earns Moonglass: 1 for every 40 points, plus extra for clean waves, mini-bosses, the Gloam Mother, good accuracy and a 300 comet hit. Nothing drops it: you earn it by playing.",
+      "Everything you score earns Moonglass: 1 for every 180 points, plus extra for clean waves, mini-bosses, the Gloam Mother, good accuracy and a 300 comet hit. Nothing drops it: you earn it by playing.",
       "It is saved at the end of every wave and at game over, so dying never loses it.",
       "#THE MOON FOUNDRY",
       "Tap SHOP on the title or game-over screen. Tap an upgrade once to see it, again to buy it. Upgrades last forever.",
@@ -539,7 +539,7 @@ const GUIDES = {
       "#CONTROLS",
       "Drag on the left half of the touchpad to slide your ship. It follows your finger but never sits under it.",
       "Hold the button on the right to keep firing. Two bolts fly at a time. Swap or merge the halves on the CONTROLS page.",
-      "The two small slots above the button are your abilities: 1 MOONFALL and 2 ORB SHIELD. Tap one to use it.",
+      "The two small slots above the button are your abilities: 1 TWIN SHOT and 2 ORB SHIELD. Tap one to use it.",
       "Keyboard: arrows or A/D, Space fires, 1 and 2 use the abilities, P pauses, Esc opens this menu, M mutes.",
       "#WAVES",
       "Every even wave brings a mini-boss. Every 5th wave the Gloam Mother comes down, and on wave 10 a mini-boss escorts her.",
@@ -567,12 +567,12 @@ const GUIDES = {
           "...AAAAAA|.AAAAAAAAAA|AAABBBBBBAAA|AAAAAAAAAAAA|.A.A.AA.A.A|.AAAAAAAAAA|..A..AA..A|.A...AA...A",
           "...AAAAAA|.AAAAAAAAAA|AAABBBBBBAAA|AAAAAAAAAAAA|.A.A.AA.A.A|.AAAAAAAAAA|..A..AA..A|...A.AA.A",
         ] } },
-      { name: "DUSKLING", pts: "5   FROM WAVE 3", scale: 3, lines: ["TINY MINIONS THAT SPILL FROM THE SWARM IN FLOCKS AND FLUTTER DOWN AT YOU. ONE HIT EACH. THEY CHARGE MOONFALL TOO."],
+      { name: "DUSKLING", pts: "5   FROM WAVE 3", scale: 3, lines: ["TINY MINIONS THAT SPILL FROM THE SWARM IN FLOCKS AND FLUTTER DOWN AT YOU. ONE HIT EACH. THEY CHARGE TWIN SHOT TOO."],
         art: { colors: {"A":"#ff5fa8","B":"#ffe14f"}, frames: [
           "A....A|AA..AA|.ABBA|..AA|.A..A",
           "|AA..AA|AABBAA|..AA|..AA",
         ] } },
-      { name: "COURIER COMET", pts: "50-300", lines: ["STREAKS ACROSS THE TOP. HIT THE HEAD FOR POINTS, OR THE CAPSULE AT THE BACK FOR TWIN SHOT."],
+      { name: "COURIER COMET", pts: "50-300", lines: ["STREAKS ACROSS THE TOP. HIT THE HEAD FOR POINTS, OR THE CAPSULE AT THE BACK FOR A SHIELD."],
         art: { colors: {"A":"#ffffff","B":"#ffd24f","C":"#ff5fa2"}, frames: [
           ".............AAA|..AAA....BBBAAAAA|.ACCCA.BB..AABBAAA|.ACCCABBBBBAABBAAA|.ACCCA.BB..AAAAAA|..AAA....BBBAAAA|.............AA",
           "............AAA|..AAA..BBBBAAAAA|.ABBBAB...AAABBAAA|.ABBBABBBBBAABBAAA|.ABBBAB...AAAAAAA|..AAA..BBBBAAAAA|..............A",
@@ -617,12 +617,12 @@ const GUIDES = {
           ".......A|......AAA|......ABA|.....AABAA|.....ABBBA|....AAAAAAA|...AACAAACAA|..AACCAAACCAA|.AACCAAAAACCAA|AAAAA.AAA.AAAAA|AC....AAA....CA|.....DD.DD|.....E...E",
           ".......A|......AAA|......ABA|.....AABAA|.....ABBBA|....AAAAAAA|...AACAAACAA|..AACCAAACCAA|.AACCAAAAACCAA|AAAAA.AAA.AAAAA|AC....AAA....CA|.....DD.DD|......E.E",
         ] } },
-      { name: "TWIN SHOT", fps: 8, lines: ["GOLD WING PODS FIRE TWO THICK BOLTS FOR 10 SECONDS. FROM THE COMET'S CAPSULE AND EVERY BOSS."],
+      { name: "TWIN SHOT", fps: 8, lines: ["GOLD WING PODS FIRE TWO THICK BOLTS FOR 10 SECONDS. IT IS ABILITY SLOT 1."],
         art: { colors: {"A":"#ffffff","B":"#5ff2ff","C":"#ffd24f","D":"#ff3c3c","E":"#4f7dff"}, frames: [
           ".......A|......AAA|......ABA|.....AABAA|.A...ABBBA...A|.C..AAAAAAA..C|.C.AADAAADAA.C|.CAADDAAADDAAC|.CADDAAAAADDAC|AAAAA.AAA.AAAAA|AD....AAA....DA|.....EE.EE|.....C...C",
           ".......A|......AAA|......ABA|.....AABAA|.A...ABBBA...A|.C..AAAAAAA..C|.C.AADAAADAA.C|.CAADDAAADDAAC|.CADDAAAAADDAC|AAAAA.AAA.AAAAA|AD....AAA....DA|.....EE.EE|......C.C",
         ] } },
-      { name: "CAPSULE", lines: ["CATCH IT AS IT FALLS FOR TWIN SHOT."],
+      { name: "CAPSULE", lines: ["FROM THE COMET AND EVERY MINI-BOSS. CATCH IT FOR A FREE 10 SECOND ORB SHIELD."],
         art: { colors: {"A":"#ff5fa2"}, frames: [
           "..AAAAA|.A.....A|A.......A|A.......A|A.......A|A.......A|A.......A|.A.....A|..AAAAA",
         ] } },
@@ -632,9 +632,10 @@ const GUIDES = {
         ] } },
     ] },
     { title: "ABILITIES", cards: [
-      { name: "1  MOONFALL", pts: "1 CHARGE PER 30 KILLS", scale: 3, lines: ["A BEAM OF MOONLIGHT WIPES OUT THE THREE COLUMNS ABOVE YOU AND EVERY SHOT IN THEM. HOLD UP TO 2. YOU START WITH 1, AND THE GLOAM MOTHER GIVES ONE."],
-        art: { colors: {"A":"#ffffff"}, frames: [
-          "..AAA|.AA|AA|AA|AA|.AA|..AAA",
+      { name: "1  TWIN SHOT", pts: "1 CHARGE PER 30 KILLS", fps: 8, scale: 2, lines: ["TWO THICK BOLTS AT A TIME FOR 10 SECONDS. HOLD UP TO 2. YOU START WITH 1, AND THE GLOAM MOTHER GIVES ONE. KILLS WHILE IT IS ON DON'T CHARGE IT."],
+        art: { colors: {"A":"#ffffff","B":"#5ff2ff","C":"#ffd24f","D":"#ff3c3c","E":"#4f7dff"}, frames: [
+          ".......A|......AAA|......ABA|.....AABAA|.A...ABBBA...A|.C..AAAAAAA..C|.C.AADAAADAA.C|.CAADDAAADDAAC|.CADDAAAAADDAC|AAAAA.AAA.AAAAA|AD....AAA....DA|.....EE.EE|.....C...C",
+          ".......A|......AAA|......ABA|.....AABAA|.A...ABBBA...A|.C..AAAAAAA..C|.C.AADAAADAA.C|.CAADDAAADDAAC|.CADDAAAAADDAC|AAAAA.AAA.AAAAA|AD....AAA....DA|.....EE.EE|......C.C",
         ] } },
       { name: "2  ORB SHIELD", pts: "8 SECONDS   RECHARGES IN 25", scale: 3, lines: ["A BUBBLE THAT SOAKS ONE HIT. IT BLINKS WHEN IT IS ABOUT TO RUN OUT."],
         art: { colors: {"A":"#5ff2ff","B":"#ffffff"}, frames: [
