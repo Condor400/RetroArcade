@@ -1714,10 +1714,9 @@ function drawHowTo(col) {
   mg.fillStyle = "#000000"; mg.fillRect(0, 0, W, H);
   mg.fillStyle = cabMix(col, "#000000", 0.82); mg.fillRect(0, 0, W, 16);
   mg.fillStyle = col; mg.fillRect(0, 16, W, 1);
-  mText("<", 6, 6, col, 1);
+  menuBackArrow(6, 5, col);                       // top left: leave the manual (nothing at the top right)
   mText(pg.title || "HOW TO PLAY", W / 2, 6, "#ffffff", 1, "center");
-  mText("X", W - 9, 6, col, 1);
-  hapAdd(0, 0, 40, 16); hapAdd(W - 40, 0, 40, 16);
+  hapAdd(0, 0, 40, 16);
   if (pg.rows) {
     let y = HT.y + 2;
     for (const r of pg.rows) {
@@ -1738,10 +1737,15 @@ function drawHowTo(col) {
   for (let i = 0; i < n; i++) { mg.fillStyle = i === mnu.page ? "#ffffff" : cabMix(col, "#000000", 0.4); mg.fillRect(Math.round(W / 2 - n * dw / 2 + i * dw + 1), fy + 6, dw - 3, 3); }
   mText((mnu.page + 1) + "/" + n, W / 2, fy + 13, "#888888", 1, "center");
 }
+// a 7x7 arrow pointing left, the manual's way out
+function menuBackArrow(x, y, col) {
+  mg.fillStyle = col;
+  for (let i = 0; i < 4; i++) mg.fillRect(x + i, y + 3 - i, 1, 1 + i * 2);
+  mg.fillRect(x + 3, y + 2, 4, 3);
+}
 function howToTap(q) {
   const n = menuPages().length, fy = H - 24;
   if (q.y < 18 && q.x < 40) { menuGo("main"); return; }
-  if (q.y < 18 && q.x > W - 40) { menuClose(); return; }
   if (inR(q, 0, fy, 80, 30)) { if (mnu.page > 0) { mnu.page--; menuBeep(700); } return; }
   if (inR(q, W - 80, fy, 80, 30)) { if (mnu.page < n - 1) { mnu.page++; menuBeep(900); } return; }
   if (q.y > 18 && q.y < fy) {                     // tap the right half for next, left half for back
