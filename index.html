@@ -97,6 +97,8 @@ const ALL_GAMES = [
       { id: "streak3", name: "GREEN THUMB", desc: "CLEAR 3 WAVES IN A ROW WITHOUT LOSING A LIFE" },
       { id: "streak5", name: "EVERGREEN", desc: "CLEAR 5 WAVES IN A ROW WITHOUT LOSING A LIFE" },
       { id: "wave20", name: "HEART OF THE WOODS", desc: "REACH WAVE 20" },
+      { id: "cellar", name: "FIRST HARVEST", desc: "BUY AN UPGRADE IN THE ROOT CELLAR, THEN CLEAR A WAVE" },
+      { id: "deeproots", name: "DEEP ROOTS", desc: "MAX EVERY ROOT CELLAR UPGRADE, THEN CLEAR A WAVE" },
     ],
     relic: { name: "GOLDEN SPORE CAP",
       rows: ["...AAAA...", ".AAAWAAAA.", "AAWAAAAWAA", "AAAAAAAAAA", "AAAAWAAAAA", ".BBBBBBBB.", "...SSSS...", "...SSSS...", "...SSSS...", "..SSSSSS.."],
@@ -146,6 +148,8 @@ const ALL_GAMES = [
       { id: "streak3", name: "STEADY WATCH", desc: "CLEAR 3 WAVES IN A ROW WITHOUT LOSING A LIFE" },
       { id: "streak5", name: "UNBROKEN LINE", desc: "CLEAR 5 WAVES IN A ROW WITHOUT LOSING A LIFE" },
       { id: "wave20", name: "ENDLESS DUSK", desc: "REACH WAVE 20" },
+      { id: "foundry", name: "FIRST LIGHT", desc: "BUY AN UPGRADE AT THE MOON FOUNDRY, THEN CLEAR A WAVE" },
+      { id: "fullfoundry", name: "FULL MOON FOUNDRY", desc: "MAX EVERY MOON FOUNDRY UPGRADE, THEN CLEAR A WAVE" },
     ],
     relic: { name: "EYE OF THE GLOAM MOTHER",
       rows: ["....AAAA....", "..AABBBBAA..", ".ABBWWWWBBA.", "ABBWWRRWWBBA", "ABWWRKKRWWBA", "ABBWWRRWWBBA", ".ABBWWWWBBA.", "..AABBBBAA..", "....AAAA...."],
@@ -195,6 +199,8 @@ const ALL_GAMES = [
       { id: "streak3", name: "FLAWLESS FLIGHT", desc: "CLEAR 3 WAVES IN A ROW WITHOUT LOSING A SHIP" },
       { id: "streak5", name: "STORM RIDER", desc: "CLEAR 5 WAVES IN A ROW WITHOUT LOSING A SHIP" },
       { id: "wave20", name: "BEYOND THE VORTEX", desc: "REACH WAVE 20" },
+      { id: "hangar", name: "HANGAR HAND", desc: "BUY AN UPGRADE IN THE HANGAR, THEN CLEAR A WAVE" },
+      { id: "acehangar", name: "ACE OF THE HANGAR", desc: "MAX EVERY HANGAR UPGRADE, THEN CLEAR A WAVE" },
     ],
     relic: { name: "WARDEN CORE",
       rows: ["...AAA...", ".AABBBAA.", ".ABWWWBA.", "ABWWCWWBA", "ABWCCCWBA", "ABWWCWWBA", ".ABWWWBA.", ".AABBBAA.", "...AAA..."],
@@ -345,6 +351,19 @@ const GAMES = ALL_GAMES.filter(g => !g.shelved);
 // <guides> (made by tools/sync-guides.js: edit the games, then run it)
 const GUIDES = {
   "spore-storm": [
+    { title: "SHOP & RANK", text: [
+      "#SPORE DUST",
+      "Everything you score earns Spore Dust: 1 for every 80 points, plus extra for every wave, clean waves, 900 spiders, scorpions and every 100 mushrooms. Nothing drops it: you earn it by playing.",
+      "It is saved at the end of every wave and at game over, so dying never loses it.",
+      "#THE ROOT CELLAR",
+      "Tap SHOP on the title or game-over screen. Tap an upgrade once to see it, again to buy it. Upgrades last forever.",
+      "CHARMS are items: buy one once, then equip it (tap it). One at a time, two from Grove Rank 10.",
+      "#GROVE RANK",
+      "Every kill also fills your Grove Rank, which never goes down. It unlocks charms (rank 2), warp starts (rank 4, 15, 20), new boon cards (6), Wildfire for slot 1 (8) and Hedge for slot 2 (12).",
+      "WARP START begins a game at wave 6, 11 or 16 with bonus points, rank 1, a Sporeling and a free boon card. Each needs its rank and a best wave that high.",
+      "#BOON CARDS",
+      "Kills fill your level (LV, at the top). Each level gives a card to pick from 3, opened only between waves. Boons last the whole game, even when you lose a life. You get one reroll per game.",
+    ] },
     { title: "HOW TO PLAY", text: [
       "#GOAL",
       "A long bug crawls down through a field of mushrooms. Shoot every part of it to clear the wave.",
@@ -406,6 +425,11 @@ const GUIDES = {
         art: { colors: {"A":"#ff9a3c","B":"#ffffff"}, frames: [
           "...AA|..AAAA|.AABAAA|.AAAAAAB|AAAAAAA|.A.A.A|A.A.A.A|",
           "...AA|..AAAA|.AABAAA|.AAAAAAB|AAAAAAA|A.A.A.A|.A.A.A|",
+        ] } },
+      { name: "SPORE GNAT", pts: "5   FROM WAVE 3", scale: 3, lines: ["TINY MINIONS THAT HATCH FROM A MUSHROOM IN A CLOUD AND FLUTTER DOWN AT YOU. ONE HIT EACH. THEY CHARGE SEEDSHOT TOO."],
+        art: { colors: {"A":"#ffe14f","B":"#ff4f9a"}, frames: [
+          "A....A|.A..A|..BB|.BBBB|..BB",
+          "|AA..AA|..BB|.BBBB|..BB",
         ] } },
       { name: "SCORPION", pts: "1000", lines: ["FROM WAVE 3. CREEPS ACROSS THE TOP AND POISONS EVERY MUSHROOM IT PASSES. A KILL CHARGES SEEDSHOT."],
         art: { colors: {"A":"#ffe14f","B":"#ff4f9a"}, frames: [
@@ -492,6 +516,19 @@ const GUIDES = {
     ] },
   ],
   "dusk-defender": [
+    { title: "SHOP & RANK", text: [
+      "#MOONGLASS",
+      "Everything you score earns Moonglass: 1 for every 40 points, plus extra for clean waves, mini-bosses, the Gloam Mother, good accuracy and a 300 comet hit. Nothing drops it: you earn it by playing.",
+      "It is saved at the end of every wave and at game over, so dying never loses it.",
+      "#THE MOON FOUNDRY",
+      "Tap SHOP on the title or game-over screen. Tap an upgrade once to see it, again to buy it. Upgrades last forever.",
+      "CHARMS are items: buy one once, then equip it (tap it). One at a time, two from Watch Rank 10.",
+      "#WATCH RANK",
+      "Every kill also fills your Watch Rank, which never goes down. It unlocks charms (rank 2), warp starts (rank 4, 15, 20), new boon cards (6), Starfall for slot 1 (8) and Dusk Clock for slot 2 (12).",
+      "WARP START begins a game at wave 6, 11 or 16 with bonus points, rank 1, a turret and a free boon card. Each needs its rank and a best wave that high.",
+      "#BOON CARDS",
+      "Kills fill your level (LV, bottom right). Each level gives a card to pick from 3, opened only between waves. Boons last the whole game, even when you lose a life. You get one reroll per game.",
+    ] },
     { title: "HOW TO PLAY", text: [
       "#GOAL",
       "A swarm marches back and forth and creeps down toward the moon. Shoot every invader to clear the wave before they land.",
@@ -526,6 +563,11 @@ const GUIDES = {
         art: { colors: {"A":"#e0388a","B":"#ffe14f"}, frames: [
           "...AAAAAA|.AAAAAAAAAA|AAABBBBBBAAA|AAAAAAAAAAAA|.A.A.AA.A.A|.AAAAAAAAAA|..A..AA..A|.A...AA...A",
           "...AAAAAA|.AAAAAAAAAA|AAABBBBBBAAA|AAAAAAAAAAAA|.A.A.AA.A.A|.AAAAAAAAAA|..A..AA..A|...A.AA.A",
+        ] } },
+      { name: "DUSKLING", pts: "5   FROM WAVE 3", scale: 3, lines: ["TINY MINIONS THAT SPILL FROM THE SWARM IN FLOCKS AND FLUTTER DOWN AT YOU. ONE HIT EACH. THEY CHARGE MOONFALL TOO."],
+        art: { colors: {"A":"#ff5fa8","B":"#ffe14f"}, frames: [
+          "A....A|AA..AA|.ABBA|..AA|.A..A",
+          "|AA..AA|AABBAA|..AA|..AA",
         ] } },
       { name: "COURIER COMET", pts: "50-300", lines: ["STREAKS ACROSS THE TOP. HIT THE HEAD FOR POINTS, OR THE CAPSULE AT THE BACK FOR TWIN SHOT."],
         art: { colors: {"A":"#ffffff","B":"#ffd24f","C":"#ff5fa2"}, frames: [
@@ -677,6 +719,19 @@ const GUIDES = {
     ] },
   ],
   "vortex-vanguard": [
+    { title: "SHOP & RANK", text: [
+      "#FLUX",
+      "Everything you score earns Flux: 1 for every 150 points, plus extra for clean waves, rescues, no-dive clears and perfect bonus runs. Nothing drops it: you earn it by playing.",
+      "It is saved at the end of every wave and at game over, so losing a ship never loses it.",
+      "#THE HANGAR",
+      "Tap SHOP on the title or game-over screen. Tap an upgrade once to see it, again to buy it. Upgrades last forever.",
+      "CHARMS are items: buy one once, then equip it (tap it). One at a time, two from Pilot Rank 10.",
+      "#PILOT RANK",
+      "Every kill also fills your Pilot Rank, which never goes down. It unlocks charms (rank 2), warp starts (rank 4, 15, 20), new boon cards (6), Starbreaker for slot 1 (8) and Recall for slot 2 (12).",
+      "WARP START begins a game at wave 6, 10 or 16 with bonus points, rank 1, a wingmate and a free boon card. Each needs its rank and a best wave that high.",
+      "#BOON CARDS",
+      "Kills fill your level (LV, at the top). Each level gives a card to pick from 3, opened only between waves. Boons last the whole game, even when you lose a ship. You get one reroll per game.",
+    ] },
     { title: "HOW TO PLAY", text: [
       "#GOAL",
       "The swarm swirls out of the vortex and lines up in formation, then peels off to dive at you. Shoot them all to clear the wave.",
@@ -702,6 +757,11 @@ const GUIDES = {
       "From wave 5 Splitters burst into two diving Mites. From wave 9 Lancers take two hits, and from wave 13 Wardens take three. Up to 8 enemies dive at once.",
     ] },
     { title: "THE SWARM", cards: [
+      { name: "SWIRLET", pts: "30   FROM WAVE 2", scale: 3, lines: ["TINY MINIONS THAT STREAM OUT OF A VORTEX AND CIRCLE DOWN AT YOU. ONE HIT EACH. THEY CHARGE YOUR FAN TOO."],
+        art: { colors: {"A":"#4fd8ff"}, frames: [
+          "A.AA.A|.AAAA|AA..AA|.AAAA|A.AA.A",
+          ".A..A|AAAAAA|.A..A|AAAAAA|.A..A",
+        ] } },
       { name: "MITE", pts: "50 / 100", lines: ["THE FRONT ROWS. DIVES STRAIGHT AT YOU. DOUBLE POINTS WHEN SHOT DIVING."],
         art: { colors: {"A":"#2f6bff","B":"#4fd8ff","C":"#ffffff","D":"#b00020"}, frames: [
           "A.........A|AA..BBB..AA|.AABBBBBAA|..BCCCCCB|..BDBCBDB|...BBBBB|....B.B|...B...B",
