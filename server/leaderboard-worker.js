@@ -35,6 +35,7 @@ const GAMES = {
   "prism-pounder": { max: 5000000, maxRate: 200, grace: 10000 },
   "vortex-vanguard": { max: 5000000, maxRate: 500, grace: 15000 },
   "meteor-mayhem": { max: 5000000, maxRate: 300, grace: 5000 },
+  "lantern-lair": { max: 5000000, maxRate: 400, grace: 10000 },
   "turf-thunder": { max: 5000000, maxRate: 800, grace: 20000, shelved: true },
   "burrow-bound": { max: 5000000, maxRate: 200, grace: 5000, shelved: true },
 };
@@ -67,6 +68,11 @@ const ACHIEVEMENTS = {
     bronze: [20000, 0], silver: [80000, 0], gold: [200000, 0],
     rescue: [1000, 30], wingmates: [2000, 60], perfect: [3000, 60], clean: [1000, 20], wave12: [20000, 400],
     fanfare: [1000, 10], chain: [500, 5], streak3: [3000, 60], streak5: [6000, 120], wave20: [40000, 600]
+  },
+  "lantern-lair": {
+    bronze: [5000, 0], silver: [20000, 0], gold: [60000, 0],
+    matron: [3000, 60], unsinged: [100, 10], outflank: [300, 60], elite: [300, 40], level10: [2000, 120],
+    wildfire: [200, 20], hoarder: [1000, 120], streak3: [500, 40], streak5: [1000, 80], room20: [15000, 600],
   },
   "turf-thunder": {
     bronze: [20000, 0], silver: [75000, 0], gold: [200000, 0],

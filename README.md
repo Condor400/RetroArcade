@@ -12,6 +12,7 @@ games/                one self-contained .html file per game
   dusk-defender.html  Dusk Defender: hold the moon against a marching swarm, mini-bosses and the Gloam Mother
   vortex-vanguard.html Vortex Vanguard: break a diving swarm, dodge snare beams, win back wingmates
   meteor-mayhem.html  Meteor Mayhem: spin, thrust and shatter drifting meteors while dodging alien raiders
+  lantern-lair.html   Lantern Lair: top-down crypt shooter with level-up boons, the Ember Forge and Ranger Rank
 _shelved/             games taken offline for now (GitHub Pages doesn't serve folders starting with _)
   burrow-bound.html   Burrow Bound (Frogger-style)
   turf-thunder.html   Turf Thunder (football)
