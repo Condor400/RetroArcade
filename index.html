@@ -721,7 +721,7 @@ async function ensureProfile() {
     body: JSON.stringify({ name: player, avatar: (Math.random() * AVATARS.length) | 0, color: (Math.random() * AVATAR_COLORS.length) | 0 }) });
   if (r.status === 200 && r.body && r.body.id) {
     profile = { id: r.body.id, key: r.body.key, name: r.body.name, code: r.body.code, avatar: r.body.avatar, color: r.body.color };
-    saveProfile(); profileIssue = ""; showCode = true;
+    saveProfile(); profileIssue = "";
     say("PROFILE MADE! SAVE YOUR RECOVERY CODE", 4);
   } else if (r.status === 409) profileIssue = "taken";
 }
@@ -789,7 +789,8 @@ async function copyCode() {
 
 // ---------- profile screen ----------
 // viewing: null = mine, or { id, name, data, status } for a friend from the world board
-let viewing = null, ptab = 0, pScroll = 0, pick = null, showCode = false;
+// ptab: 0 trophies, 1 achievements, 2 profile settings (opened by tapping your own avatar)
+let viewing = null, ptab = 0, pScroll = 0, pick = null, codeOpen = false;
 const P_TOP = 66, P_BOTTOM = 222;
 function openProfile(other) {
   pBack = screen === "profile" ? pBack : screen;
@@ -809,10 +810,14 @@ async function loadFriend() {
   } catch (e) { v.status = "offline"; }
 }
 function closeProfile() { screen = pBack === "profile" ? "list" : pBack; viewing = null; refreshScores(); sfx.back(); }
-const pTabs = () => viewing ? ["TROPHIES", "ACHIEVEMENTS"] : ["TROPHIES", "ACHIEVEMENTS", "ME"];
+const pTabs = () => ["TROPHIES", "ACHIEVEMENTS"];
+function openSettings() {
+  if (viewing || ptab === 2) return;
+  ptab = 2; pScroll = 0; pick = null; codeOpen = false; sfx.open();
+}
 function setPTab(t) {
   const n = pTabs().length;
-  t = (t + n) % n;
+  t = ptab === 2 ? clamp(t, 0, n - 1) : (t + n) % n;
   if (t === ptab) return;
   ptab = t; pScroll = 0; pick = null; sfx.tab();
 }
@@ -867,6 +872,12 @@ function drawProfile(p) {
   // header: avatar, initials, totals
   panel(12, 13, 36, 36, "#000"); frameRect(12, 13, 36, 36, accent);
   drawSprite(avatarSprite(pr.avatar, pr.color), 14, 15, 4);
+  if (!viewing) {                                // a little gear: tap your avatar for settings
+    const gx = 41, gy = 42, on = ptab === 2 || Math.floor(time * 1.5) % 2 === 0;
+    ctx.fillStyle = "#000"; ctx.fillRect(gx - 1, gy - 1, 7, 7);
+    ctx.fillStyle = on ? "#ffffff" : accent;
+    for (const [x, y] of [[2,0],[0,1],[1,1],[2,1],[3,1],[4,1],[1,2],[3,2],[0,3],[1,3],[2,3],[3,3],[4,3],[2,4]]) ctx.fillRect(gx + x, gy + y, 1, 1);
+  }
   text(pr.name, 56, 14, accent, 3);
   let plays = 0, got = 0;
   for (const g of GAMES) { const s = pr.stats[g.id]; if (s) plays += s.plays; got += Object.keys(pr.unlocks(g)).filter(id => g.awards.some(a => a.id === id)).length; }
@@ -886,7 +897,7 @@ function drawProfile(p) {
   else drawMe(accent);
 
   button(12, 230, 72, 18, "< BACK", "#cccccc", false);
-  if (!viewing) button(92, 230, 136, 18, profile ? "RECOVERY CODE" : "MAKE PROFILE", accent, false);
+  if (!viewing && ptab !== 2) button(92, 230, 136, 18, profile ? "PROFILE SETTINGS" : "MAKE PROFILE", accent, false);
 }
 
 // relic pedestals and the trophy shelf
@@ -974,10 +985,11 @@ function drawAllAwards(pr) {
 }
 
 // my look, my recovery code, and ways in on a new device
-const AV_Y = P_TOP + 12, COL_Y = P_TOP + 66, CODE_Y = P_TOP + 92;
+const AV_Y = P_TOP + 22, COL_Y = P_TOP + 77, CODE_Y = P_TOP + 94;
 const avX = i => 22 + (i % 8) * 25, avY = i => AV_Y + Math.floor(i / 8) * 24;
 const colX = i => 18 + i * 17;
 function drawMe(accent) {
+  text("PROFILE SETTINGS", W / 2, P_TOP + 3, "#ffffff", 1, "center");
   if (!LEADERBOARD_URL) { text("THE WORLD BOARD ISN'T SET UP", W / 2, P_TOP + 60, "#cccccc", 1, "center"); return; }
   if (!profile) {
     text(player ? "NO PROFILE ON THIS DEVICE YET" : "YOU HAVEN'T PICKED INITIALS YET", W / 2, P_TOP + 20, "#ffffff", 1, "center");
@@ -988,7 +1000,8 @@ function drawMe(accent) {
     text("RECOVERY CODE TO USE THE SAME PROFILE HERE", W / 2, P_TOP + 112, "#888888", 1, "center");
     return;
   }
-  text("AVATAR", 14, P_TOP + 3, "#ffd23f");
+  button(170, P_TOP + 1, 56, 9, "INITIALS", accent, false);
+  text("AVATAR", 14, P_TOP + 12, "#ffd23f");
   AVATARS.forEach((_, i) => {
     const x = avX(i), y = avY(i);
     drawSprite(avatarSprite(i, profile.color), x - 8, y, 2);
@@ -999,27 +1012,31 @@ function drawMe(accent) {
     ctx.fillStyle = c; ctx.fillRect(colX(i), COL_Y, 13, 9);
     if (i === profile.color) frameRect(colX(i) - 2, COL_Y - 2, 17, 13, "#ffffff");
   });
-  text("RECOVERY CODE", 14, CODE_Y, "#ffd23f");
-  if (showCode) text(profile.code || "NOT ON THIS DEVICE", W / 2, CODE_Y + 11, "#ffffff", profile.code ? 2 : 1, "center");
-  else text("TAP TO SHOW", W / 2, CODE_Y + 13, "#888888", 1, "center");
-  if (profileIssue === "signedout") {
-    text("THIS DEVICE IS SIGNED OUT. TAP USE CODE", W / 2, CODE_Y + 26, "#ff4f4f", 1, "center");
-    text("AND TYPE YOUR CODE. WAITING SCORES GO UP.", W / 2, CODE_Y + 34, "#ff4f4f", 1, "center");
+  // recovery code: one bar that opens to show the code and its buttons (starts closed)
+  const out = profileIssue === "signedout";
+  frameRect(12, CODE_Y, W - 24, 12, out ? "#ff4f4f" : "#ffd23f");
+  text("RECOVERY CODE" + (out ? "  SIGNED OUT" : ""), 17, CODE_Y + 4, out ? "#ff4f4f" : "#ffd23f");
+  text(codeOpen ? "-" : "+", W - 17, CODE_Y + 4, "#ffffff", 1, "right");
+  if (!codeOpen) return;
+  text(profile.code || "NOT ON THIS DEVICE", W / 2, CODE_Y + 17, "#ffffff", profile.code ? 2 : 1, "center");
+  if (out) {
+    text("THIS DEVICE IS SIGNED OUT. TAP USE CODE", W / 2, CODE_Y + 31, "#ff4f4f", 1, "center");
+    text("AND TYPE YOUR CODE. WAITING SCORES GO UP.", W / 2, CODE_Y + 39, "#ff4f4f", 1, "center");
   } else {
-    text("TYPE IT ON YOUR IPAD OR ANOTHER PHONE TO", W / 2, CODE_Y + 26, "#888888", 1, "center");
-    text("PLAY AS THIS PROFILE THERE TOO. KEEP IT SAFE.", W / 2, CODE_Y + 34, "#888888", 1, "center");
+    text("TYPE IT ON YOUR IPAD OR ANOTHER PHONE TO", W / 2, CODE_Y + 31, "#888888", 1, "center");
+    text("PLAY AS THIS PROFILE THERE TOO. KEEP IT SAFE.", W / 2, CODE_Y + 39, "#888888", 1, "center");
   }
-  button(14, CODE_Y + 44, 66, 12, "COPY CODE", accent, false);
-  button(87, CODE_Y + 44, 66, 12, "INITIALS", accent, false);
-  button(160, CODE_Y + 44, 66, 12, "USE CODE", profileIssue === "signedout" ? "#ff4f4f" : "#cccccc", false);
+  button(30, CODE_Y + 48, 84, 12, "COPY CODE", accent, false);
+  button(126, CODE_Y + 48, 84, 12, "USE CODE", out ? "#ff4f4f" : "#cccccc", false);
 }
 
 function profileTap(q) {
-  if ((q.y < 18 && q.x < 26) || inBox(q, 8, 226, 80, 30)) { closeProfile(); return; }
-  if (!viewing && inBox(q, 88, 226, 152, 30)) {
-    if (!profile) { ptab = 2; return; }
-    ptab = 2; showCode = true; sfx.tab(); return;
+  if ((q.y < 18 && q.x < 26) || inBox(q, 8, 226, 80, 30)) {
+    if (ptab === 2) { ptab = 0; sfx.back(); } else closeProfile();   // settings: back to the trophies
+    return;
   }
+  if (!viewing && ptab !== 2 && inBox(q, 88, 226, 152, 30)) { openSettings(); return; }
+  if (!viewing && inBox(q, 10, 11, 40, 38)) { openSettings(); return; }
   const tabs = pTabs(), tw = Math.floor((W - 24 - (tabs.length - 1) * 4) / tabs.length);
   if (q.y >= 50 && q.y < 64) { const i = Math.floor((q.x - 12) / (tw + 4)); if (i >= 0 && i < tabs.length) setPTab(i); return; }
   const pr = shownProfile();
@@ -1037,10 +1054,10 @@ function profileTap(q) {
     }
     for (let i = 0; i < AVATARS.length; i++) if (Math.abs(q.x - avX(i)) < 12 && q.y >= avY(i) - 3 && q.y < avY(i) + 19) { setLook(i, profile.color); sfx.move(); return; }
     for (let i = 0; i < AVATAR_COLORS.length; i++) if (inBox(q, colX(i) - 2, COL_Y - 3, 17, 15)) { setLook(profile.avatar, i); sfx.move(); return; }
-    if (inBox(q, 8, CODE_Y + 6, W - 16, 18)) { showCode = !showCode; sfx.tab(); return; }
-    if (inBox(q, 12, CODE_Y + 42, 70, 16)) { showCode = true; copyCode(); return; }
-    if (inBox(q, 85, CODE_Y + 42, 70, 16)) { openName(); return; }
-    if (inBox(q, 158, CODE_Y + 42, 70, 16)) { restoreProfile(); return; }
+    if (inBox(q, 166, P_TOP - 1, 64, 13)) { openName(); return; }
+    if (inBox(q, 10, CODE_Y - 2, W - 20, 16)) { codeOpen = !codeOpen; sfx.tab(); return; }
+    if (codeOpen && inBox(q, 28, CODE_Y + 46, 88, 16)) { copyCode(); return; }
+    if (codeOpen && inBox(q, 124, CODE_Y + 46, 88, 16)) { restoreProfile(); return; }
   }
 }
 
@@ -1520,7 +1537,8 @@ window.addEventListener("keydown", e => {
   }
   if (c === "KeyM") { toggleMute(); return; }
   if (screen === "profile") {
-    if (c === "Escape" || c === "Backspace" || c === "KeyP") closeProfile();
+    if (c === "Escape" || c === "Backspace" || c === "KeyP") { if (ptab === 2) ptab = 0; else closeProfile(); }
+    else if (c === "KeyE") openSettings();
     else if (c === "ArrowLeft" || c === "KeyA") setPTab(ptab - 1);
     else if (c === "ArrowRight" || c === "KeyD") setPTab(ptab + 1);
     else if (c === "ArrowUp" || c === "KeyW") pScroll = clamp(pScroll - 16, 0, maxPScroll());
