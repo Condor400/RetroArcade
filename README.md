@@ -18,8 +18,8 @@ _shelved/             games taken offline for now (GitHub Pages doesn't serve fo
   turf-thunder.html   Turf Thunder (football)
 tools/
   sync-guides.js      copies each game's HOW TO PLAY pages and sprites into the hub
-  save-editor.html    edit or erase your own scores, achievements, shop data and world board entries
-                      (hub: profile > PROFILE SETTINGS > SAVE EDITOR, shown only for EDITOR_PROFILES in index.html)
+  save-editor.html    edit or erase your own scores, achievements, shop data and world board entries; send gifts
+                      (open tools/save-editor.html directly; Connor keeps it as its own Home Screen app)
 scriptable/           Scriptable launcher that opens the hub on iPhone/iPad
 server/               the shared world high-score board (Cloudflare Worker + D1)
   leaderboard-worker.js
