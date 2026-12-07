@@ -500,6 +500,12 @@ const PROG = {
   warp: [{ wave: 6, rank: 4, best: 10, bonus: 3000 }, { wave: 11, rank: 15, best: 15, bonus: 8000 }, { wave: 16, rank: 20, best: 20, bonus: 16000 }],
 };
 const FEAT_WAVE = 3, FEAT_CLEAN = 8, FEAT_SPIDER = 3, FEAT_SCORP = 5, FEAT_MUSH = [100, 5];   // Spore Dust for feats
+// boons are given automatically mid-play (no card screen: the critters keep coming between waves)
+const BOON_SLOW_IDS = ["double", "fast"];      // fire rate and shots on screen: rarer early on
+const BOON_SLOW_START = 0.2;                   // their chance at wave 1 (x normal weight)
+const BOON_SLOW_FULL_WAVE = 8;                 // wave where they reach normal weight
+const BOON_SHOW_SECS = 3;                      // how long the boon banner stays up
+const BOON_GAP_SECS = 1.2;                     // gap between two boons earned at once
 const FIRE_ARM_SECS = 8;                       // Wildfire: how long the next shot stays lit
 const HEDGE_SECS = 10, HEDGE_RECHARGE = 30, HEDGE_HP = 8;
 // ----- Spore Gnats: tiny 6 px minions that hatch from mushrooms in clouds -----
@@ -613,7 +619,7 @@ const prRank = () => prRankInfo().rank;
 function prUnlocks() {
   const u = [{ rank: PR_CHARM_RANK, text: "CHARMS FOR SALE" }];
   PROG.warp.forEach(w => u.push({ rank: w.rank, text: "WARP START: " + PROG.unit + " " + w.wave }));
-  u.push({ rank: PR_BOON_RANK, text: "2 NEW BOON CARDS" }, { rank: PR_ALT1_RANK, text: PROG.slot1[1].name + " (SLOT 1)" },
+  u.push({ rank: PR_BOON_RANK, text: "2 NEW BOONS" }, { rank: PR_ALT1_RANK, text: PROG.slot1[1].name + " (SLOT 1)" },
     { rank: PR_SOCKET2_RANK, text: "SECOND CHARM SOCKET" }, { rank: PR_ALT2_RANK, text: PROG.slot2[1].name + " (SLOT 2)" });
   return u.sort((a, b) => a.rank - b.rank);
 }
@@ -635,7 +641,7 @@ function prStart() {
   prRun = { boons: {}, charms: prShop.eq.slice(0, prSockets()), s1: prShop.s1, s2: prShop.s2, feat: 0, banked: 0, bonus: 0, xp: 0, level: 1, lvXP: 0, pending: 0, rerolls: 1, lvFlash: 0 };
   if (prRank() < PR_ALT1_RANK) prRun.s1 = PROG.slot1[0].id;
   if (prRank() < PR_ALT2_RANK) prRun.s2 = PROG.slot2[0].id;
-  prChoice = null; prShopOpen = false; prLastGain = 0;
+  prChoice = null; prShopOpen = false; prLastGain = 0; prBoonShow = null; prBoonGap = 0.8;
   if (prResuming) { prResuming = false; return null; }
   const w = prShop.warp > 0 ? PROG.warp[prShop.warp - 1] : null;
   if (!w || !prWarpOpen(w)) return null;
@@ -668,19 +674,33 @@ function prBank() {
 }
 function prWaveReached(w) { if (w > prBest) { prBest = w; prSave(); } }
 function prGameOver(w) { prWaveReached(w); prBank(); prLastGain = prRun.banked; }
-// between waves: true while boon cards are open (the game waits)
-function prCardsBlock() {
-  if (prChoice) return true;
-  if (prRun.pending > 0) { prOpenCards(); return !!prChoice; }
-  return false;
+// Spore Storm gives boons automatically during play, so nothing waits between waves
+function prCardsBlock() { return false; }
+// give one random boon right now and show it in a banner (the game keeps running)
+let prBoonShow = null, prBoonGap = 0;
+function prGrant() {
+  const b = prRoll(1)[0];
+  prRun.pending--;
+  if (!b) { prRun.pending = 0; return; }
+  prRun.boons[b.id] = bl(b.id) + 1;
+  if (b.take) b.take();
+  prBoonShow = { b, lv: bl(b.id), t: BOON_SHOW_SECS };
+  prBoonGap = BOON_GAP_SECS;
+  menuBeep(990, 0.08); menuBeep(1480, 0.12);
 }
-function prRoll() {
+// a boon's chance weight: its rarity, times the early-game brake on fire-power boons
+function prWeight(b) {
+  let w = PR_RARITY[b.rar].w;
+  if (BOON_SLOW_IDS.includes(b.id)) w *= BOON_SLOW_START + (1 - BOON_SLOW_START) * clamp((wave - 1) / (BOON_SLOW_FULL_WAVE - 1), 0, 1);
+  return w;
+}
+function prRoll(n = 3) {
   const pool = PROG.boons.filter(b => bl(b.id) < b.max && (!b.rank || prRank() >= b.rank) && (!b.ok || b.ok()));
   const out = [];
-  while (out.length < 3 && pool.length) {
-    let tot = 0; for (const b of pool) tot += PR_RARITY[b.rar].w;
+  while (out.length < n && pool.length) {
+    let tot = 0; for (const b of pool) tot += prWeight(b);
     let r = Math.random() * tot, k = 0;
-    for (; k < pool.length - 1; k++) { r -= PR_RARITY[pool[k].rar].w; if (r < 0) break; }
+    for (; k < pool.length - 1; k++) { r -= prWeight(pool[k]); if (r < 0) break; }
     out.push(pool.splice(k, 1)[0]);
   }
   return out;
@@ -705,6 +725,9 @@ function prReroll() {
 }
 function prUpdate(dt) {
   if (prChoice) prChoice.t += dt;
+  if (prBoonShow && (prBoonShow.t -= dt) <= 0) prBoonShow = null;
+  if (prBoonGap > 0) prBoonGap -= dt;
+  if (state === "play" && prRun.pending > 0 && prBoonGap <= 0) prGrant();
   if (prMsgT > 0) prMsgT -= dt;
   if (prRun.lvFlash > 0) prRun.lvFlash -= dt;
 }
@@ -763,7 +786,7 @@ function prCycleWarp() {
   const k = opts.indexOf(prShop.warp);
   prShop.warp = opts[(k + 1) % opts.length]; prSave(); menuBeep(880);
   const w = PROG.warp[prShop.warp - 1];
-  prSay(w ? "START AT " + PROG.unit + " " + w.wave : "START AT " + PROG.unit + " 1", w ? "+" + w.bonus + " POINTS AND A BOON CARD" : "");
+  prSay(w ? "START AT " + PROG.unit + " " + w.wave : "START AT " + PROG.unit + " 1", w ? "+" + w.bonus + " POINTS AND A BOON" : "");
 }
 const prWarpLabel = () => { const w = prShop.warp > 0 && prWarpOpen(PROG.warp[prShop.warp - 1]) ? PROG.warp[prShop.warp - 1] : null; return PROG.unit + " " + (w ? w.wave : 1); };
 function prOpenShop() { prShopOpen = true; prSel = -1; prMsgT = 0; state = "title"; menuBeep(880); if (PROG.onShop) PROG.onShop(); }
@@ -904,8 +927,21 @@ function prDrawShop() {
   text("PLAY", PR_GO.x + PR_GO.w / 2, PR_GO.y + 6, "#ffd23f", 1, "center");
 }
 // call at the end of the game's draw()
+// the boon banner: a small strip under the HUD that fades out, the game never stops for it
+function prDrawBoon() {
+  const s = prBoonShow, b = s.b, rar = PR_RARITY[b.rar];
+  const a = 0.85 * clamp(Math.min(s.t, BOON_SHOW_SECS - s.t) * 4, 0, 1);
+  ctx.save(); ctx.globalAlpha = a;
+  prBox(20, 12, 200, 26, "#0c0c14", rar.col);
+  ctx.fillStyle = "#08080c"; ctx.fillRect(23, 15, 20, 20);
+  prIcon(b.icon, 33, 25, b.col || rar.col, 2);
+  text("BOON: " + b.name + (s.lv > 1 ? " LV" + s.lv : ""), 48, 17, "#ffd23f");
+  text(b.lines.join(" "), 48, 27, "#c8c0d8");
+  ctx.restore();
+}
 function prDraw(ready) {
   if (state === "play" || state === "dying") prDrawLv();
+  if (prBoonShow && (state === "play" || state === "dying")) prDrawBoon();
   if (prChoice) { prDrawCards(); return; }
   if (state === "title" && prShopOpen) { prDrawShop(); return; }
   if ((state === "title" || state === "gameover") && ready) {
@@ -2341,10 +2377,10 @@ const MENU = {
       "Tap SHOP on the title or game-over screen. Tap an upgrade once to see it, again to buy it. Upgrades last forever.",
       "CHARMS are items: buy one once, then equip it (tap it). One at a time, two from Grove Rank 10.",
       "#GROVE RANK",
-      "Every kill also fills your Grove Rank, which never goes down. It unlocks charms (rank 2), warp starts (rank 4, 15, 20), new boon cards (6), Wildfire for slot 1 (8) and Hedge for slot 2 (12).",
-      "WARP START begins a game at wave 6, 11 or 16 with bonus points, rank 1 and a free boon card. Each needs its rank and a best wave that high.",
-      "#BOON CARDS",
-      "Kills fill your level (LV, at the top). Each level gives a card to pick from 3, opened only between waves. Boons last the whole game, even when you lose a life. You get one reroll per game.",
+      "Every kill also fills your Grove Rank, which never goes down. It unlocks charms (rank 2), warp starts (rank 4, 15, 20), new boons (6), Wildfire for slot 1 (8) and Hedge for slot 2 (12).",
+      "WARP START begins a game at wave 6, 11 or 16 with bonus points, rank 1 and a free boon. Each needs its rank and a best wave that high.",
+      "#BOONS",
+      "Kills fill your level (LV, at the top). Each level gives you a random boon right away, shown at the top without stopping the game. Boons last the whole game, even when you lose a life. Faster shots and an extra shot on screen are rare in early waves.",
     ] },
     { title: "HOW TO PLAY", text: [
       "#GOAL",
