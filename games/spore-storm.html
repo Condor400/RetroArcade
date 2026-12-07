@@ -40,7 +40,7 @@ const ZONE_TOP = ROWS - ZONE_ROWS;
 const FLEA_ZONE_MUSH = 7;                    // a flea drops when your zone has fewer mushrooms than this
 const SENS = 1.3;                            // touch drag sensitivity
 const BULLET_SPEED = 440;                    // px per second
-const EXTRA_LIFE_EVERY = 12000;
+const EXTRA_LIFE_EVERY = 0;                    // points per extra life; 0 = none (Connor, 2026-12-07: lives come from the shop and the Second Wind card; was 12000)
 // tougher waves for touch players
 const ARMOR_WAVE = 9;                        // from this wave every 4th body part has a shell: 2 hits, 20 points
 const LONGER_EVERY = 8, LONGER_BY = 2, LONGER_MAX = 6;   // the crawler grows 2 parts every 8 waves, up to 6 more
@@ -387,7 +387,7 @@ const ACHIEVEMENTS = [
   {id:"clean", name:"CLEAN PATCH", desc:"CLEAR A WAVE WITHOUT LOSING A LIFE"},
   {id:"wave10", name:"DEEP WOODS", desc:"REACH WAVE 10"},
   {id:"spores", name:"WEED WHACKER", desc:"BLAST 500 MUSHROOMS IN ONE GAME"},
-  {id:"extra", name:"SECOND WIND", desc:"EARN AN EXTRA LIFE"},
+  {id:"extra", name:"SECOND WIND", desc:"TAKE THE SECOND WIND CARD"},
   {id:"seedstorm", name:"SEED STORM", desc:"DESTROY 10 CRAWLER PARTS DURING ONE SEEDSHOT"},
   {id:"frenzy", name:"BUG FRENZY", desc:"DESTROY 6 CRAWLER PARTS WITHIN 2 SECONDS"},
   {id:"streak3", name:"GREEN THUMB", desc:"CLEAR 3 WAVES IN A ROW WITHOUT LOSING A LIFE"},
@@ -488,7 +488,7 @@ const PROG = {
     { id: "mower",  name: "MOWER",         lines: ["CLEAR YOUR ZONE", "SPIDER EATS MORE"], max: 2, rar: 0, icon: "leaf", take: () => mowZone() },
     { id: "sense",  name: "SPIDER SENSE",  lines: ["SPIDER POINTS", "X1.5"],         max: 1, rar: 1, icon: "web" },
     { id: "fast",   name: "FAST SAP",      lines: ["SHOTS 8%", "FASTER"],             max: 3, rar: 0, icon: "bolt" },
-    { id: "wind",   name: "SECOND WIND",   lines: ["+1 LIFE"],                        max: 2, rar: 2, icon: "heart", take: () => { lives = Math.min(lives + 1, 6); }, ok: () => lives < 6 },
+    { id: "wind",   name: "SECOND WIND",   lines: ["+1 LIFE"],                        max: 2, rar: 2, icon: "heart", take: () => { lives = Math.min(lives + 1, 6); unlock("extra"); }, ok: () => lives < 6 },
     { id: "pollen", name: "POLLEN BOMB",   lines: ["A BROKEN SHELL", "KILLS CRITTERS"], max: 1, rar: 2, rank: 6, icon: "spark" },
     { id: "tidy",   name: "TIDY FIELD",    lines: ["+10 PER EMPTY", "ZONE ROW"],      max: 1, rar: 1, rank: 6, icon: "coin" },
   ],
@@ -1047,7 +1047,7 @@ function addScore(n) {
   score += n;
   if (score > hi) hi = score;
   checkBadges(score);
-  if (score >= nextLife) {
+  if (EXTRA_LIFE_EVERY > 0 && score >= nextLife) {
     nextLife += EXTRA_LIFE_EVERY;
     lives = Math.min(lives + 1, 6);
     sfx.life();
@@ -1454,7 +1454,7 @@ function startGame() {
   for (let i = tr("wings") >= 5 ? 2 : tr("wings") >= 2 ? 1 : 0; i > 0; i--) addBuddyQuiet();
   if (warp) {                                        // warp start: later wave, bonus points, rank 1, a Sporeling
     wave = warp.wave; score = warp.bonus; hi = Math.max(hi, score); rank = 1;
-    nextLife = (Math.floor(score / EXTRA_LIFE_EVERY) + 1) * EXTRA_LIFE_EVERY;
+    if (EXTRA_LIFE_EVERY > 0) nextLife = (Math.floor(score / EXTRA_LIFE_EVERY) + 1) * EXTRA_LIFE_EVERY;
     if (buddies.length < buddyMax()) addBuddyQuiet();
   }
   spawnWave();
@@ -2336,7 +2336,6 @@ const MENU = {
       "Mushrooms block your shots and steer the bug. Clear a lane near the bottom so you can shoot straight up.",
       "A bug that sits in your zone too long calls new heads in from the sides.",
       "When you lose a life, damaged and poisoned mushrooms are restored for 5 points each.",
-      "Extra life every 12000 points (up to 6).",
       "From wave 9 some body parts wear a shell and take two hits, and every 8 waves the crawler grows longer.",
     ] },
     { title: "THE CRAWLER", cards: [
