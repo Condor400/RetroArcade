@@ -172,7 +172,7 @@ const ALL_GAMES = [
       { id: "capsules", name: "FULL SPECTRUM", desc: "CATCH ALL 5 CAPSULE TYPES IN ONE GAME" },
       { id: "creep", name: "WALL STOPPER", desc: "SHATTER A CREEPING WALL" },
       { id: "level8", name: "GEODE DIVER", desc: "REACH LEVEL 8" },
-      { id: "beambreak", name: "BEAM BREAKER", desc: "BREAK 12 CRYSTALS WITH ONE PRISM BEAM" },
+      { id: "beambreak", name: "SPARK SWARM", desc: "HAVE 8 SPARKS IN PLAY AT ONCE" },
       { id: "facet", name: "FIRST FACET", desc: "BUY AN UPGRADE AT THE CUTTER'S BENCH, THEN CLEAR A LEVEL" },
       { id: "mastercut", name: "MASTER CUTTER", desc: "MAX EVERY CUTTER'S BENCH UPGRADE, THEN CLEAR A LEVEL" },
     ],
@@ -657,7 +657,7 @@ const GUIDES = {
       "#CONTROLS",
       "Drag on the touchpad to slide the deflector. It follows your finger but never sits under it.",
       "Hold a finger down to launch the spark. It also launches by itself after a few seconds.",
-      "The two small slots are your abilities: 1 PRISM BEAM and 2 LIGHT NET. With ONE PAD they sit along the top of the pad once charged. Tap one to use it.",
+      "The two small slots are your abilities: 1 SPARK FAN and 2 LIGHT NET. With ONE PAD they sit along the top of the pad once charged. Tap one to use it.",
       "Keyboard: arrows or A/D, Space launches, 1 and 2 use the abilities, P pauses, Esc opens this menu, M mutes.",
       "#SCORING",
       "Points are multiplied by the sparks in play, up to x3. Each level clear is worth 500 per level (up to 5000).",
@@ -719,9 +719,9 @@ const GUIDES = {
         ] } },
     ] },
     { title: "ABILITIES", cards: [
-      { name: "1  PRISM BEAM", pts: "1 CHARGE PER 40 CRYSTALS", scale: 3, lines: ["A BEAM FROM THE DEFLECTOR CHEWS UP THE 3 COLUMNS ABOVE IT. OBSIDIAN STOPS IT. HOLD UP TO 2. YOU START WITH 1."],
+      { name: "1  SPARK FAN", pts: "1 CHARGE PER 30 CRYSTALS", scale: 3, lines: ["THREE NEW SPARKS FAN OUT FROM THE DEFLECTOR, UP TO 8 IN PLAY. MORE SPARKS, BIGGER MULTIPLIER. HOLD UP TO 2. YOU START WITH 1."],
         art: { colors: {"A":"#ffffff","B":"#9ff0ff"}, frames: [
-          "..AAA|..ABA|..ABA|..ABA|..ABA|.BBBBB|BBBBBBB",
+          "A..A..A|.A.A.A|..A.A|||.BBBBB|BBBBBBB",
         ] } },
       { name: "2  LIGHT NET", pts: "8 SECONDS   RECHARGES IN 30", scale: 3, lines: ["A NET UNDER THE DEFLECTOR BOUNCES BACK EVERY SPARK THAT REACHES IT."],
         art: { colors: {"A":"#9ff0ff","B":"#ffffff"}, frames: [

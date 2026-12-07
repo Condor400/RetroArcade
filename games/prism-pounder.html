@@ -47,7 +47,7 @@ const SPEED_PER_LEVEL = 8;                   // added each level
 const SPEED_LEVEL_CAP = 190;                 // highest base speed
 const SPEED_BOOST = 0.12;                    // each speed-up step (+12%)
 const SPEED_MAX = 290;                       // absolute cap
-const MAX_SPARKS = 6;
+const MAX_SPARKS = 8;                        // sparks in play at once (was 6; more multi-spark since 2026-12-07)
 const CAPSULE_CHANCE = 0.11;                 // chance a broken crystal drops a capsule
 const CAPSULE_FALL = 62;                     // px/s
 const WIDE_SECS = 15, SLOW_SECS = 10, PIERCE_SECS = 6, SLOW_FACTOR = 0.65;
@@ -365,7 +365,7 @@ const ACHIEVEMENTS = [
   {id:"capsules", name:"FULL SPECTRUM", desc:"CATCH ALL 5 CAPSULE TYPES IN ONE GAME"},
   {id:"creep", name:"WALL STOPPER", desc:"SHATTER A CREEPING WALL"},
   {id:"level8", name:"GEODE DIVER", desc:"REACH LEVEL 8"},
-  {id:"beambreak", name:"BEAM BREAKER", desc:"BREAK 12 CRYSTALS WITH ONE PRISM BEAM"},
+  {id:"beambreak", name:"SPARK SWARM", desc:"HAVE 8 SPARKS IN PLAY AT ONCE"},
   {id:"facet", name:"FIRST FACET", desc:"BUY AN UPGRADE AT THE CUTTER'S BENCH, THEN CLEAR A LEVEL"},
   {id:"mastercut", name:"MASTER CUTTER", desc:"MAX EVERY CUTTER'S BENCH UPGRADE, THEN CLEAR A LEVEL"},
 ];
@@ -472,10 +472,11 @@ const CAPSULES = {
 };
 
 // ---------- abilities, focus rank and Guard Prisms ----------
-const BEAM_BREAKS = 40;                      // crystals broken to charge one Prism Beam
-const BEAM_MAX = 2, BEAM_START = 1;          // charges you can hold / start with
-const BEAM_SECS = 0.6, BEAM_TICKS = 5;       // the beam burns this long, chewing up its columns this many times
-const BEAM_HALF = 24;                        // half width in px: 3 columns of crystals
+// slot 1 is multi-spark (Connor, 2026-12-07: the Prism Beam "cannon" is gone)
+const FAN_BREAKS = 30;                       // crystals broken to charge one slot 1 use
+const SLOT1_MAX = 2, SLOT1_START = 1;        // charges you can hold / start with
+const FAN_ANGLES = [-32, 0, 32];             // Spark Fan: new sparks leave the deflector at these angles
+const SPLINTER_BREAKS = 20;                  // Splinter boon: a free spark from the deflector every this many crystals
 const NET_SECS = 8, NET_RECHARGE = 30;       // Light Net
 const NET_Y = 244;                           // where the net sits, under the deflector
 const SLOWTIME_SECS = 6, SLOWTIME_RECHARGE = 25, SLOWTIME_FACTOR = 0.6;   // Slow Time (slot 2 from rank 12)
@@ -495,7 +496,7 @@ const PROG = {
     { id: "long",   name: "LONG DEFLECTOR", desc: "+2 PX DEFLECTOR",           max: 5, icon: "pad" },
     { id: "steady", name: "STEADY LIGHT",   desc: "-3% SPARK SPEED",           max: 5, icon: "clock" },
     { id: "lucky",  name: "LUCKY CUT",      desc: "+1% CAPSULE CHANCE",        max: 5, icon: "coin" },
-    { id: "lens",   name: "BEAM LENS",      desc: "SLOT 1: 5 FEWER BREAKS",    max: 5, icon: "beam" },
+    { id: "lens",   name: "SPARK LENS",     desc: "SLOT 1: 3 FEWER BREAKS",    max: 5, icon: "split" },
     { id: "weave",  name: "NET WEAVER",     desc: "SLOT 2: RECHARGE -3 S",     max: 5, icon: "web" },
   ],
   charms: [
@@ -506,7 +507,7 @@ const PROG = {
     { id: "heart",  name: "PRISM HEART",  cost: 900,  icon: "star",  desc: "THE MULTIPLIER CAN REACH X4 WITH 4 SPARKS" },
     { id: "last",   name: "LAST SPARK",   cost: 1200, icon: "heart", desc: "ONCE A GAME, LOSING YOUR LAST SPARK IS FORGIVEN" },
   ],
-  slot1: [{ id: "beam", name: "PRISM BEAM", icon: "beam", desc: "A BEAM BREAKS 3 COLUMNS OF CRYSTALS" },
+  slot1: [{ id: "fan", name: "SPARK FAN", icon: "split", desc: "3 NEW SPARKS FAN OUT FROM THE DEFLECTOR" },
           { id: "storm", name: "SPARK STORM", icon: "split", desc: "EVERY SPARK SPLITS INTO 3" }],
   slot2: [{ id: "net", name: "LIGHT NET", icon: "web", desc: "A NET BOUNCES MISSED SPARKS FOR 8 S" },
           { id: "slow", name: "SLOW TIME", icon: "clock", desc: "SPARKS MOVE AT 0.6X FOR 6 S" }],
@@ -514,7 +515,9 @@ const PROG = {
     { id: "grip",     name: "WIDE GRIP",    lines: ["+4 PX", "DEFLECTOR"],          max: 2, rar: 0, icon: "pad" },
     { id: "heavy",    name: "HEAVY SPARK",  lines: ["ARMOR TAKES", "2 PER HIT"],     max: 1, rar: 1, icon: "pierce" },
     { id: "luck",     name: "CAPSULE LUCK", lines: ["+3% CAPSULE", "CHANCE"],        max: 2, rar: 0, icon: "coin" },
-    { id: "charge",   name: "BEAM CHARGE",  lines: ["+1 SLOT 1 CHARGE", "HOLD 1 MORE"], max: 2, rar: 1, icon: "beam", take: () => { beamCharges = Math.min(beamMax(), beamCharges + 1); } },
+    { id: "charge",   name: "SPARK CHARGE", lines: ["+1 SLOT 1 CHARGE", "HOLD 1 MORE"], max: 2, rar: 1, icon: "split", take: () => { s1Charges = Math.min(s1Max(), s1Charges + 1); } },
+    { id: "splinter", name: "SPLINTER",     lines: ["EVERY 20 CRYSTALS", "A FREE SPARK"], max: 1, rar: 1, icon: "spark" },
+    { id: "twinserve", name: "TWIN SERVE",  lines: ["EVERY SERVE", "LAUNCHES 2 SPARKS"], max: 1, rar: 2, icon: "split" },
     { id: "guard",    name: "GUARD PRISM",  lines: ["+1 GUARD PRISM", "NOW"],        max: 2, rar: 1, icon: "shield", take: () => { guards = Math.min(guardMax(), guards + 1); }, ok: () => guards < guardMax() },
     { id: "steady",   name: "STEADY",       lines: ["SPARKS SPEED UP", "6% LESS"],   max: 2, rar: 0, icon: "clock" },
     { id: "spectrum", name: "SPECTRUM",     lines: ["MULTIPLIER", "CAP +1"],         max: 1, rar: 2, icon: "star" },
@@ -943,13 +946,13 @@ let creepTimer = 0, dieTimer = 0, clearTimer = 0, goTimer = 0;
 let bannerText = "", bannerSub = "", bannerTimer = 0, sinceBreak = 0;
 let touchDX = 0, ptr = null;
 const keys = {};
-let rank = 0, guards = 0, beamCharges = BEAM_START, beamKills = 0, beam = null;
+let rank = 0, guards = 0, s1Charges = SLOT1_START, s1Kills = 0, splinterN = 0;
 let netT = 0, netCd = 0, slowT = 0, lastUsed = false, magnetLeft = 3, tripleNext = false, tripleFeat = false;
 // what focus rank, the shop, charms and boons add (see "RPG progress")
 const padExtra = () => 2 * tr("long") + (rank >= 1 ? RANK_PAD : 0) + 4 * bl("grip");
 const padW = () => (wideTimer > 0 ? PAD_W_WIDE : PAD_W) + padExtra();
-const beamNeed = () => BEAM_BREAKS - 5 * tr("lens");
-const beamMax = () => BEAM_MAX + bl("charge");
+const s1Need = () => FAN_BREAKS - 3 * tr("lens");
+const s1Max = () => SLOT1_MAX + bl("charge");
 const slot2Recharge = () => (prSlot(2) === "slow" ? SLOWTIME_RECHARGE : NET_RECHARGE) - 3 * tr("weave");
 const guardMax = () => GUARD_MAX + bl("guard");
 const capsuleChance = () => CAPSULE_CHANCE + 0.01 * tr("lucky") + 0.03 * bl("luck");
@@ -1086,7 +1089,10 @@ function hitBrick(h, ball, full) {
   let pts = b.kind === "crystal" ? TIER_POINTS[b.tier] : b.kind === "armored" ? 30 * b.maxHp : 100;
   pts *= multiplier();
   addScore(pts);
-  if (!demo()) { prXP(b.kind === "crystal" ? 0.34 : 1); chargeBeam(1); }
+  if (!demo()) {
+    prXP(b.kind === "crystal" ? 0.34 : 1); chargeSlot1(1);
+    if (bl("splinter") && ++splinterN >= SPLINTER_BREAKS) { splinterN = 0; fanSparks([0]); }   // Splinter boon
+  }
   if (b.kind === "seed") {
     if (!demo()) { sfx.seed(); popup(bx + 8, by, pts); }
     for (let k = 0; k < (!demo() && bl("bloom") ? 2 : 1) && balls.length < MAX_SPARKS; k++) {
@@ -1178,6 +1184,7 @@ function updateBalls(dt) {
     }
   }
   balls = balls.filter(b => b.y < H + 4);
+  if (balls.length >= MAX_SPARKS && !demo()) unlock("beambreak");
   if (balls.length >= 3 && !demo()) { unlock("triple"); if (!tripleFeat) { tripleFeat = true; prFeat(FEAT_TRIPLE); } }
 }
 
@@ -1219,7 +1226,7 @@ function updateServe(dt) {
     serving = false; b.stuck = false;
     const lean = (Math.random() < 0.5 ? -1 : 1) * (12 + Math.random() * 14);
     launchAt(b, lean);
-    if (layout.mode === "twin" || rank >= 3) {        // twin levels, and focus rank 3, serve a second spark
+    if (layout.mode === "twin" || rank >= 3 || bl("twinserve")) {        // twin levels, and focus rank 3, serve a second spark
       const b2 = { x: b.x, y: b.y, vx: 0, vy: 0, trail: [] };
       launchAt(b2, -lean);
       balls.push(b2);
@@ -1263,47 +1270,34 @@ function tripleSparks() {                        // every spark splits into thre
 }
 
 // ---------- abilities (slots 1 and 2, keys 1 and 2), focus rank and Guard Prisms ----------
-function chargeBeam(n) {
-  if (state === "title" || beamCharges >= beamMax()) { if (beamCharges >= beamMax()) beamKills = 0; return; }
-  beamKills += n;
-  while (beamKills >= beamNeed() && beamCharges < beamMax()) {
-    beamKills -= beamNeed(); beamCharges++; sfx.capsule();
-    popup(pad.x + pad.w / 2, PAD_Y - 10, prSlot(1) === "storm" ? "SPARK STORM READY" : "BEAM READY");
+function chargeSlot1(n) {
+  if (state === "title" || s1Charges >= s1Max()) { if (s1Charges >= s1Max()) s1Kills = 0; return; }
+  s1Kills += n;
+  while (s1Kills >= s1Need() && s1Charges < s1Max()) {
+    s1Kills -= s1Need(); s1Charges++; sfx.capsule();
+    popup(pad.x + pad.w / 2, PAD_Y - 10, prSlot(1) === "storm" ? "SPARK STORM READY" : "SPARK FAN READY");
   }
-  if (beamCharges >= beamMax()) beamKills = 0;
+  if (s1Charges >= s1Max()) s1Kills = 0;
 }
 const canAct = () => state === "play" && !paused && !prChoice;
-// Prism Beam: a beam from the deflector chews up the 3 columns above it, bottom first (obsidian stops it)
-function useBeam() {
-  if (!canAct() || beamCharges <= 0 || beam) return;
-  beamCharges--;
-  beam = { x: pad.x + pad.w / 2, t: BEAM_SECS, tick: 0, broke: 0 };
-  sfx.seed();
-}
-function updateBeam(dt) {
-  if (!beam) return;
-  beam.t -= dt; beam.tick -= dt;
-  if (beam.tick <= 0) {
-    beam.tick = BEAM_SECS / BEAM_TICKS;
-    for (let c = 0; c < COLS; c++) {
-      const cx = FIELD_L + c * BRICK_W + BRICK_W / 2;
-      if (Math.abs(cx - beam.x) > BEAM_HALF) continue;
-      for (let r = grid.length - 1; r >= 0; r--) {
-        const b = grid[r][c];
-        if (!b) continue;
-        if (b.kind === "obsidian") { b.flash = 0.12; break; }
-        hitBrick({ r, c, b }, null, false);
-        if (grid[r][c] && b.kind === "armored") hitBrick({ r, c, b }, null, false);   // armor loses 2
-        if (!grid[r][c] && ++beam.broke >= 12) unlock("beambreak");
-        break;
-      }
-    }
+// Spark Fan: new sparks leave the deflector, fanned out (up to MAX_SPARKS)
+function fanSparks(angles) {
+  let n = 0;
+  for (const deg of angles) {
+    if (balls.length >= MAX_SPARKS) break;
+    const nb = { x: pad.x + pad.w / 2 - 1, y: PAD_Y - BALL - 1, vx: 0, vy: 0, trail: [] };
+    launchAt(nb, deg + rand(-4, 4)); balls.push(nb); n++;
   }
-  if (beam.t <= 0) beam = null;
+  if (n) { sfx.serve(); explode(pad.x + pad.w / 2, PAD_Y - 2, "#ffffff", 6 * n, 40); }
+  return n;
+}
+function useFan() {
+  if (!canAct() || s1Charges <= 0 || serving || balls.length >= MAX_SPARKS) return;
+  s1Charges--; fanSparks(FAN_ANGLES);
 }
 function useStorm() {                            // Spark Storm (slot 1 from Cutter Rank 8)
-  if (!canAct() || beamCharges <= 0 || serving || !balls.length || balls.length >= MAX_SPARKS) return;
-  beamCharges--; tripleSparks(); sfx.capsule();
+  if (!canAct() || s1Charges <= 0 || serving || !balls.length || balls.length >= MAX_SPARKS) return;
+  s1Charges--; tripleSparks(); sfx.capsule();
 }
 function useNet() {
   if (!canAct() || netCd > 0 || netT > 0) return;
@@ -1317,17 +1311,16 @@ function updateAbilities(dt) {
   if (netT > 0) { netT -= dt; if (netT <= 0) { netT = 0; netCd = slot2Recharge(); } }
   else if (slowT > 0) { slowT -= dt; if (slowT <= 0) { slowT = 0; netCd = slot2Recharge(); } }
   else if (netCd > 0) netCd = Math.max(0, netCd - dt);
-  updateBeam(dt);
 }
-const ICON_BEAM = ["..WWW..", "..WCW..", "..WCW..", "..WCW..", "..WCW..", ".CCCCC.", "CCCCCCC"];
+const ICON_FAN = ["W..W..W", ".W.W.W.", "..W.W..", ".......", ".......", ".CCCCC.", "CCCCCCC"];
 const ICON_STORM = ["W..W..W", ".W.W.W.", "..WWW..", "...C...", "...C...", ".CCCCC.", "CCCCCCC"];
 const ICON_NET = ["C.C.C.C", ".W.W.W.", "C.C.C.C", ".W.W.W.", "C.C.C.C", ".......", "WWWWWWW"];
 const ICON_SLOW = [".CCCCC.", "C..W..C", "C..W..C", "C..WW.C", "C.....C", "C.....C", ".CCCCC."];
 function slotInfo(i) {
   if (i === 0) {
     const storm = prSlot(1) === "storm";
-    return { label: storm ? "STORM" : "BEAM", icon: storm ? ICON_STORM : ICON_BEAM, count: beamCharges,
-      ready: canAct() && beamCharges > 0 && !beam && (!storm || (!serving && balls.length < MAX_SPARKS)), charge: beam ? beam.t / BEAM_SECS : beamCharges >= beamMax() ? 1 : beamKills / beamNeed() };
+    return { label: storm ? "STORM" : "FAN", icon: storm ? ICON_STORM : ICON_FAN, count: s1Charges,
+      ready: canAct() && s1Charges > 0 && !serving && balls.length < MAX_SPARKS, charge: s1Charges >= s1Max() ? 1 : s1Kills / s1Need() };
   }
   if (i === 1) {
     if (prSlot(2) === "slow") return { label: "SLOW", icon: ICON_SLOW,
@@ -1338,13 +1331,13 @@ function slotInfo(i) {
   return null;
 }
 function useSlot(i) {
-  if (i === 0) { if (prSlot(1) === "storm") useStorm(); else useBeam(); }
+  if (i === 0) { if (prSlot(1) === "storm") useStorm(); else useFan(); }
   else if (i === 1) { if (prSlot(2) === "slow") useSlow(); else useNet(); }
 }
 
 // ---------- flow ----------
 function showBanner(a, b, t = 2) { bannerText = a; bannerSub = b; bannerTimer = t; }
-function resetPowers() { wideTimer = slowTimer = pierceTimer = 0; capsules = []; beam = null; netT = 0; slowT = 0; }
+function resetPowers() { wideTimer = slowTimer = pierceTimer = 0; capsules = []; netT = 0; slowT = 0; }
 function startLevel() {
   buildLevel(); resetPowers(); startServe();
   tripleNext = ch("triple"); tripleFeat = false;
@@ -1355,7 +1348,7 @@ function startGame() {
   playStart = Date.now(); worldBest = loadWorldBest(); resetAchievements();
   score = 0; lives = 3; level = 1; nextLife = EXTRA_LIFE_EVERY; isBest = false;
   particles = []; popups = []; paused = false;
-  rank = 0; guards = 0; beamCharges = BEAM_START; beamKills = 0; beam = null; netT = 0; netCd = 0; slowT = 0; lastUsed = false; magnetLeft = 3;
+  rank = 0; guards = 0; s1Charges = SLOT1_START; s1Kills = 0; splinterN = 0; netT = 0; netCd = 0; slowT = 0; lastUsed = false; magnetLeft = 3;
   const warp = prStart();                            // shop, charms and loadout for this run
   lives = 3 + tr("life");
   if (warp) {                                        // warp start: later level, bonus points, focus rank 1, a Guard Prism
@@ -1558,12 +1551,6 @@ function draw() {
     }
     if (slowT > 0) { ctx.fillStyle = "#9ff0ff"; ctx.fillRect(0, CELL + 1, Math.ceil(W * slowT / SLOWTIME_SECS), 1); }
   }
-  if (beam) {                                       // Prism Beam
-    const a = Math.min(1, beam.t / 0.2), x0 = Math.round(beam.x - BEAM_HALF);
-    ctx.globalAlpha = 0.3 * a; ctx.fillStyle = p.t1; ctx.fillRect(x0, FIELD_T, BEAM_HALF * 2, PAD_Y - FIELD_T);
-    ctx.globalAlpha = 0.85 * a; ctx.fillStyle = "#ffffff"; const core = 4 + Math.round(Math.sin(time * 60) * 2); ctx.fillRect(Math.round(beam.x - core / 2), FIELD_T, core, PAD_Y - FIELD_T);
-    ctx.globalAlpha = 1;
-  }
   const spr = sprite("spark", p, false, pierceTimer > 0 ? "pierce" : "");
   for (const b of balls) {
     ctx.globalAlpha = 0.35;
@@ -1757,7 +1744,7 @@ const CAB_DECK_MIN = 0.30;       // portrait: keep at least this share of the he
 const CAB = {
   title: "PRISM POUNDER",
   pad: { fire: "LAUNCH", layouts: ["pad", "movefire", "firemove"], slots: 2 },   // touchpad layouts for the CONTROLS page (PAD_LAYOUTS), the first is the default; 2 ability slots
-  ability: i => slotInfo(i),      // 1 Prism Beam, 2 Light Net (see "abilities")
+  ability: i => slotInfo(i),      // 1 Spark Fan, 2 Light Net (see "abilities")
   useAbility: i => useSlot(i),
   seed: 44,
   colors: () => { const p = pal(); return { a: p.wallHi, b: p.t4, c: p.t1 }; },
@@ -2232,7 +2219,7 @@ const MENU = {
   save: () => {
     const lv = state === "dying" ? lives - 1 : lives;
     if (lv <= 0) return null;
-    const extra = { rank: state === "dying" ? Math.max(0, rank - 1) : rank, guards, beam: beamCharges, beamKills, netCd: Math.ceil(netCd), last: lastUsed, pr: prSaveRun() };
+    const extra = { rank: state === "dying" ? Math.max(0, rank - 1) : rank, guards, beam: s1Charges, s1Kills, netCd: Math.ceil(netCd), last: lastUsed, pr: prSaveRun() };
     if (state === "clear") return Object.assign({ score, lives: lv, level: level + 1, nextLife }, extra);
     return Object.assign(extra, { score, lives: lv, level, nextLife, gridY,
       grid: grid.map(row => row.map(b => b ? [b.kind, b.tier, b.hp === Infinity ? -1 : b.hp, b.maxHp === Infinity ? -1 : b.maxHp] : 0)) });
@@ -2243,7 +2230,7 @@ const MENU = {
     prLoadRun(s.pr); lastUsed = !!s.last;
     score = s.score; lives = s.lives; level = s.level; nextLife = s.nextLife;
     rank = clamp(s.rank | 0, 0, RANK_MAX); guards = clamp(s.guards | 0, 0, guardMax());
-    beamCharges = clamp(s.beam == null ? BEAM_START : s.beam | 0, 0, beamMax()); beamKills = clamp(s.beamKills | 0, 0, beamNeed() - 1);
+    s1Charges = clamp(s.beam == null ? SLOT1_START : s.beam | 0, 0, s1Max()); s1Kills = clamp(s.s1Kills | 0, 0, s1Need() - 1);
     netCd = clamp(+s.netCd || 0, 0, NET_RECHARGE);
     startLevel();
     if (s.grid) {
@@ -2260,7 +2247,7 @@ const MENU = {
       "#CONTROLS",
       "Drag on the touchpad to slide the deflector. It follows your finger but never sits under it.",
       "Hold a finger down to launch the spark. It also launches by itself after a few seconds.",
-      "The two small slots are your abilities: 1 PRISM BEAM and 2 LIGHT NET. With ONE PAD they sit along the top of the pad once charged. Tap one to use it.",
+      "The two small slots are your abilities: 1 SPARK FAN and 2 LIGHT NET. With ONE PAD they sit along the top of the pad once charged. Tap one to use it.",
       "Keyboard: arrows or A/D, Space launches, 1 and 2 use the abilities, P pauses, Esc opens this menu, M mutes.",
       "#SCORING",
       "Points are multiplied by the sparks in play, up to x3. Each level clear is worth 500 per level (up to 5000).",
@@ -2303,7 +2290,7 @@ const MENU = {
       { name: "YOU", art: () => menuPadArt(), lines: ["THE DEFLECTOR AND ITS SPARK. MISS THE SPARK AND IT'S A LIFE GONE."] },
     ] },
     { title: "ABILITIES", cards: [
-      { name: "1  PRISM BEAM", pts: "1 CHARGE PER 40 CRYSTALS", art: () => menuIconArt(ICON_BEAM), scale: 3, lines: ["A BEAM FROM THE DEFLECTOR CHEWS UP THE 3 COLUMNS ABOVE IT. OBSIDIAN STOPS IT. HOLD UP TO 2. YOU START WITH 1."] },
+      { name: "1  SPARK FAN", pts: "1 CHARGE PER 30 CRYSTALS", art: () => menuIconArt(ICON_FAN), scale: 3, lines: ["THREE NEW SPARKS FAN OUT FROM THE DEFLECTOR, UP TO 8 IN PLAY. MORE SPARKS, BIGGER MULTIPLIER. HOLD UP TO 2. YOU START WITH 1."] },
       { name: "2  LIGHT NET", pts: "8 SECONDS   RECHARGES IN 30", art: () => menuIconArt(ICON_NET), scale: 3, lines: ["A NET UNDER THE DEFLECTOR BOUNCES BACK EVERY SPARK THAT REACHES IT."] },
       { name: "GUARD PRISM", pts: "UP TO 2", art: () => sprite("guard", pal()), scale: 4, lines: ["EARNED BY A CLEAN LEVEL. IT DRIFTS ALONG THE FLOOR AND SAVES ONE MISSED SPARK, THEN SHATTERS."] },
     ] },
