@@ -1706,6 +1706,7 @@ function drawMe(accent) {
     button(40, P_TOP + 74, 160, 16, "LINK WITH MY CODE", "#cccccc", false);
     text("ALREADY PLAY ON ANOTHER DEVICE? TYPE ITS", W / 2, P_TOP + 104, "#888888", 1, "center");
     text("RECOVERY CODE TO USE THE SAME PROFILE HERE", W / 2, P_TOP + 112, "#888888", 1, "center");
+    button(40, editorY(), 160, 14, "SAVE EDITOR", "#888888", false);
     return;
   }
   button(170, P_TOP + 1, 56, 9, "INITIALS", accent, false);
@@ -1725,7 +1726,7 @@ function drawMe(accent) {
   frameRect(12, CODE_Y, W - 24, 12, out ? "#ff4f4f" : "#ffd23f");
   text("RECOVERY CODE" + (out ? "  SIGNED OUT" : ""), 17, CODE_Y + 4, out ? "#ff4f4f" : "#ffd23f");
   text(codeOpen ? "-" : "+", W - 17, CODE_Y + 4, "#ffffff", 1, "right");
-  if (!codeOpen) return;
+  if (!codeOpen) { button(40, editorY(), 160, 14, "SAVE EDITOR", "#888888", false); return; }
   text(profile.code || "NOT ON THIS DEVICE", W / 2, CODE_Y + 17, "#ffffff", profile.code ? 2 : 1, "center");
   if (out) {
     text("THIS DEVICE IS SIGNED OUT. TAP USE CODE", W / 2, CODE_Y + 31, "#ff4f4f", 1, "center");
@@ -1738,6 +1739,8 @@ function drawMe(accent) {
   button(126, CODE_Y + 48, 84, 12, "USE CODE", out ? "#ff4f4f" : "#cccccc", false);
 }
 
+// tools/save-editor.html: edit or erase my scores, achievements and shop data (shown when the code bar is closed)
+const editorY = () => profile ? CODE_Y + 22 : P_TOP + 126;
 function profileTap(q) {
   if ((q.y < 18 && q.x < 26) || inBox(q, 8, 226 + DH, 80, 30)) {
     if (ptab === 2) { ptab = 0; sfx.back(); } else closeProfile();   // settings: back to the trophies
@@ -1754,6 +1757,7 @@ function profileTap(q) {
     for (let i = 0; i < TROPHIES.length; i++) if (Math.abs(q.x - trophyX(i)) < 16 && q.y >= trophyY(i) - 3 && q.y < trophyY(i) + 24) { pick = { kind: "trophy", i }; sfx.move(); return; }
     pick = null;
   } else if (ptab === 2 && !viewing) {
+    if ((!profile || !codeOpen) && inBox(q, 38, editorY() - 2, 164, 18)) { sfx.tab(); openPage("tools/save-editor.html"); return; }
     if (!profile) {
       if (inBox(q, 40, P_TOP + 50, 160, 16)) {
         if (player && profileIssue !== "taken") { say("MAKING YOUR PROFILE...", 5); syncWorld(true); } else openName();

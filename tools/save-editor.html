@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Save Editor">
+<meta name="theme-color" content="#000000">
+<title>Save Editor</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: #000; color: #e8e8f0; }
+  body { font: 14px/1.35 ui-monospace, Menlo, "SF Mono", Consolas, monospace; text-transform: uppercase;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) calc(40px + env(safe-area-inset-bottom)) env(safe-area-inset-left);
+    -webkit-text-size-adjust: 100%; -webkit-touch-callout: none; }
+  textarea, input { text-transform: none; }
+  .wrap { max-width: 620px; margin: 0 auto; padding: 0 10px; }
+  header { position: sticky; top: 0; z-index: 5; background: #000; padding: 8px 0 6px; border-bottom: 2px solid #222; }
+  .bar { display: flex; align-items: center; gap: 8px; }
+  .bar h1 { flex: 1; margin: 0; font-size: 16px; letter-spacing: 2px; color: #ffd23f; text-align: center; }
+  a.home, button { font: inherit; text-transform: uppercase; color: #fff; background: #1b1b2b; border: 2px solid #3a3a5a;
+    border-radius: 6px; padding: 8px 10px; min-height: 38px; text-decoration: none; cursor: pointer; touch-action: manipulation; }
+  button:active { transform: translateY(1px); }
+  button:disabled { opacity: .4; }
+  button.warn { border-color: #a03040; color: #ff8a9a; }
+  button.armed { background: #a01830; border-color: #ff4f6a; color: #fff; }
+  button.go { border-color: #2f8a4a; color: #9cf27a; }
+  button.small { min-height: 32px; padding: 4px 9px; }
+  .chips { display: flex; gap: 6px; overflow-x: auto; padding: 8px 0 2px; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding: 6px 9px; }
+  .chip.on { background: #fff; color: #000; }
+  .chip canvas { width: 16px; height: 16px; image-rendering: pixelated; }
+  section { border: 2px solid #26263a; border-radius: 8px; margin: 12px 0; padding: 10px; }
+  section > h2 { margin: 0 0 8px; font-size: 13px; letter-spacing: 1px; display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  .note { color: #8a8aa8; font-size: 12px; margin: 6px 0; text-transform: none; }
+  .row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid #1c1c2c; min-height: 44px; }
+  .row:first-of-type { border-top: 0; }
+  .grow { flex: 1; min-width: 0; }
+  .sub { color: #8a8aa8; font-size: 11px; }
+  .num { font-variant-numeric: tabular-nums; }
+  .tag { font-size: 10px; padding: 2px 5px; border-radius: 4px; border: 1px solid #555; color: #aaa; margin-left: 4px; white-space: nowrap; }
+  .tag.dev { border-color: #4fd8ff; color: #4fd8ff; }
+  .tag.web { border-color: #ffd23f; color: #ffd23f; }
+  .tag.off { opacity: .45; }
+  .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  input[type=number], input[type=text] { font: inherit; width: 120px; background: #0d0d18; color: #fff; border: 2px solid #3a3a5a; border-radius: 6px; padding: 6px; min-height: 38px; }
+  select { font: inherit; background: #0d0d18; color: #fff; border: 2px solid #3a3a5a; border-radius: 6px; padding: 6px; min-height: 38px; }
+  textarea { width: 100%; min-height: 70px; font: 12px/1.3 ui-monospace, Menlo, monospace; background: #0d0d18; color: #cfe; border: 2px solid #3a3a5a; border-radius: 6px; padding: 6px; }
+  .step { display: flex; align-items: center; gap: 4px; }
+  .step span { min-width: 44px; text-align: center; }
+  .switch { width: 64px; text-align: center; }
+  .switch.on { background: #2f8a4a; border-color: #9cf27a; }
+  details > summary { cursor: pointer; padding: 4px 0; color: #8a8aa8; }
+  canvas.px { image-rendering: pixelated; width: 27px; height: 27px; flex: 0 0 auto; }
+  #toast { position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: #ffd23f; color: #000;
+    padding: 8px 14px; border-radius: 8px; font-weight: bold; opacity: 0; transition: opacity .25s; pointer-events: none; max-width: 90%; text-align: center; z-index: 9; }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="bar">
+    <a class="home" href="../index.html" aria-label="Back to the arcade">&#9664; ARCADE</a>
+    <h1>SAVE EDITOR</h1>
+    <button id="undo" disabled>UNDO</button>
+  </div>
+  <div class="chips" id="chips"></div>
+</div></header>
+<main class="wrap" id="main"></main>
+<div id="toast"></div>
+<script>
+/* =========================================================
+   SAVE EDITOR — view, edit and erase your own Retro Arcade data, game by game:
+   this device's high scores, achievements, shop upgrades, currency and ranks,
+   plus your own entries on the world board (hide yourself, delete your scores,
+   achievements, play stats and relics). Nobody else's data can be touched:
+   the board only changes rows that belong to the profile key on this device.
+   It reads the game list from the hub (index.html) and each game's shop from
+   its own file, so new games show up here without editing this page.
+   ========================================================= */
+
+// ---------- tunable settings ----------
+const LEADERBOARD_URL = "https://arcade-board.ft8c8stpzf.workers.dev";   // same as the hub and the games
+const BOARD_TIMEOUT = 10;              // seconds before a board call gives up
+const HUB_FILE = "../index.html";      // where the game list (ALL_GAMES) and TROPHIES live
+const ROOT = "../";                    // game files are relative to the hub
+const SCORES_KEPT = 5;                 // the games keep a top 5 on the device
+const RANK_BASE = 200, RANK_STEP = 60; // rank r needs BASE + STEP x r XP (same in every game)
+const SHARED_IDS = ["profile"];        // "arcade.profile.board" is the hub's, not a game's
+const UNDO_MAX = 40;                   // local changes you can step back through
+
+// ---------- small helpers ----------
+const $ = id => document.getElementById(id);
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const k in attrs || {}) {
+    const v = attrs[k];
+    if (v == null || v === false) continue;
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "cls") e.className = v;
+    else if (k === "text") e.textContent = v;
+    else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) e.append(c instanceof Node ? c : String(c));
+  return e;
+}
+const fmt = n => Number(n || 0).toLocaleString("en-US");
+const day = t => { try { return new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }); } catch (e) { return ""; } };
+let toastT = 0;
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 2600); }
+
+// localStorage, always wrapped; every write can be undone
+const undo = [];
+function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function lsKeys() { const a = []; try { for (let i = 0; i < localStorage.length; i++) a.push(localStorage.key(i)); } catch (e) {} return a.filter(k => k && k.startsWith("arcade.")).sort(); }
+function readJSON(k, dflt) { try { const v = JSON.parse(lsGet(k)); return v == null ? dflt : v; } catch (e) { return dflt; } }
+// change several keys as one undoable step; v === null removes the key
+function lsSet(changes, label) {
+  const before = {};
+  for (const k in changes) before[k] = lsGet(k);
+  for (const k in changes) {
+    try { changes[k] === null ? localStorage.removeItem(k) : localStorage.setItem(k, typeof changes[k] === "string" ? changes[k] : JSON.stringify(changes[k])); } catch (e) { toast("COULD NOT SAVE: STORAGE FULL?"); }
+  }
+  undo.push({ before, label }); if (undo.length > UNDO_MAX) undo.shift();
+  $("undo").disabled = false;
+}
+$("undo").addEventListener("click", () => {
+  const u = undo.pop(); if (!u) return;
+  for (const k in u.before) { try { u.before[k] === null ? localStorage.removeItem(k) : localStorage.setItem(k, u.before[k]); } catch (e) {} }
+  $("undo").disabled = !undo.length;
+  toast("UNDID: " + u.label); render();
+});
+
+// a button that needs a second tap within 3 seconds
+function sureBtn(label, run, cls = "warn", again = "TAP AGAIN") {
+  let armed = 0;
+  const b = h("button", { cls: cls + " small", text: label, onclick: async () => {
+    if (!armed) { b.classList.add("armed"); b.textContent = again; armed = setTimeout(() => { armed = 0; b.classList.remove("armed"); b.textContent = label; }, 3000); return; }
+    clearTimeout(armed); armed = 0; b.disabled = true;
+    try { await run(); } finally { b.disabled = false; }
+  } });
+  return b;
+}
+const btn = (label, run, cls = "") => h("button", { cls: cls + " small", text: label, onclick: run });
+
+// pixel art from string rows (same scheme as the games)
+function pixelCanvas(rows, colors, cls = "px") {
+  const w = Math.max(...rows.map(r => r.length)), hgt = rows.length;
+  const c = h("canvas", { cls, width: w, height: hgt });
+  const g = c.getContext("2d");
+  rows.forEach((r, y) => [...r].forEach((ch, x) => { if (colors[ch]) { g.fillStyle = colors[ch]; g.fillRect(x, y, 1, 1); } }));
+  return c;
+}
+
+// ---------- reading the hub's and the games' own lists ----------
+// pull the literal that starts at "const NAME =" out of a file's source
+function literalAfter(src, name) {
+  const at = src.search(new RegExp("const " + name + "\\s*=\\s*[\\[{]"));
+  if (at < 0) return null;
+  let i = src.indexOf("=", at) + 1;
+  while (/\s/.test(src[i])) i++;
+  const start = i; let depth = 0, q = null;
+  for (; i < src.length; i++) {
+    const c = src[i];
+    if (q) { if (c === "\\") i++; else if (c === q) q = null; continue; }
+    if (c === '"' || c === "'" || c === "`") { q = c; continue; }
+    if (c === "/" && src[i + 1] === "/") { i = src.indexOf("\n", i); if (i < 0) return null; continue; }
+    if (c === "/" && src[i + 1] === "*") { i = src.indexOf("*/", i) + 1; continue; }
+    if (c === "[" || c === "{") depth++;
+    else if (c === "]" || c === "}") { depth--; if (!depth) return src.slice(start, i + 1); }
+  }
+  return null;
+}
+function evalLiteral(text, scope = {}) {
+  try { return new Function(...Object.keys(scope), '"use strict"; return (' + text + ");")(...Object.values(scope)); } catch (e) { return null; }
+}
+async function fetchText(path) {
+  try { const r = await fetch(path, { cache: "no-store" }); return r.ok ? await r.text() : null; } catch (e) { return null; }
+}
+
+let games = [];          // [{ id, title, file, color, icon, iconColors, awards, relic, shelved, prog, forge }]
+let trophyList = [];     // the hub's TROPHIES
+let sel = "me";          // which tab is open
+async function loadCatalog() {
+  const hub = await fetchText(HUB_FILE);
+  const list = hub && evalLiteral(literalAfter(hub, "ALL_GAMES") || "null");
+  if (Array.isArray(list)) {
+    games = list.filter(g => g && g.id).map(g => ({ ...g, awards: Array.isArray(g.awards) ? g.awards : [] }));
+    const live = games.filter(g => !g.shelved);
+    trophyList = evalLiteral(literalAfter(hub, "TROPHIES") || "null", { GAMES: live }) || [];
+  }
+  // games found only in this device's storage still get a tab
+  for (const k of lsKeys()) {
+    const m = /^arcade\.([a-z0-9-]+)\.[a-z]+$/.exec(k);
+    if (m && !SHARED_IDS.includes(m[1]) && !games.some(g => g.id === m[1])) games.push({ id: m[1], title: m[1].replace(/-/g, " "), awards: [], unknown: true });
+  }
+  render();
+  // each game's shop, read from the game itself
+  await Promise.all(games.filter(g => g.file && !g.shelved).map(async g => {
+    const src = await fetchText(ROOT + g.file);
+    if (!src) return;
+    const prog = literalAfter(src, "PROG"), forge = literalAfter(src, "FORGE");
+    if (prog) g.prog = evalLiteral(prog);
+    if (forge) g.forge = evalLiteral(forge);
+    const cost = /const PR_COST = \[([^\]]*)\]/.exec(src);
+    if (cost) g.cost = cost[1].split(",").map(Number);
+  }));
+  render();
+}
+
+// ---------- the world board ----------
+let profile = readJSON("arcade.profile", null);
+let mine = null, mineErr = "", myBoard = readJSON("arcade.profile.board", null), boardBusy = false;
+async function boardCall(path, body) {
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), BOARD_TIMEOUT * 1000);
+  try {
+    const opts = body ? { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(body) } : { method: "GET" };
+    const r = await fetch(LEADERBOARD_URL + path, { cache: "no-store", signal: ctl.signal, ...opts });
+    let b = null; try { b = await r.json(); } catch (e) {}
+    return { status: r.status, body: b };
+  } catch (e) { return { status: 0, body: null }; } finally { clearTimeout(timer); }
+}
+const signed = extra => Object.assign({ pid: profile.id, key: profile.key }, extra || {});
+async function loadMine() {
+  profile = readJSON("arcade.profile", null);
+  if (!profile || !profile.id || !profile.key) { mine = null; mineErr = "noprofile"; render(); return; }
+  boardBusy = true; render();
+  const r = await boardCall("/mine", signed());
+  boardBusy = false;
+  if (r.status === 200 && r.body) { mine = r.body; mineErr = ""; }
+  else mineErr = r.status === 403 ? "key" : r.status === 404 ? "old" : "offline";
+  const p = await boardCall("/player?id=" + encodeURIComponent(profile.id));
+  if (p.status === 200 && p.body && p.body.id) { myBoard = p.body; lsQuiet("arcade.profile.board", myBoard); }
+  render();
+}
+function lsQuiet(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+// change my rows on the board, then bring this device's copies up to date
+async function editWorld(changes, done) {
+  if (!profile) return;
+  const r = await boardCall("/mine/edit", signed(changes));
+  if (r.status !== 200 || !r.body) { toast(r.status === 0 ? "OFFLINE: NOTHING CHANGED" : "THE BOARD SAID NO (" + r.status + ")"); return false; }
+  mine = r.body;
+  // the games' cached top 10s and the hub's copy of my profile
+  const ids = games.filter(g => !g.shelved && !g.unknown).map(g => g.id);
+  const top = await boardCall("/top?games=" + ids.join(","));
+  if (top.status === 200 && top.body && top.body.games) for (const id of ids) {
+    const list = (top.body.games[id] || []).filter(e => e && typeof e.s === "number")
+      .map(e => e.p ? { n: String(e.n || "???").slice(0, 3), s: e.s, p: e.p, av: e.av | 0, c: e.c | 0 } : { n: String(e.n || "???").slice(0, 3), s: e.s });
+    lsQuiet("arcade." + id + ".world", list);
+  }
+  const p = await boardCall("/player?id=" + encodeURIComponent(profile.id));
+  if (p.status === 200 && p.body && p.body.id) { myBoard = p.body; lsQuiet("arcade.profile.board", myBoard); }
+  if (done) toast(done);
+  render();
+  return true;
+}
+
+// ---------- page ----------
+function render() {
+  const y = window.scrollY;
+  renderChips();
+  const main = $("main"); main.textContent = "";
+  if (sel === "me") renderMe(main);
+  else { const g = games.find(x => x.id === sel); if (g) renderGame(main, g); else { sel = "me"; renderMe(main); } }
+  window.scrollTo(0, y);
+}
+function renderChips() {
+  const c = $("chips"); c.textContent = "";
+  const add = (id, label, icon) => c.append(h("button", { cls: "chip" + (sel === id ? " on" : ""), onclick: () => { sel = id; window.scrollTo(0, 0); render(); } }, icon, label));
+  add("me", "ME");
+  for (const g of games) {
+    if (g.shelved && !lsKeys().some(k => k.startsWith("arcade." + g.id + "."))) continue;
+    add(g.id, g.title + (g.shelved ? " (SHELVED)" : ""), g.icon && g.iconColors ? pixelCanvas(g.icon, g.iconColors, "") : null);
+  }
+}
+const section = (title, ...kids) => h("section", null, h("h2", null, ...[].concat(title)), ...kids);
+
+// ----- ME: profile, world board switch, trophies, the whole device -----
+function renderMe(main) {
+  profile = readJSON("arcade.profile", null);
+  const player = lsGet("arcade.player") || "";
+  // profile and world board switch
+  const prof = section(["PROFILE", profile ? btn(boardBusy ? "LOADING" : "REFRESH", loadMine) : null]);
+  if (!profile) prof.append(h("div", { cls: "note", text: "This device has no profile yet" + (player ? " (initials " + player + ")" : "") + ". Make one in the arcade hub, then come back to manage your world board entries." }));
+  else {
+    prof.append(h("div", { cls: "row" }, h("div", { cls: "grow" }, h("b", { text: profile.name }), h("div", { cls: "sub", text: myBoard && myBoard.id === profile.id ? "PLAYED ON " + (myBoard.days || 0) + " DAYS · STREAK " + (myBoard.streak || 0) : "" }))));
+    if (mineErr === "key") prof.append(h("div", { cls: "note", text: "The board doesn't accept this device's key. Link it again with your recovery code in the hub." }));
+    else if (mineErr === "offline") prof.append(h("div", { cls: "note", text: "Can't reach the world board right now. Local data below still works." }));
+    else if (mineErr === "old") prof.append(h("div", { cls: "note", text: "The world board hasn't picked up the editor yet. Try again in a few minutes." }));
+    if (mine) {
+      const on = !mine.hidden;
+      prof.append(h("div", { cls: "row" },
+        h("div", { cls: "grow" }, "SHOW ME ON WORLD BOARDS", h("div", { cls: "sub", text: on
+          ? "Your scores count on every board and can win relics."
+          : "Hidden: your scores are still saved, just left off every board and out of relics. Turn back on any time." })),
+        h("button", { cls: "switch" + (on ? " on" : ""), text: on ? "ON" : "OFF", onclick: () => editWorld({ hidden: on }, on ? "YOU ARE HIDDEN FROM WORLD BOARDS" : "YOU ARE BACK ON THE WORLD BOARDS") })));
+      const total = mine.scores.length;
+      prof.append(h("div", { cls: "note", text: total + " world scores, " + mine.unlocks.length + " world achievements, " + mine.relics.length + " relics on record. Open a game tab to edit them." }));
+    }
+  }
+  main.append(prof);
+
+  // trophies, which the board works out from everything else
+  const tro = section("TROPHIES");
+  const have = new Set((myBoard && myBoard.trophies) || []);
+  tro.append(h("div", { cls: "note", text: "Trophies are worked out by the board from your achievements, play stats, play days and relics, so you change them by editing those in each game's tab." }));
+  for (const t of trophyList) tro.append(h("div", { cls: "row" },
+    t.rows && t.colors ? pixelCanvas(t.rows, t.colors) : null,
+    h("div", { cls: "grow" }, t.name, h("div", { cls: "sub", text: t.desc })),
+    h("span", { cls: "tag " + (have.has(t.id) ? "web" : "off"), text: have.has(t.id) ? "EARNED" : "NOT YET" })));
+  if (!trophyList.length) tro.append(h("div", { cls: "note", text: "Open this page from the arcade site to see the trophy list." }));
+  main.append(tro);
+
+  // everything at once
+  const all = section("WHOLE ARCADE");
+  all.append(h("div", { cls: "note", text: "Back up first: a backup file can put every save on this device back exactly as it was." }));
+  const file = h("input", { type: "file", accept: ".json,application/json", style: "display:none", onchange: e => restoreBackup(e.target.files[0]) });
+  all.append(h("div", { cls: "btns" },
+    btn("DOWNLOAD BACKUP", downloadBackup, "go"),
+    btn("RESTORE BACKUP", () => file.click()), file,
+    sureBtn("ERASE ALL GAME DATA ON THIS DEVICE", () => {
+      const ch = {};
+      for (const k of lsKeys()) { const m = /^arcade\.([a-z0-9-]+)\./.exec(k); if (m && !SHARED_IDS.includes(m[1]) && !/\.(pad)$/.test(k)) ch[k] = null; }
+      lsSet(ch, "ERASE ALL GAME DATA"); toast("ERASED. UNDO BRINGS IT BACK"); render();
+    }),
+    profile && mine ? sureBtn("ERASE ME FROM THE WORLD BOARD", () => editWorld({
+      delGames: games.map(g => g.id), resetStats: games.map(g => g.id).concat("arcade"), delRelics: games.map(g => g.id),
+      delUnlocks: mine.unlocks.map(u => ({ game: u.game, ach: u.ach })) }, "YOUR WORLD BOARD ENTRIES ARE GONE"), "warn", "SURE? CAN'T UNDO") : null));
+  all.append(h("div", { cls: "note", text: "Erasing device data keeps your profile, initials, sound and cabinet settings. Erasing yourself from the world board keeps your profile and initials." }));
+  main.append(all);
+  main.append(rawSection("SHARED SETTINGS (RAW)", lsKeys().filter(k => !/^arcade\.[a-z0-9-]+\.[a-z]+$/.test(k) || k.startsWith("arcade.profile."))));
+}
+
+function downloadBackup() {
+  const data = {};
+  for (const k of lsKeys()) data[k] = lsGet(k);
+  const blob = new Blob([JSON.stringify({ arcadeBackup: 1, made: new Date().toISOString(), data }, null, 1)], { type: "application/json" });
+  const a = h("a", { href: URL.createObjectURL(blob), download: "arcade-backup-" + new Date().toISOString().slice(0, 10) + ".json" });
+  document.body.append(a); a.click(); a.remove();
+  toast("BACKUP SAVED TO DOWNLOADS");
+}
+async function restoreBackup(f) {
+  if (!f) return;
+  try {
+    const j = JSON.parse(await f.text());
+    if (!j || !j.data || typeof j.data !== "object") throw 0;
+    const ch = {};
+    for (const k of lsKeys()) ch[k] = null;
+    for (const k in j.data) if (k.startsWith("arcade.") && typeof j.data[k] === "string") ch[k] = j.data[k];
+    lsSet(ch, "RESTORE BACKUP"); profile = readJSON("arcade.profile", null);
+    toast("BACKUP RESTORED"); render();
+  } catch (e) { toast("THAT FILE ISN'T AN ARCADE BACKUP"); }
+}
+
+// ----- one game -----
+function renderGame(main, g) {
+  const K = t => "arcade." + g.id + "." + t;
+  main.append(h("div", { cls: "note", style: "color:" + (g.color || "#ffd23f") + ";font-size:13px;text-transform:uppercase", text: g.title + (g.blurb ? " · " + g.blurb : "") }));
+
+  // high scores on this device
+  const scores = (readJSON(K("scores"), []) || []).filter(n => typeof n === "number").sort((a, b) => b - a);
+  const hs = section(["HIGH SCORES · THIS DEVICE", scores.length ? sureBtn("CLEAR", () => { lsSet({ [K("scores")]: [] }, "CLEAR SCORES"); render(); }) : null]);
+  scores.forEach((s, i) => {
+    const inp = h("input", { type: "number", inputmode: "numeric", value: s, min: 0, onchange: e => {
+      const v = Math.max(0, Math.floor(Number(e.target.value) || 0)); const a = scores.slice(); a[i] = v;
+      lsSet({ [K("scores")]: a.filter(n => n > 0).sort((x, y) => y - x).slice(0, SCORES_KEPT) }, "EDIT SCORE"); render(); } });
+    hs.append(h("div", { cls: "row" }, h("span", { cls: "num", text: "#" + (i + 1) }), h("div", { cls: "grow" }, inp),
+      btn("✕", () => { const a = scores.slice(); a.splice(i, 1); lsSet({ [K("scores")]: a }, "DELETE SCORE"); render(); }, "warn")));
+  });
+  if (!scores.length) hs.append(h("div", { cls: "note", text: "No scores saved on this device." }));
+  if (scores.length < SCORES_KEPT) {
+    const add = h("input", { type: "number", inputmode: "numeric", placeholder: "SCORE", min: 1 });
+    hs.append(h("div", { cls: "btns" }, add, btn("+ ADD", () => {
+      const v = Math.floor(Number(add.value) || 0); if (v <= 0) return;
+      lsSet({ [K("scores")]: scores.concat(v).sort((a, b) => b - a).slice(0, SCORES_KEPT) }, "ADD SCORE"); render(); })));
+  }
+  hs.append(h("div", { cls: "note", text: "These are the device's own top " + SCORES_KEPT + " (the HI score). Changing them never touches the world board." }));
+  main.append(hs);
+
+  if (!g.unknown) main.append(worldSection(g, K));
+  if (g.awards.length) main.append(achSection(g, K));
+  if (g.prog) main.append(progSection(g, K));
+  else if (g.forge) main.append(forgeSection(g, K));
+
+  // resume save
+  const save = lsGet(K("save"));
+  if (save) main.append(section(["SAVED GAME", sureBtn("DELETE", () => { lsSet({ [K("save")]: null }, "DELETE SAVED GAME"); render(); })],
+    h("div", { cls: "note", text: "A game saved from the menu is waiting to be resumed." })));
+
+  main.append(rawSection("ALL " + g.title + " DATA (RAW)", lsKeys().filter(k => k.startsWith("arcade." + g.id + "."))));
+}
+
+// my world entries for one game
+function worldSection(g, K) {
+  const sec = section("WORLD BOARD · MY ENTRIES");
+  if (!profile) { sec.append(h("div", { cls: "note", text: "No profile on this device, so there's nothing of yours to manage on the world board." })); return sec; }
+  // scores still waiting to upload: delete these too, or they come back
+  const box = (readJSON(K("outbox"), []) || []).filter(e => e && typeof e.s === "number");
+  if (box.length) {
+    sec.append(h("div", { cls: "sub", text: "WAITING TO UPLOAD (" + box.length + ")" }));
+    box.forEach((e, i) => sec.append(h("div", { cls: "row" }, h("div", { cls: "grow num" }, fmt(e.s), h("span", { cls: "sub", text: "  " + day(e.t) })),
+      btn("✕", () => { const a = box.slice(); a.splice(i, 1); lsSet({ [K("outbox")]: a }, "DROP UPLOAD"); render(); }, "warn"))));
+    sec.append(h("div", { cls: "btns" }, sureBtn("DON'T UPLOAD ANY OF THESE", () => { lsSet({ [K("outbox")]: [] }, "CLEAR UPLOADS"); render(); })));
+  }
+  if (!mine) { sec.append(h("div", { cls: "note", text: boardBusy ? "Loading your board entries..." : "Your board entries aren't loaded. Go to ME and tap REFRESH." })); return sec; }
+  if (mine.hidden) sec.append(h("div", { cls: "note", text: "You're hidden from the world boards (switch on the ME tab). These are kept but not shown." }));
+  const mineHere = mine.scores.filter(s => s.game === g.id);
+  sec.append(h("div", { cls: "sub", text: "ON THE BOARD (" + mineHere.length + ")" }));
+  for (const s of mineHere) sec.append(h("div", { cls: "row" },
+    h("div", { cls: "grow num" }, fmt(s.score), h("span", { cls: "sub", text: "  " + day(s.created) })),
+    sureBtn("✕", () => editWorld({ delScores: [s.id] }, "SCORE DELETED"), "warn", "SURE?")));
+  if (!mineHere.length) sec.append(h("div", { cls: "note", text: "None of your scores are on this board." }));
+  const st = mine.stats.find(s => s.game === g.id);
+  const relic = mine.relics.find(r => r.game === g.id);
+  const rs = myBoard && myBoard.relics && myBoard.relics[g.id];
+  if (st) sec.append(h("div", { cls: "row" }, h("div", { cls: "grow" }, "PLAY STATS", h("div", { cls: "sub", text: st.plays + " GAMES · BEST " + fmt(st.best) + " · " + Math.round(st.secs / 60) + " MIN" })),
+    sureBtn("RESET", () => editWorld({ resetStats: [g.id] }, "PLAY STATS RESET"), "warn", "SURE?")));
+  if (relic) sec.append(h("div", { cls: "row" },
+    g.relic ? pixelCanvas(g.relic.rows, rs === "held" ? g.relic.colors : Object.fromEntries(Object.keys(g.relic.colors).map(k => [k, "#555"]))) : null,
+    h("div", { cls: "grow" }, (g.relic && g.relic.name) || "RELIC", h("div", { cls: "sub", text: rs === "held" ? "YOU HOLD THE RECORD" : "PAST HOLDER" })),
+    sureBtn("FORGET", () => editWorld({ delRelics: [g.id] }, "RELIC FORGOTTEN"), "warn", "SURE?")));
+  if (relic && rs === "held") sec.append(h("div", { cls: "note", text: "While your score is #1 the board gives the relic straight back: delete or hide that score to lose it for good." }));
+  if (mineHere.length || st || relic) sec.append(h("div", { cls: "btns" }, sureBtn("DELETE ALL MY " + g.title + " WORLD DATA",
+    () => editWorld({ delGames: [g.id], resetStats: [g.id], delRelics: [g.id], delUnlocks: mine.unlocks.filter(u => u.game === g.id).map(u => ({ game: g.id, ach: u.ach })) }, g.title.toUpperCase() + " WORLD DATA DELETED"), "warn", "SURE? CAN'T UNDO")));
+  sec.append(h("div", { cls: "note", text: "World board changes can't be undone. Only your own entries are ever touched." }));
+  return sec;
+}
+
+// achievements: this device and the world board
+function achSection(g, K) {
+  const local = readJSON(K("unlocks"), {}) || {};
+  const world = new Set(mine ? mine.unlocks.filter(u => u.game === g.id).map(u => u.ach) : Object.keys((myBoard && myBoard.unlocks && myBoard.unlocks[g.id]) || {}));
+  const got = g.awards.filter(a => local[a.id] || world.has(a.id)).length;
+  const sec = section(["ACHIEVEMENTS " + got + "/" + g.awards.length, got ? sureBtn("REMOVE ALL", () => removeAch(g, K, g.awards.map(a => a.id)), "warn", "SURE?") : null]);
+  for (const a of g.awards) {
+    const onDev = !!local[a.id], onWeb = world.has(a.id);
+    sec.append(h("div", { cls: "row" },
+      h("div", { cls: "grow" }, a.name, h("span", { cls: "tag dev" + (onDev ? "" : " off"), text: "DEVICE" }), h("span", { cls: "tag web" + (onWeb ? "" : " off"), text: "WORLD" }),
+        h("div", { cls: "sub", text: a.desc || "" })),
+      onDev || onWeb ? btn("REMOVE", () => removeAch(g, K, [a.id]), "warn")
+        : btn("GIVE", () => { lsSet({ [K("unlocks")]: Object.assign({}, local, { [a.id]: Date.now() }) }, "GIVE " + a.name); render(); }, "go")));
+  }
+  sec.append(h("div", { cls: "note", text: "GIVE adds it on this device only. REMOVE takes it off this device and your world profile, and out of scores waiting to upload, so it doesn't sync back." }));
+  return sec;
+}
+async function removeAch(g, K, ids) {
+  const local = Object.assign({}, readJSON(K("unlocks"), {}) || {});
+  ids.forEach(id => delete local[id]);
+  const box = (readJSON(K("outbox"), []) || []).map(e => e && Array.isArray(e.a) ? Object.assign({}, e, { a: e.a.filter(x => !ids.includes(x)) }) : e);
+  const ch = { [K("unlocks")]: local, [K("outbox")]: box };
+  // the hub copies achievements back from its cached profile, so take them out there too
+  const mb = readJSON("arcade.profile.board", null);
+  if (mb && mb.unlocks && mb.unlocks[g.id]) { ids.forEach(id => delete mb.unlocks[g.id][id]); ch["arcade.profile.board"] = mb; myBoard = mb; }
+  lsSet(ch, "REMOVE ACHIEVEMENT");
+  const onWorld = mine ? mine.unlocks.filter(u => u.game === g.id && ids.includes(u.ach)) : [];
+  if (onWorld.length) await editWorld({ delUnlocks: onWorld.map(u => ({ game: g.id, ach: u.ach })) }, "REMOVED");
+  else { toast("REMOVED"); render(); }
+  if (ids.some(id => ["bronze", "silver", "gold"].includes(id))) toast("NOTE: SCORE BADGES COME BACK WITH YOUR NEXT BIG ENOUGH SCORE");
+}
+
+// ranks: level <-> total XP
+function rankOf(xp) { let r = 1, left = xp; while (left >= RANK_BASE + RANK_STEP * r) { left -= RANK_BASE + RANK_STEP * r; r++; } return r; }
+function xpFor(rank) { let xp = 0; for (let r = 1; r < rank; r++) xp += RANK_BASE + RANK_STEP * r; return xp; }
+function stepper(val, min, max, set) {
+  return h("div", { cls: "step" }, btn("−", () => set(Math.max(min, val - 1)), ""), h("span", { cls: "num", text: max != null ? val + "/" + max : String(val) }),
+    btn("+", () => set(max != null ? Math.min(max, val + 1) : val + 1), ""));
+}
+function numberRow(label, sub, val, set) {
+  return h("div", { cls: "row" }, h("div", { cls: "grow" }, label, sub ? h("div", { cls: "sub", text: sub }) : null),
+    h("input", { type: "number", inputmode: "numeric", min: 0, value: val, onchange: e => set(Math.max(0, Math.floor(Number(e.target.value) || 0))) }));
+}
+
+// the RPG shop block (Dusk Defender, Spore Storm, Vortex Vanguard, Prism Pounder)
+function progSection(g, K) {
+  const P = g.prog;
+  const bank = Math.max(0, Math.floor(Number(lsGet(K("bank"))) || 0));
+  const shop = readJSON(K("shop"), {}) || {};
+  shop.r = shop.r || {}; shop.own = Array.isArray(shop.own) ? shop.own : []; shop.eq = Array.isArray(shop.eq) ? shop.eq : [];
+  const rank = readJSON(K("rank"), {}) || {};
+  const xp = Number.isFinite(rank.xp) ? rank.xp : 0;
+  const saveShop = (label) => { lsSet({ [K("shop")]: shop }, label); render(); };
+  const sec = section([P.shop || "SHOP", sureBtn("RESET ALL", () => { lsSet({ [K("bank")]: null, [K("shop")]: null, [K("rank")]: null }, "RESET PROGRESS"); render(); }, "warn", "SURE?")]);
+  sec.append(numberRow(P.cur || "CURRENCY", "BANKED", bank, v => { lsSet({ [K("bank")]: String(v) }, "SET " + (P.cur || "CURRENCY")); render(); }));
+  sec.append(h("div", { cls: "row" }, h("div", { cls: "grow" }, P.rankName || "RANK", h("div", { cls: "sub", text: fmt(xp) + " XP" })),
+    stepper(rankOf(xp), 1, null, r => { lsSet({ [K("rank")]: Object.assign({}, rank, { xp: xpFor(r) }) }, "SET RANK"); render(); })));
+  sec.append(numberRow("BEST " + (P.unit || "WAVE"), "UNLOCKS WARP STARTS", rank.best | 0, v => { lsSet({ [K("rank")]: Object.assign({}, rank, { xp, best: v }) }, "SET BEST"); render(); }));
+  sec.append(h("div", { cls: "sub", style: "margin-top:8px", text: "UPGRADES" }));
+  for (const t of P.tracks || []) sec.append(h("div", { cls: "row" }, h("div", { cls: "grow" }, t.name, h("div", { cls: "sub", text: t.desc || "" })),
+    stepper(shop.r[t.id] | 0, 0, t.max, v => { shop.r[t.id] = v; saveShop("SET " + t.name); })));
+  if ((P.charms || []).length) sec.append(h("div", { cls: "sub", style: "margin-top:8px", text: "CHARMS (UP TO 2 EQUIPPED)" }));
+  for (const c of P.charms || []) {
+    const own = shop.own.includes(c.id), eq = shop.eq.includes(c.id);
+    sec.append(h("div", { cls: "row" }, h("div", { cls: "grow" }, c.name, h("div", { cls: "sub", text: c.desc || "" })),
+      own ? btn(eq ? "EQUIPPED" : "EQUIP", () => { shop.eq = eq ? shop.eq.filter(x => x !== c.id) : shop.eq.concat(c.id).slice(-2); saveShop("EQUIP " + c.name); }, eq ? "go" : "") : null,
+      h("button", { cls: "switch small" + (own ? " on" : ""), text: own ? "OWNED" : "NO", onclick: () => {
+        shop.own = own ? shop.own.filter(x => x !== c.id) : shop.own.concat(c.id);
+        shop.eq = shop.eq.filter(x => shop.own.includes(x)); saveShop((own ? "TAKE " : "GIVE ") + c.name); } })));
+  }
+  const pick = (label, list, key) => list && list.length > 1 ? h("div", { cls: "row" }, h("div", { cls: "grow", text: label }),
+    h("select", { onchange: e => { shop[key] = e.target.value; saveShop("SET " + label); } },
+      list.map(a => h("option", { value: a.id, selected: (shop[key] || list[0].id) === a.id, text: a.name })))) : null;
+  sec.append(pick("SLOT 1", P.slot1, "s1"), pick("SLOT 2", P.slot2, "s2"));
+  if (P.warp && P.warp.length) sec.append(h("div", { cls: "row" }, h("div", { cls: "grow" }, "WARP STARTS BOUGHT", h("div", { cls: "sub", text: P.warp.map(w => (P.unit || "WAVE") + " " + w.wave).join(" · ") })),
+    stepper(Math.min(shop.warp | 0, P.warp.length), 0, P.warp.length, v => { shop.warp = v; saveShop("SET WARP"); })));
+  sec.append(h("div", { cls: "note", text: "Rank also unlocks charms, sockets and alternate abilities in the game." }));
+  return sec;
+}
+// Lantern Lair's Ember Forge
+function forgeSection(g, K) {
+  const bank = Math.max(0, Math.floor(Number(lsGet(K("embers"))) || 0));
+  const forge = readJSON(K("forge"), {}) || {};
+  const rank = readJSON(K("rank"), {}) || {};
+  const xp = Number.isFinite(rank.xp) ? rank.xp : 0;
+  const sec = section(["EMBER FORGE", sureBtn("RESET ALL", () => { lsSet({ [K("embers")]: null, [K("forge")]: null, [K("rank")]: null }, "RESET PROGRESS"); render(); }, "warn", "SURE?")]);
+  sec.append(numberRow("EMBERS", "BANKED", bank, v => { lsSet({ [K("embers")]: String(v) }, "SET EMBERS"); render(); }));
+  sec.append(h("div", { cls: "row" }, h("div", { cls: "grow" }, "RANGER RANK", h("div", { cls: "sub", text: fmt(xp) + " XP" })),
+    stepper(rankOf(xp), 1, null, r => { lsSet({ [K("rank")]: { xp: xpFor(r) } }, "SET RANK"); render(); })));
+  for (const f of g.forge) sec.append(h("div", { cls: "row" }, h("div", { cls: "grow" }, f.name, h("div", { cls: "sub", text: f.desc || "" })),
+    stepper(forge[f.id] | 0, 0, f.max, v => { lsSet({ [K("forge")]: Object.assign({}, forge, { [f.id]: v }) }, "SET " + f.name); render(); })));
+  return sec;
+}
+
+// every key as text, for anything the friendly views don't cover
+function rawSection(title, keys) {
+  const d = h("details", null, h("summary", { text: title + " · " + keys.length + " KEYS" }));
+  for (const k of keys) {
+    const ta = h("textarea", { spellcheck: "false", autocapitalize: "off", autocorrect: "off" });
+    ta.value = lsGet(k) || "";
+    d.append(h("div", { style: "margin:8px 0" }, h("div", { cls: "sub", text: k, style: "text-transform:none" }), ta,
+      h("div", { cls: "btns" }, btn("SAVE", () => { lsSet({ [k]: ta.value }, "EDIT " + k); toast("SAVED"); render(); }, "go"),
+        sureBtn("DELETE KEY", () => { lsSet({ [k]: null }, "DELETE " + k); render(); }))));
+  }
+  return h("section", null, d);
+}
+
+// ---------- start ----------
+document.addEventListener("gesturestart", e => e.preventDefault());
+(function touchIcon() {
+  const c = pixelCanvas(["..AAAA..", ".AWWWWA.", "AWBBBBWA", "AWBWWBWA", "AWBBBBWA", "AWWWWWWA", ".AWWWWA.", "..AAAA.."], { A: "#ffd23f", W: "#1b1b2b", B: "#4fd8ff" }, "");
+  const big = document.createElement("canvas"); big.width = big.height = 180;
+  const g = big.getContext("2d"); g.imageSmoothingEnabled = false; g.fillStyle = "#000"; g.fillRect(0, 0, 180, 180); g.drawImage(c, 18, 18, 144, 144);
+  const l = document.createElement("link"); l.rel = "apple-touch-icon"; l.href = big.toDataURL("image/png"); document.head.append(l);
+})();
+render();
+loadCatalog();
+loadMine();
+</script>
+</body>
+</html>

@@ -13,6 +13,10 @@
    POST /restore {"code"}                      -> {id,key,name,...} links one more device to a profile
    POST /profile {"pid","key","name"?,"avatar"?,"color"?}
    GET  /player?id=...  or  ?name=ABC          -> public profile
+   POST /mine    {"pid","key"}                 -> the caller's own scores, unlocks, stats, relics, hidden flag
+   POST /mine/edit {"pid","key","hidden"?,"delScores"?:[ids],"delGames"?:[game],
+                 "delUnlocks"?:[{"game","ach"}],"resetStats"?:[game],"delRelics"?:[game]}
+                 -> changes ONLY the caller's own rows (save editor, tools/save-editor.html)
    ========================================================= */
 
 // ---------- settings ----------
@@ -143,6 +147,8 @@ async function ensureSchema(db) {
   ]);
   // scores made before profiles existed have no pid column: add it once
   try { await db.prepare("ALTER TABLE scores ADD COLUMN pid TEXT").run(); } catch (e) {}
+  // hidden = 1: the player's scores are kept but left off the boards and out of relics
+  try { await db.prepare("ALTER TABLE players ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0").run(); } catch (e) {}
   schemaReady = true;
 }
 
@@ -214,7 +220,7 @@ async function getTop(req, env, url) {
   const stmt = env.DB.prepare(
     `SELECT s.name, s.score, s.created, COALESCE(s.pid, p.id) AS pid, p.avatar, p.color
      FROM scores s LEFT JOIN players p ON p.id = s.pid OR (s.pid IS NULL AND p.name = s.name)
-     WHERE s.game = ? ORDER BY s.score DESC, s.created ASC LIMIT ?`);
+     WHERE s.game = ? AND COALESCE(p.hidden, 0) = 0 ORDER BY s.score DESC, s.created ASC LIMIT ?`);
   const results = await env.DB.batch(wanted.map(g => stmt.bind(g, TOP_N)));
   const games = {};
   wanted.forEach((g, i) => {
@@ -231,8 +237,8 @@ async function getTop(req, env, url) {
 async function recordHolder(env, game) {
   const r = await env.DB.prepare(
     `SELECT COALESCE(s.pid, p.id) AS pid FROM scores s
-     LEFT JOIN players p ON s.pid IS NULL AND p.name = s.name
-     WHERE s.game = ? ORDER BY s.score DESC, s.created ASC LIMIT 1`).bind(game).first();
+     LEFT JOIN players p ON p.id = s.pid OR (s.pid IS NULL AND p.name = s.name)
+     WHERE s.game = ? AND COALESCE(p.hidden, 0) = 0 ORDER BY s.score DESC, s.created ASC LIMIT 1`).bind(game).first();
   return (r && r.pid) || null;
 }
 
@@ -399,6 +405,67 @@ async function editProfile(req, env) {
   return json(req, 200, { id: me.id, name, avatar, color });
 }
 
+// ---------- the save editor: a player's own rows only ----------
+// A score is the caller's when it carries their profile id, or (made before
+// profiles existed) carries no id and their initials: the same rule /top uses
+// to show whose score it is. Nothing here can reach another player's rows.
+const MINE = "(pid = ? OR (pid IS NULL AND name = ?))";
+async function mineReport(env, me) {
+  const [sc, u, st, r] = await env.DB.batch([
+    env.DB.prepare(`SELECT id, game, score, secs, created FROM scores WHERE ${MINE} ORDER BY game, score DESC LIMIT 2000`).bind(me.id, me.name),
+    env.DB.prepare("SELECT game, ach, created FROM unlocks WHERE pid = ?").bind(me.id),
+    env.DB.prepare("SELECT game, plays, secs, best, last FROM stats WHERE pid = ?").bind(me.id),
+    env.DB.prepare("SELECT game, first FROM relics WHERE pid = ?").bind(me.id),
+  ]);
+  const p = await env.DB.prepare("SELECT hidden FROM players WHERE id = ?").bind(me.id).first();
+  return { id: me.id, name: me.name, hidden: !!(p && p.hidden),
+    scores: sc.results || [], unlocks: u.results || [], stats: st.results || [], relics: r.results || [] };
+}
+async function mine(req, env) {
+  const body = await readBody(req);
+  if (!body) return json(req, 400, { error: "bad json" });
+  const me = await signedPlayer(env, body);
+  if (!me) return json(req, 403, { error: "profile key not accepted" });
+  return json(req, 200, await mineReport(env, me));
+}
+async function mineEdit(req, env) {
+  const body = await readBody(req);
+  if (!body) return json(req, 400, { error: "bad json" });
+  const me = await signedPlayer(env, body);
+  if (!me) return json(req, 403, { error: "profile key not accepted" });
+  const list = (v, n) => Array.isArray(v) ? v.slice(0, n) : [];
+  const gameIds = v => list(v, 50).map(String).filter(g => GAMES[g] || g === "arcade");
+  const ops = [], touched = new Set();
+  if (typeof body.hidden === "boolean")
+    ops.push(env.DB.prepare("UPDATE players SET hidden = ? WHERE id = ?").bind(body.hidden ? 1 : 0, me.id));
+  const delScore = env.DB.prepare(`DELETE FROM scores WHERE id = ? AND ${MINE}`);
+  const ids = list(body.delScores, 500).map(Number).filter(Number.isSafeInteger);
+  if (ids.length) {
+    const rows = await env.DB.prepare(`SELECT DISTINCT game FROM scores WHERE ${MINE} AND id IN (${ids.map(() => "?").join(",")})`)
+      .bind(me.id, me.name, ...ids).all();
+    for (const r of rows.results || []) touched.add(r.game);
+  }
+  for (const id of ids) ops.push(delScore.bind(id, me.id, me.name));
+  for (const g of gameIds(body.delGames)) {
+    ops.push(env.DB.prepare(`DELETE FROM scores WHERE game = ? AND ${MINE}`).bind(g, me.id, me.name));
+    touched.add(g);
+  }
+  const delUnlock = env.DB.prepare("DELETE FROM unlocks WHERE pid = ? AND game = ? AND ach = ?");
+  for (const u of list(body.delUnlocks, 200))
+    if (u && typeof u === "object") ops.push(delUnlock.bind(me.id, String(u.game || ""), String(u.ach || "")));
+  for (const g of gameIds(body.resetStats)) ops.push(env.DB.prepare("DELETE FROM stats WHERE pid = ? AND game = ?").bind(me.id, g));
+  for (const g of gameIds(body.delRelics)) ops.push(env.DB.prepare("DELETE FROM relics WHERE pid = ? AND game = ?").bind(me.id, g));
+  if (ops.length) await env.DB.batch(ops);
+  // hiding or deleting can change who holds a record: the new holder gets that relic
+  if (typeof body.hidden === "boolean") for (const g of Object.keys(GAMES)) touched.add(g);
+  const now = Date.now();
+  for (const g of touched) {
+    const holder = await recordHolder(env, g);
+    if (holder) await env.DB.prepare("INSERT OR IGNORE INTO relics (pid, game, first) VALUES (?, ?, ?)").bind(holder, g, now).run();
+  }
+  return json(req, 200, await mineReport(env, me));
+}
+
 // arcade trophies, worked out here from what the board has accepted
 function trophies(unlocks, stats, dayCount, relicsHeld) {
   const games = Object.keys(GAMES).filter(g => !GAMES[g].shelved);   // live games only
@@ -472,6 +539,8 @@ export default {
       if (req.method === "POST" && url.pathname === "/restore") return await restore(req, env);
       if (req.method === "POST" && url.pathname === "/profile") return await editProfile(req, env);
       if (req.method === "GET" && url.pathname === "/player") return await getPlayer(req, env, url);
+      if (req.method === "POST" && url.pathname === "/mine") return await mine(req, env);
+      if (req.method === "POST" && url.pathname === "/mine/edit") return await mineEdit(req, env);
       if (req.method === "GET" && url.pathname === "/") return json(req, 200, { ok: true, games: Object.keys(GAMES), profiles: true });
       return json(req, 404, { error: "not found" });
     } catch (e) {
