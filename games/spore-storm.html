@@ -62,8 +62,9 @@ const RANK_MAX = 3;
 const RANK_SHOTS = [1, 2, 2, 2];             // your shots on screen at rank 0, 1, 2, 3
 const RANK_SPEED = [BULLET_SPEED, BULLET_SPEED, 560, 560];   // shot speed at rank 0, 1, 2, 3
 const THORN_MUSH = 2;                        // rank 3: a shot chips through this many mushrooms
-// Sporelings: little allies at your sides. A clean wave or a 900 spider shot brings one.
-const SPORELING_MAX = 2;
+// Sporeling: one little ally directly behind you, only from the Spore Wings shop buy (Connor, 2026-12-07).
+// Lost, it comes back with a 900 spider shot.
+const SPORELING_MAX = 1;
 const GAME_ID = "spore-storm";
 const SCORE_KEY = "arcade." + GAME_ID + ".scores";   // shared pattern so the arcade hub can show them
 
@@ -470,7 +471,7 @@ const PROG = {
     { id: "sap",    name: "QUICK SAP",     desc: "+5% SHOT SPEED",            max: 5, icon: "bolt" },
     { id: "pouch",  name: "SEED POUCH",    desc: "SLOT 1: 1 FEWER KILL",     max: 5, icon: "split" },
     { id: "hard",   name: "HARD BARK",     desc: "SLOT 2: RECHARGE -3 S",     max: 5, icon: "shield" },
-    { id: "wings",  name: "SPORE WINGS",   desc: "2: 1 SPORELING. 4: MAX 3",  max: 5, icon: "wing" },
+    { id: "wings",  name: "SPORE WINGS",   desc: "START WITH A SPORELING",    max: 1, icon: "wing", cost: [300], refund: [0, 120, 250, 450, 800] },
     { id: "ground", name: "GROUNDSKEEPER", desc: "-4 START MUSHROOMS, +SPIDER", max: 5, icon: "leaf" },
   ],
   charms: [
@@ -489,7 +490,6 @@ const PROG = {
     { id: "double", name: "DOUBLE TAP",    lines: ["+1 SHOT", "ON SCREEN"],          max: 1, rar: 1, icon: "split" },
     { id: "thornp", name: "THORNPOINT",    lines: ["SHOTS CHIP 1", "MORE MUSHROOM"], max: 2, rar: 1, icon: "pierce" },
     { id: "bag",    name: "SEED BAG",      lines: ["+1 SLOT 1 CHARGE", "HOLD 1 MORE"], max: 2, rar: 1, icon: "split", take: () => { seedCharges = Math.min(seedMax(), seedCharges + 1); } },
-    { id: "spore",  name: "SPORELING",     lines: ["+1 SPORELING", "NOW"],            max: 2, rar: 0, icon: "wing", take: () => addBuddy(), ok: () => buddies.length < buddyMax() },
     { id: "mower",  name: "MOWER",         lines: ["CLEAR YOUR ZONE", "SPIDER EATS MORE"], max: 2, rar: 0, icon: "leaf", take: () => mowZone() },
     { id: "sense",  name: "SPIDER SENSE",  lines: ["SPIDER POINTS", "X1.5"],         max: 1, rar: 1, icon: "web" },
     { id: "fast",   name: "FAST SAP",      lines: ["SHOTS 8%", "FASTER"],             max: 3, rar: 0, icon: "bolt" },
@@ -583,7 +583,8 @@ function prLoad() {
     if (s && typeof s === "object") {
       for (const t of PROG.tracks) {
         const had = (s.r && s.r[t.id]) | 0;
-        if (t.life && had > t.max) { for (let k = t.max; k < Math.min(had, PR_LIFE_REFUND.length); k++) prBankN += PR_LIFE_REFUND[k]; refund = true; }
+        const rf = t.refund || (t.life ? PR_LIFE_REFUND : null);   // ranks above a track's new max are refunded at what they cost
+        if (rf && had > t.max) { for (let k = t.max; k < Math.min(had, rf.length); k++) prBankN += rf[k]; refund = true; }
         prShop.r[t.id] = clamp(had, 0, t.max);
       }
       const ids = PROG.charms.map(c => c.id);
@@ -730,7 +731,7 @@ const PR_T_SHOP = { x: 6, y: 241, w: 112, h: 13 }, PR_T_WARP = { x: 122, y: 241,
 const prLoadout = () => [PROG.slot1[0], PROG.slot1[1], PROG.slot2[0], PROG.slot2[1]].map((a, i) => ({ a, slot: i < 2 ? "s1" : "s2", rank: i % 2 ? (i < 2 ? PR_ALT1_RANK : PR_ALT2_RANK) : 1 }));
 const prWarpOpenCount = () => PROG.warp.filter(prWarpOpen).length;
 function prSay(a, b, t = 1.6) { prMsg = a; prMsg2 = b || ""; prMsgT = t; }
-function prCost(t) { const r = tr(t.id); return r >= t.max ? 0 : (t.life ? PR_LIFE_COST : PR_COST)[r]; }
+function prCost(t) { const r = tr(t.id); return r >= t.max ? 0 : (t.cost || (t.life ? PR_LIFE_COST : PR_COST))[r]; }
 function prBuyTrack(i) {
   const t = PROG.tracks[i], r = tr(t.id);
   if (r >= t.max) { prSay("MAXED", t.name); menuBeep(160, 0.1); return; }
@@ -928,7 +929,7 @@ let chains = [], bullets = [], spider = null, flea = null, scorp = null;
 let cleanRun = 0, seedRun = 0, partTimes = [];   // achievement counters: clean waves in a row, parts during a Seedshot, recent part kills
 let rank = 0, seedCharges = SEED_START, seedKills = 0, seedTime = 0;
 let barkTime = 0, barkCd = 0, playerSafe = 0;
-let buddies = [];                     // Sporelings: { side: -1 | 1 }
+let buddies = [];                     // the Sporeling (at most 1, from Spore Wings): { side: 0 }
 let particles = [], popups = [];
 let player = { x: W / 2 - 4, y: H - 16, alive: true };
 let spiderTimer = 4, fleaCheck = 2, scorpTimer = 12, zoneTimer = 0;
@@ -946,7 +947,7 @@ const shotSpeed = () => RANK_SPEED[rank] * (1 + 0.05 * tr("sap")) * (1 + 0.08 * 
 const seedNeed = () => SEED_KILLS - tr("pouch");
 const seedMax = () => SEED_MAX + bl("bag") + (ch("pocket") ? 1 : 0);
 const slot2Recharge = () => (prSlot(2) === "hedge" ? HEDGE_RECHARGE : BARK_RECHARGE) - 3 * tr("hard");
-const buddyMax = () => SPORELING_MAX + (tr("wings") >= 4 ? 1 : 0);
+const buddyMax = () => tr("wings") > 0 ? SPORELING_MAX : 0;
 const spiderLive = () => spider && !(spider.warn > 0) && !spider.enter;   // can be shot and can hurt you
 const spiderEat = () => 0.35 + 0.05 * tr("ground") + 0.1 * bl("mower");
 function mowZone() {
@@ -1144,7 +1145,7 @@ function hitTest(b) {
     const pts = Math.round((d < (ch("spider") ? 32 : 24) ? 900 : d < 56 ? 600 : 300) * (bl("sense") ? 1.5 : 1));
     addScore(pts); popup(spider.x + 8, spider.y, pts); prXP(3); if (pts >= 900) prFeat(FEAT_SPIDER);
     explode(spider.x + 8, spider.y + 4, pal().spider, 18, 60); sfx.big(); chargeSeed(3);
-    if (pts >= 900 && b.own === "p") addBuddy();   // a close call brings a Sporeling
+    if (pts >= 900 && b.own === "p") addBuddy();   // a close call brings back a lost Sporeling (Spore Wings owners)
     spider = null; spiderTimer = 2.5 + Math.random() * 4;
     return true;
   }
@@ -1368,15 +1369,13 @@ function useSlot(i) {
   else if (i === 1) { if (prSlot(2) === "hedge") useHedge(); else useBark(); }
 }
 
-// ---------- Sporelings (allies at your sides) ----------
+// ---------- the Sporeling (an ally directly behind you) ----------
 function buddyPos(bd) {
-  return bd.side === 0 ? { x: clamp(player.x + 1, 0, W - 6), y: player.y + 9 } : { x: clamp(player.x + (bd.side < 0 ? -9 : 11), 0, W - 6), y: player.y + 2 };
+  return { x: clamp(player.x + 1, 0, W - 6), y: Math.min(player.y + 9, H - 6) };
 }
 function addBuddy() {
   if (buddies.length >= buddyMax() || state === "title") return false;
-  if (buddies.length >= 2) { buddies.push({ side: 0 }); sfx.buddy(); popup(player.x + 4, player.y - 10, "SPORELING!"); return true; }
-  const side = buddies.some(b => b.side < 0) ? 1 : -1;
-  buddies.push({ side });
+  buddies.push({ side: 0 });
   const q = buddyPos(buddies[buddies.length - 1]);
   explode(q.x + 3, q.y + 3, pal().plHi, 10, 30); sfx.buddy();
   popup(player.x + 4, player.y - 10, "SPORELING!");
@@ -1475,11 +1474,10 @@ function startGame() {
   genField();                                        // again, now that Groundskeeper and Weed Killer are known
   if (ch("pocket")) seedCharges = 2;
   resetPlayer();
-  for (let i = tr("wings") >= 5 ? 2 : tr("wings") >= 2 ? 1 : 0; i > 0; i--) addBuddyQuiet();
-  if (warp) {                                        // warp start: later wave, bonus points, rank 1, a Sporeling
+  if (tr("wings") > 0) addBuddyQuiet();             // Spore Wings: start with your Sporeling
+  if (warp) {                                        // warp start: later wave, bonus points, rank 1
     wave = warp.wave; score = warp.bonus; hi = Math.max(hi, score); rank = 1;
     if (EXTRA_LIFE_EVERY > 0) nextLife = (Math.floor(score / EXTRA_LIFE_EVERY) + 1) * EXTRA_LIFE_EVERY;
-    if (buddies.length < buddyMax()) addBuddyQuiet();
   }
   spawnWave();
   state = "play";
@@ -1576,13 +1574,12 @@ function update(dt) {
         if (empty) { addScore(10 * empty); popup(W / 2, 140, "TIDY +" + 10 * empty); }
       }
       let notes = [];
-      if (!achStat.died) {                          // a clean wave: rank up and a new Sporeling
+      if (!achStat.died) {                          // a clean wave: rank up
         unlock("clean"); prFeat(FEAT_CLEAN);
         cleanRun++;
         if (cleanRun >= 3) unlock("streak3");
         if (cleanRun >= 5) unlock("streak5");
         if (rank < RANK_MAX) { rank++; notes.push("RANK " + rank); setTimeout(sfx.rankUp, 300); }
-        if (addBuddy()) notes.push("SPORELING");
       }
       const got = prBank();
       if (got > 0) notes.push("+" + got + " DUST");
@@ -2332,7 +2329,7 @@ const MENU = {
     seedKills = clamp(s.seedKills | 0, 0, seedNeed() - 1); barkCd = clamp(+s.barkCd || 0, 0, HEDGE_RECHARGE);
     resetPlayer(); spawnWave();
     buddies = [];
-    for (let i = 0; i < clamp(s.buddies | 0, 0, buddyMax()); i++) buddies.push({ side: i === 0 ? -1 : i === 1 ? 1 : 0 });
+    for (let i = 0; i < clamp(s.buddies | 0, 0, buddyMax()); i++) buddies.push({ side: 0 });
   },
   saveLine: s => "WAVE " + s.wave + "   SCORE " + String(s.score).padStart(6, "0"),
   howTo: [
@@ -2345,7 +2342,7 @@ const MENU = {
       "CHARMS are items: buy one once, then equip it (tap it). One at a time, two from Grove Rank 10.",
       "#GROVE RANK",
       "Every kill also fills your Grove Rank, which never goes down. It unlocks charms (rank 2), warp starts (rank 4, 15, 20), new boon cards (6), Wildfire for slot 1 (8) and Hedge for slot 2 (12).",
-      "WARP START begins a game at wave 6, 11 or 16 with bonus points, rank 1, a Sporeling and a free boon card. Each needs its rank and a best wave that high.",
+      "WARP START begins a game at wave 6, 11 or 16 with bonus points, rank 1 and a free boon card. Each needs its rank and a best wave that high.",
       "#BOON CARDS",
       "Kills fill your level (LV, at the top). Each level gives a card to pick from 3, opened only between waves. Boons last the whole game, even when you lose a life. You get one reroll per game.",
     ] },
@@ -2359,9 +2356,9 @@ const MENU = {
       "The two small slots above the button are your abilities: 1 SEEDSHOT and 2 BARK SHELL. Tap one to use it.",
       "Keyboard: arrows or WASD, Space fires, 1 and 2 use the abilities, P pauses, Esc opens this menu, M mutes.",
       "#EARN YOUR POWER",
-      "Clear a wave without losing a life to raise your weapon RANK (up to 3, shown at the top) and win a Sporeling. Losing a life drops one rank.",
+      "Clear a wave without losing a life to raise your weapon RANK (up to 3, shown at the top). Losing a life drops one rank.",
       "RANK 1: two shots at a time. RANK 2: faster shots. RANK 3: shots chip through two mushrooms.",
-      "Hit a spider up close for 900 and another Sporeling joins you.",
+      "Hit a spider up close for 900 to bring back a lost Sporeling.",
       "#TIPS",
       "Mushrooms block your shots and steer the bug. Clear a lane near the bottom so you can shoot straight up.",
       "A bug that sits in your zone too long calls new heads in from the sides.",
@@ -2391,8 +2388,8 @@ const MENU = {
         lines: ["EVERY SHOT OF YOURS THAT HITS A MUSHROOM BURSTS INTO THREE SEEDS, LEFT, UP AND RIGHT. 20 KILLS EARN A CHARGE (A SCORPION GIVES ONE), BUT KILLS WHILE IT IS ON DON'T COUNT. HOLD UP TO 2. YOU START WITH 1."] },
       { name: "2  BARK SHELL", pts: "10 SECONDS   RECHARGES IN 30", art: () => sprite("barkIcon", pal()), scale: 3,
         lines: ["A WOODEN SHELL THAT TAKES ONE HIT FOR YOU. IT BLINKS WHEN IT IS ABOUT TO RUN OUT."] },
-      { name: "SPORELING", pts: "UP TO 2", art: () => [sprite("sporeling0", pal()), sprite("sporeling1", pal())], scale: 4,
-        lines: ["A LITTLE ALLY AT YOUR SIDE. IT FIRES WITH YOU AND IS LOST IF ANYTHING TOUCHES IT. EARNED BY A CLEAN WAVE OR A 900 SPIDER."] },
+      { name: "SPORELING", pts: "SPORE WINGS", art: () => [sprite("sporeling0", pal()), sprite("sporeling1", pal())], scale: 4,
+        lines: ["A LITTLE ALLY RIGHT BEHIND YOU. IT FIRES WITH YOU AND IS LOST IF ANYTHING TOUCHES IT. BUY SPORE WINGS AT THE ROOT CELLAR TO START WITH ONE. A 900 SPIDER BRINGS IT BACK."] },
     ] },
   ],
 };
