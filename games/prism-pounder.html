@@ -476,6 +476,7 @@ const CAPSULES = {
 const FAN_BREAKS = 30;                       // crystals broken to charge one slot 1 use
 const SLOT1_MAX = 2, SLOT1_START = 1;        // charges you can hold / start with
 const FAN_ANGLES = [-32, 0, 32];             // Spark Fan: new sparks leave the deflector at these angles
+const LAUNCH_GAP = 0.45;                     // extra sparks leave the deflector one at a time, this many seconds apart (Connor, 2026-12-07)
 const SPLINTER_BREAKS = 20;                  // Splinter boon: a free spark from the deflector every this many crystals
 const NET_SECS = 8, NET_RECHARGE = 30;       // Light Net
 const NET_Y = 244;                           // where the net sits, under the deflector
@@ -946,7 +947,7 @@ let creepTimer = 0, dieTimer = 0, clearTimer = 0, goTimer = 0;
 let bannerText = "", bannerSub = "", bannerTimer = 0, sinceBreak = 0;
 let touchDX = 0, ptr = null;
 const keys = {};
-let rank = 0, guards = 0, s1Charges = SLOT1_START, s1Kills = 0, splinterN = 0;
+let rank = 0, guards = 0, s1Charges = SLOT1_START, s1Kills = 0, splinterN = 0, launchQ = [];   // launchQ: sparks waiting to leave the deflector
 let netT = 0, netCd = 0, slowT = 0, lastUsed = false, magnetLeft = 3, tripleNext = false, tripleFeat = false;
 // what focus rank, the shop, charms and boons add (see "RPG progress")
 const padExtra = () => 2 * tr("long") + (rank >= 1 ? RANK_PAD : 0) + 4 * bl("grip");
@@ -1177,7 +1178,8 @@ function updateBalls(dt) {
     if (demo() || b.vy <= 0) continue;
     if (netT > 0 && b.y + BALL >= NET_Y) {             // Light Net bounces it back up
       b.y = NET_Y - BALL; b.vy = -Math.abs(b.vy); steer(b); sfx.wall(); explode(b.x + 1, NET_Y, "#9ff0ff", 4, 25);
-    } else if (guards > 0 && b.y + BALL >= NET_Y + 3) { // a Guard Prism saves it, then shatters
+    } else if (guards > 0 && b.y + BALL >= NET_Y + 3 && !sparksComing() && !balls.some(o => o !== b && o.y + BALL < NET_Y + 3)) {
+      // a Guard Prism saves your LAST spark (never an extra one), then shatters
       guards--; b.y = NET_Y - BALL; launchAt(b, (Math.random() - 0.5) * 50);
       shards(b.x - 6, NET_Y, "#9ff0ff"); explode(b.x + 1, NET_Y + 4, "#ffffff", 14, 50); sfx.seed();
       popup(b.x, NET_Y - 12, "GUARD PRISM!");
@@ -1212,7 +1214,7 @@ function autoPad(dt) {                           // attract mode: follow the low
 
 // ---------- serving ----------
 function startServe() {
-  serving = true; serveTimer = 0;
+  serving = true; serveTimer = 0; launchQ = [];
   balls = [{ x: 0, y: PAD_Y - BALL, vx: 0, vy: 0, trail: [], stuck: true }];
   boostSteps = 0; paddleHits = 0; hitTop = false; hitCeiling = false;
   sinceBreak = 0;
@@ -1226,12 +1228,11 @@ function updateServe(dt) {
     serving = false; b.stuck = false;
     const lean = (Math.random() < 0.5 ? -1 : 1) * (12 + Math.random() * 14);
     launchAt(b, lean);
-    if (layout.mode === "twin" || rank >= 3 || bl("twinserve")) {        // twin levels, and focus rank 3, serve a second spark
-      const b2 = { x: b.x, y: b.y, vx: 0, vy: 0, trail: [] };
-      launchAt(b2, -lean);
-      balls.push(b2);
-    }
-    if (tripleNext) { tripleNext = false; tripleSparks(); }   // Triple Start charm
+    // extra serve sparks wait their turn, so each one can be caught on the way down
+    const extra = [];
+    if (layout.mode === "twin" || rank >= 3 || bl("twinserve")) extra.push(-lean);   // twin levels, focus rank 3 and Twin Serve: a second spark
+    if (tripleNext) { tripleNext = false; extra.push(0, extra.length ? lean * 0.5 : -lean); }   // Triple Start charm: two more
+    queueSparks(extra);
     sfx.serve();
   }
 }
@@ -1280,6 +1281,18 @@ function chargeSlot1(n) {
   if (s1Charges >= s1Max()) s1Kills = 0;
 }
 const canAct = () => state === "play" && !paused && !prChoice;
+const sparksComing = () => launchQ.length > 0;
+// sparks queued to leave the deflector one by one, LAUNCH_GAP apart
+function queueSparks(angles, now) {
+  angles.forEach((deg, i) => launchQ.push({ deg, t: (now ? i : i + 1) * LAUNCH_GAP }));
+}
+function updateLaunchQ(dt) {
+  if (serving || !launchQ.length) return;
+  for (const q of launchQ) q.t -= dt;
+  const go = launchQ.filter(q => q.t <= 0);
+  launchQ = launchQ.filter(q => q.t > 0);
+  if (go.length) fanSparks(go.map(q => q.deg));
+}
 // Spark Fan: new sparks leave the deflector, fanned out (up to MAX_SPARKS)
 function fanSparks(angles) {
   let n = 0;
@@ -1292,8 +1305,8 @@ function fanSparks(angles) {
   return n;
 }
 function useFan() {
-  if (!canAct() || s1Charges <= 0 || serving || balls.length >= MAX_SPARKS) return;
-  s1Charges--; fanSparks(FAN_ANGLES);
+  if (!canAct() || s1Charges <= 0 || serving || sparksComing() || balls.length >= MAX_SPARKS) return;
+  s1Charges--; queueSparks(FAN_ANGLES, true);   // one at a time: the first now, the others LAUNCH_GAP apart
 }
 function useStorm() {                            // Spark Storm (slot 1 from Cutter Rank 8)
   if (!canAct() || s1Charges <= 0 || serving || !balls.length || balls.length >= MAX_SPARKS) return;
@@ -1320,7 +1333,7 @@ function slotInfo(i) {
   if (i === 0) {
     const storm = prSlot(1) === "storm";
     return { label: storm ? "STORM" : "FAN", icon: storm ? ICON_STORM : ICON_FAN, count: s1Charges,
-      ready: canAct() && s1Charges > 0 && !serving && balls.length < MAX_SPARKS, charge: s1Charges >= s1Max() ? 1 : s1Kills / s1Need() };
+      ready: canAct() && s1Charges > 0 && !serving && !sparksComing() && balls.length < MAX_SPARKS, charge: s1Charges >= s1Max() ? 1 : s1Kills / s1Need() };
   }
   if (i === 1) {
     if (prSlot(2) === "slow") return { label: "SLOW", icon: ICON_SLOW,
@@ -1337,7 +1350,7 @@ function useSlot(i) {
 
 // ---------- flow ----------
 function showBanner(a, b, t = 2) { bannerText = a; bannerSub = b; bannerTimer = t; }
-function resetPowers() { wideTimer = slowTimer = pierceTimer = 0; capsules = []; netT = 0; slowT = 0; }
+function resetPowers() { wideTimer = slowTimer = pierceTimer = 0; capsules = []; netT = 0; slowT = 0; launchQ = []; }
 function startLevel() {
   buildLevel(); resetPowers(); startServe();
   tripleNext = ch("triple"); tripleFeat = false;
@@ -1446,6 +1459,7 @@ function update(dt) {
   if (serving) updateServe(dt);
   else {
     sinceBreak += dt;
+    updateLaunchQ(dt);
     updateBalls(dt);
     if (sinceBreak > 15 && balls.length) {       // stuck in a loop? give the sparks a nudge
       sinceBreak = 0;
@@ -1466,7 +1480,7 @@ function update(dt) {
   }
 
   if (breakableLeft() === 0) { balls = []; capsules = []; levelClear(); return; }
-  if (!serving && !balls.length) loseLife();
+  if (!serving && !balls.length && !sparksComing()) loseLife();
 }
 
 // ---------- drawing ----------
@@ -2290,9 +2304,9 @@ const MENU = {
       { name: "YOU", art: () => menuPadArt(), lines: ["THE DEFLECTOR AND ITS SPARK. MISS THE SPARK AND IT'S A LIFE GONE."] },
     ] },
     { title: "ABILITIES", cards: [
-      { name: "1  SPARK FAN", pts: "1 CHARGE PER 30 CRYSTALS", art: () => menuIconArt(ICON_FAN), scale: 3, lines: ["THREE NEW SPARKS FAN OUT FROM THE DEFLECTOR, UP TO 8 IN PLAY. MORE SPARKS, BIGGER MULTIPLIER. HOLD UP TO 2. YOU START WITH 1."] },
+      { name: "1  SPARK FAN", pts: "1 CHARGE PER 30 CRYSTALS", art: () => menuIconArt(ICON_FAN), scale: 3, lines: ["THREE NEW SPARKS LEAVE THE DEFLECTOR ONE AT A TIME, FANNED OUT, UP TO 8 IN PLAY. MORE SPARKS, BIGGER MULTIPLIER. HOLD UP TO 2. YOU START WITH 1."] },
       { name: "2  LIGHT NET", pts: "8 SECONDS   RECHARGES IN 30", art: () => menuIconArt(ICON_NET), scale: 3, lines: ["A NET UNDER THE DEFLECTOR BOUNCES BACK EVERY SPARK THAT REACHES IT."] },
-      { name: "GUARD PRISM", pts: "UP TO 2", art: () => sprite("guard", pal()), scale: 4, lines: ["EARNED BY A CLEAN LEVEL. IT DRIFTS ALONG THE FLOOR AND SAVES ONE MISSED SPARK, THEN SHATTERS."] },
+      { name: "GUARD PRISM", pts: "UP TO 2", art: () => sprite("guard", pal()), scale: 4, lines: ["EARNED BY A CLEAN LEVEL. IT DRIFTS ALONG THE FLOOR AND SAVES YOUR LAST SPARK (NEVER AN EXTRA ONE), THEN SHATTERS."] },
     ] },
     { title: "CAPSULES", cards: [
       { name: "WIDE", pts: "50", art: () => menuCapsule("W"), lines: ["A LONGER DEFLECTOR FOR 15 SECONDS."] },
