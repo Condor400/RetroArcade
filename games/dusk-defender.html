@@ -63,6 +63,7 @@ const WIDE_WAVE = 11, WIDE_COLS = 10, WIDE_GAP = 20;   // from wave 11: 10 colum
 const TWIN_KILLS = 30;                        // kills that charge one Twin shot
 const SLOT1_MAX = 2, SLOT1_START = 1;         // charges you can hold / start with
 const DROP_SHIELD_SECS = 10;                  // the comet's and mini-bosses' capsule raises a free orb this long
+const ORB_LAYERS_MAX = 3, ORB_SECS_MAX = 30;  // capsules stack: each adds a layer (one more hit) and 10 s, up to these
 const TWIN_STORM_KILLS = 20;                  // "Twin Storm" achievement: kills during one Twin shot
 // slot 3: Moonfall, the ultimate. Feats fill the Moon meter; a full meter is one instant strike
 // on the 3 columns above you (it hits once and fades, so the swarm can't walk into it)
@@ -965,7 +966,7 @@ let scores = loadScores(), hi = scores[0] || 0, isBest = false;
 let ship = { x: W / 2 - 7, alive: true };
 let bolts = [], shots = [], shardlets = [], booms = [], particles = [], popups = [];
 let inv = [], fx = 0, fy = 0, fdir = 1, startFy = 40, stepTimer = 0, animFrame = 0;
-let mini = null, boss = null, comet = null, capsule = null;
+let mini = null, boss = null, comet = null, capsules = [];   // falling shield capsules: any number at once
 let rocks = [];
 let twinTime = 0, fireCooldown = 0, enemyFireTimer = 1, calmTimer = 0;
 let cometTimer = COMET_MIN, twinkleTimer = 0, pulseTimer = 0, pulseIdx = 0;
@@ -974,7 +975,7 @@ let dieTimer = 0, goTimer = 0;
 let touchDX = 0, ptr = null;
 let cleanRun = 0;                       // waves in a row cleared without losing a life
 let rank = 0, s1Charges = SLOT1_START, s1Kills = 0, moonBeam = null;
-let orbTime = 0, orbCd = 0, orbFree = false, shipSafe = 0, twinKills = 0, moonMeter = 0;
+let orbTime = 0, orbCd = 0, orbFree = false, orbLayers = 0, shipSafe = 0, twinKills = 0, moonMeter = 0;
 let turrets = [];                       // rock indexes that carry a turret: { rock, t }
 let waveShots = 0, waveHits = 0, accText = "";
 let fRows = ROWS, fCols = COLS, fGap = COL_GAP;
@@ -1336,14 +1337,16 @@ function hitComet(x) {
   else { const pts = COMET_POINTS[(Math.random() * COMET_POINTS.length) | 0] * (col >= 11 ? 1 : 0.5); addScore(pts); popup(cx, 12, pts); sfx.points(); if (pts >= 300) { unlock("comet"); prFeat(FEAT_COMET); fillMoon(MOON_FEED.comet); } explode(cx, 14, pal().wisp, 14, 50); }
   comet = null;
 }
-function dropCapsule(x, y) { capsule = { x: clamp(x, 0, W - 9), y }; }
+function dropCapsule(x, y) { capsules.push({ x: clamp(x, 0, W - 9), y }); }   // a new drop never removes one already falling
 function updateCapsule(dt) {
-  if (!capsule) return;
-  capsule.y += 42 * dt;
-  if (ship.alive && overlap(capsule.x, capsule.y, 9, 9, ship.x, SHIP_Y, 15, 13)) {
-    capsule = null; sfx.power(); raiseFreeOrb();
-    bannerText = "SHIELD!"; bannerText2 = ""; bannerTimer = 1;
-  } else if (capsule.y > H - 12) capsule = null;
+  for (const c of capsules) {
+    c.y += 42 * dt;
+    if (ship.alive && overlap(c.x, c.y, 9, 9, ship.x, SHIP_Y, 15, 13)) {
+      c.dead = true; sfx.power(); raiseFreeOrb();
+      bannerText = "SHIELD!"; bannerText2 = ""; bannerTimer = 1;
+    } else if (c.y > H - 12) c.dead = true;
+  }
+  capsules = capsules.filter(c => !c.dead);
 }
 
 // ---------- the player's ship & bolts ----------
@@ -1480,14 +1483,16 @@ function useMoonfall() {
 }
 function useOrb() {
   if (!canAct() || orbCd > 0 || orbTime > 0) return;
-  orbTime = ORB_SECS; orbFree = false; sfx.orbUp();
+  orbTime = ORB_SECS; orbFree = false; orbLayers = 1; sfx.orbUp();
 }
 // the capsule's shield: the same orb, but it never starts the slot 2 recharge
+// capsules stack: each one adds a layer (one more hit soaked) and 10 more seconds
 function raiseFreeOrb() {
-  if (orbTime <= 0) orbFree = true;
-  orbTime = Math.max(orbTime, DROP_SHIELD_SECS); sfx.orbUp();
+  if (orbTime <= 0) { orbFree = true; orbLayers = 0; }
+  orbLayers = Math.min(ORB_LAYERS_MAX, orbLayers + 1);
+  orbTime = Math.min(ORB_SECS_MAX, Math.max(0, orbTime) + DROP_SHIELD_SECS); sfx.orbUp();
 }
-function orbGone() { orbTime = 0; if (!orbFree) orbCd = slot2Recharge(); orbFree = false; }
+function orbGone() { orbTime = 0; orbLayers = 0; if (!orbFree) orbCd = slot2Recharge(); orbFree = false; }
 function updateOrb(dt) {
   if (shipSafe > 0) shipSafe -= dt;
   if (orbTime > 0) { orbTime -= dt; if (orbTime <= 0) orbGone(); }
@@ -1612,7 +1617,7 @@ function addScore(n) {
 
 // ---------- waves, life & death ----------
 function spawnWave() {
-  bolts = []; shots = []; shardlets = []; comet = null;   // a falling capsule carries over
+  bolts = []; shots = []; comet = null;   // falling capsules, Shardlets and Dusklings carry over into the next wave
   waveShots = 0; waveHits = 0; moonBeam = null;
   mini = null; boss = null; inv = [];
   buildRocks();
@@ -1625,7 +1630,7 @@ function spawnWave() {
   }
   if (hasMini(wave)) spawnMini();
   bannerTimer = 1.8; calmTimer = 1.8; enemyFireTimer = 1; cometTimer = bl("call") ? 3 : cometGap();
-  starfall = []; clockT = 0; motes = []; moteTimer = rand(5, 8);
+  starfall = []; clockT = 0; moteTimer = rand(5, 8);
   if (ch("full")) s1Charges = Math.max(s1Charges, Math.min(2, s1Max()));
 }
 function killShip(force) {
@@ -1637,25 +1642,26 @@ function killShip(force) {
     bannerText = "LAST LIGHT!"; bannerText2 = ""; bannerTimer = 1;
     return;
   }
-  if (!force && orbTime > 0) {                     // the Orb shield soaks the hit
-    orbGone(); shipSafe = 1;
+  if (!force && orbTime > 0) {                     // the Orb shield soaks the hit (a stacked orb loses one layer)
+    if (orbLayers > 1) orbLayers--; else orbGone();
+    shipSafe = 1;
     explode(ship.x + 7, SHIP_Y + 6, pal().plHi, 20, 50); sfx.orbPop();
     return;
   }
   ship.alive = false; state = "dying"; dieTimer = 1.6; achStat.died = 1;
-  orbTime = 0; orbFree = false; moonBeam = null; starfall = []; clockT = 0;
+  orbTime = 0; orbFree = false; orbLayers = 0; moonBeam = null; starfall = []; clockT = 0;
   if (rank > 0) { rank--; popup(ship.x + 7, SHIP_Y - 10, "RANK " + rank); }
   cleanRun = 0;
   explode(ship.x + 7, SHIP_Y + 6, "#ffffff", 30, 60);
   explode(ship.x + 7, SHIP_Y + 6, pal().acc, 20, 40);
-  twinTime = 0; bolts = []; capsule = null;
+  twinTime = 0; bolts = []; capsules = [];
   sfx.lost();
 }
 function startGame() {
   playStart = Date.now(); worldBest = loadWorldBest(); resetAchievements();
   score = 0; lives = START_LIVES; wave = 1; nextLife = EXTRA_LIFE_EVERY; isBest = false;
-  particles = []; popups = []; booms = []; paused = false; clearing = false; twinTime = 0; capsule = null;
-  rank = 0; cleanRun = 0; s1Charges = SLOT1_START; s1Kills = 0; moonBeam = null; orbTime = 0; orbCd = 0; orbFree = false; twinKills = 0; moonMeter = 0; shipSafe = 0; turrets = [];
+  particles = []; popups = []; booms = []; paused = false; clearing = false; twinTime = 0; capsules = []; shardlets = [];
+  rank = 0; cleanRun = 0; s1Charges = SLOT1_START; s1Kills = 0; moonBeam = null; orbTime = 0; orbCd = 0; orbFree = false; orbLayers = 0; twinKills = 0; moonMeter = 0; shipSafe = 0; turrets = [];
   starfall = []; clockT = 0; motes = []; lastUsed = false; breakerKills = 0; curText = "";
   ship = { x: W / 2 - 7, alive: true };
   const warp = prStart();                            // shop, charms and loadout for this run
@@ -1734,8 +1740,7 @@ function update(dt) {
 
   if (waveDone()) {
     if (!clearing) {
-      for (const m of motes) explode(m.x + 3, m.y + 2, pal().r2, 4, 20);
-      clearing = true; clearTimer = 2.2; sfx.clear(); shots = []; motes = []; accText = ""; bannerText2 = ""; curText = "";
+      clearing = true; clearTimer = 2.2; sfx.clear(); shots = []; accText = ""; bannerText2 = ""; curText = "";
       if (!achStat.died) {                          // a clean wave: weapon rank up and a new turret
         unlock("clean"); prFeat(FEAT_CLEAN); fillMoon(MOON_FEED.clean);
         cleanRun++;
@@ -1851,7 +1856,7 @@ function draw() {
   if (comet) ctx.drawImage(sprite("wisp" + (Math.floor(time * 6) % 2), p, comet.vx < 0), Math.round(comet.x), 11);
   for (const s of shardlets) ctx.drawImage(sprite("mini", p), Math.round(s.x), Math.round(s.y));
   for (const m of motes) ctx.drawImage(sprite("mote" + (Math.floor(m.t * 8 + m.ph) % 2), p), Math.round(m.x), Math.round(m.y));
-  if (capsule) { ctx.drawImage(sprite("capsule", p), Math.round(capsule.x), Math.round(capsule.y)); text("T", Math.round(capsule.x) + 3, Math.round(capsule.y) + 2, "#ffffff"); }
+  for (const c of capsules) { ctx.drawImage(sprite("capsule", p), Math.round(c.x), Math.round(c.y)); text("S", Math.round(c.x) + 3, Math.round(c.y) + 2, "#ffffff"); }
   for (const s of shots) {
     const name = s.kind === "drip" ? "drip" : s.kind === "zag" ? "zig" : "orb";
     ctx.drawImage(sprite(name, p), Math.round(s.x - 1), Math.round(s.y));
@@ -1866,7 +1871,9 @@ function draw() {
     if (!blink) ctx.drawImage(sprite((twinTime > 0 ? "twin" : "fighter") + (Math.floor(time * 8) % 2), p), Math.round(ship.x), SHIP_Y);
     if (twinTime > 0) { ctx.fillStyle = p.flame; ctx.fillRect(0, 254, Math.ceil(W * Math.min(1, twinTime / twinSecs())), 2); }
     if (orbTime > 0 && !(orbTime < 1.5 && Math.floor(time * 10) % 2)) {   // the Orb shield (blinks as it runs out)
-      ctx.strokeStyle = p.plHi; ctx.globalAlpha = 0.85; ctx.beginPath(); ctx.arc(ship.x + 7.5, SHIP_Y + 6.5, 11, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
+      ctx.strokeStyle = p.plHi; ctx.globalAlpha = 0.85; ctx.beginPath(); ctx.arc(ship.x + 7.5, SHIP_Y + 6.5, 11, 0, Math.PI * 2); ctx.stroke();
+      for (let k = 1; k < orbLayers; k++) { ctx.beginPath(); ctx.arc(ship.x + 7.5, SHIP_Y + 6.5, 11 + 2 * k, 0, Math.PI * 2); ctx.stroke(); }   // one more ring per stacked layer
+      ctx.globalAlpha = 1;
     }
   }
   if (state === "play" || state === "dying") {          // weapon rank pips on the moon's horizon
@@ -2595,7 +2602,7 @@ const MENU = {
     { title: "YOUR SHIP", cards: [
       { name: "DELTA FIGHTER", art: () => [sprite("fighter0", pal()), sprite("fighter1", pal())], fps: 8, lines: ["YOUR SHIP. ONE HIT AND IT'S A LIFE GONE."] },
       { name: "TWIN SHOT", art: () => [sprite("twin0", pal()), sprite("twin1", pal())], fps: 8, lines: ["GOLD WING PODS FIRE TWO THICK BOLTS FOR 10 SECONDS. IT IS ABILITY SLOT 1."] },
-      { name: "CAPSULE", art: () => sprite("capsule", pal()), lines: ["FROM THE COMET AND EVERY MINI-BOSS. CATCH IT FOR A FREE 10 SECOND ORB SHIELD."] },
+      { name: "CAPSULE", art: () => sprite("capsule", pal()), lines: ["FROM THE COMET AND EVERY MINI-BOSS. CATCH IT FOR A FREE 10 SECOND ORB SHIELD. MORE CAPSULES STACK: EACH ADDS 10 SECONDS AND ONE MORE HIT (UP TO 3)."] },
       { name: "ROCK", art: () => sprite("rock", pal()), lines: ["COVER. EVERY SHOT THAT HITS IT CHIPS A PIECE AWAY."] },
     ] },
     { title: "ABILITIES", cards: [
