@@ -37,7 +37,11 @@ const CELL = 8, COLS = 30, ROWS = 32;
 const W = COLS * CELL, H = ROWS * CELL;      // 240 x 256 logical pixels
 const ZONE_ROWS = 8;                         // player can roam the bottom 8 rows
 const ZONE_TOP = ROWS - ZONE_ROWS;
-const FLEA_ZONE_MUSH = 7;                    // a flea drops when your zone has fewer mushrooms than this
+const FLEA_ZONE_MUSH = 7;
+// the spider's fair entrance (Connor, 2026-12-07): a warning at the edge, then it walks in harmless and unhittable
+const SPIDER_WARN = 0.8;                      // seconds a blinking marker shows where it will come in
+const SPIDER_SAFE = 0.35;                     // after it is fully on screen it stays harmless this much longer
+const SPIDER_AWAY = 28;                       // it enters at least this many px above or below you                    // a flea drops when your zone has fewer mushrooms than this
 const SENS = 1.3;                            // touch drag sensitivity
 const BULLET_SPEED = 440;                    // px per second
 const EXTRA_LIFE_EVERY = 0;                    // points per extra life; 0 = none (Connor, 2026-12-07: lives come from the shop and the Second Wind card; was 12000)
@@ -242,6 +246,7 @@ const sfx = {
   seg:   () => { noise(0.12, 0.12, 2500); tone(220, 0.1, "square", 0.04, 70); },
   big:   () => { noise(0.35, 0.18, 1500); tone(700, 0.3, "sawtooth", 0.04, 80); },
   flea:  () => tone(1800, 0.9, "sine", 0.035, 250),
+  spiderWarn: () => tone(520, 0.25, "square", 0.03, 760),
   death: () => { noise(0.7, 0.2, 1200); for (let i = 0; i < 6; i++) tone(500 - i * 60, 0.12, "square", 0.05, null, i * 0.1); },
   blip:  () => tone(880, 0.04, "square", 0.03),
   life:  () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.1, "square", 0.04, null, i * 0.08)),
@@ -942,6 +947,7 @@ const seedNeed = () => SEED_KILLS - tr("pouch");
 const seedMax = () => SEED_MAX + bl("bag") + (ch("pocket") ? 1 : 0);
 const slot2Recharge = () => (prSlot(2) === "hedge" ? HEDGE_RECHARGE : BARK_RECHARGE) - 3 * tr("hard");
 const buddyMax = () => SPORELING_MAX + (tr("wings") >= 4 ? 1 : 0);
+const spiderLive = () => spider && !(spider.warn > 0) && !spider.enter;   // can be shot and can hurt you
 const spiderEat = () => 0.35 + 0.05 * tr("ground") + 0.1 * bl("mower");
 function mowZone() {
   for (const [k, m] of [...mush]) if (m.r >= ZONE_TOP && !m.hedge) { mush.delete(k); explode(m.c * CELL + 4, m.r * CELL + 4, pal().cap, 4, 20); }
@@ -1133,7 +1139,7 @@ function hitTest(b) {
       }
     }
   }
-  if (spider && bx >= spider.x + 1 && bx < spider.x + 15 && by >= spider.y && by < spider.y + 8) {
+  if (spiderLive() && bx >= spider.x + 1 && bx < spider.x + 15 && by >= spider.y && by < spider.y + 8) {
     const d = Math.hypot(spider.x + 8 - (player.x + 4), spider.y + 4 - (player.y + 4));
     const pts = Math.round((d < (ch("spider") ? 32 : 24) ? 900 : d < 56 ? 600 : 300) * (bl("sense") ? 1.5 : 1));
     addScore(pts); popup(spider.x + 8, spider.y, pts); prXP(3); if (pts >= 900) prFeat(FEAT_SPIDER);
@@ -1195,17 +1201,29 @@ function updateSpider(dt) {
   if (!spider) {
     spiderTimer -= dt;
     if (spiderTimer <= 0) {
-      const left = Math.random() < 0.5;
+      // the side away from you if you're near an edge, and a height away from yours
+      let left = Math.random() < 0.5;
+      if (player.x < 48) left = false; else if (player.x > W - 56) left = true;
+      const y0 = ZONE_TOP * CELL - 8, py = player.y;
+      let y = y0 + Math.random() * 32;
+      for (let i = 0; i < 12 && Math.abs(y - py) < SPIDER_AWAY; i++) y = y0 + Math.random() * 32;
+      if (Math.abs(y - py) < SPIDER_AWAY) y = py > y0 + 16 ? y0 : y0 + 32;
       spider = {
-        x: left ? -16 : W, y: ZONE_TOP * CELL - 8 + Math.random() * 32,
+        x: left ? -16 : W, y,
         vx: (left ? 1 : -1) * (28 + Math.min(wave, 12) * 3),
         vy: (Math.random() < 0.5 ? -1 : 1) * (50 + Math.random() * 50),
         turn: 0.4 + Math.random() * 0.6, lastCell: -1,
+        warn: SPIDER_WARN, enter: true, safe: SPIDER_SAFE,
       };
+      sfx.spiderWarn();
     }
     return;
   }
   const s = spider;
+  if (s.warn > 0) { s.warn -= dt; return; }          // the warning marker shows; it hasn't come in yet
+  if (s.enter) {                                     // walking in: harmless and can't be hit until fully on screen
+    if (s.x >= 0 && s.x <= W - 16) { s.safe -= dt; if (s.safe <= 0) s.enter = false; }
+  }
   s.x += s.vx * dt; s.y += s.vy * dt;
   const top = ZONE_TOP * CELL - 16, bot = H - 8;
   if (s.y < top) { s.y = top; s.vy = Math.abs(s.vy); }
@@ -1407,7 +1425,7 @@ function touchesFoe(x, y, w, h) {
     const p = segPos(s);
     if (overlap(x, y, w, h, p.x + 1, p.y + 1, 6, 6)) return true;
   }
-  if (spider && overlap(x, y, w, h, spider.x + 3, spider.y + 1, 10, 6)) return true;
+  if (spiderLive() && overlap(x, y, w, h, spider.x + 3, spider.y + 1, 10, 6)) return true;
   if (flea && overlap(x, y, w, h, flea.x + 1, flea.y + 1, 6, 6)) return true;
   for (const g of gnats) if (!g.dead && overlap(x, y, w, h, g.x + 1, g.y + 1, 4, 3)) { g.dead = true; explode(g.x + 3, g.y + 2, pal().cap, 5, 30); return true; }
   return false;
@@ -1436,7 +1454,7 @@ function killPlayer() {
 }
 // Pollen Bomb boon: a broken Bark shell kills every critter on screen
 function pollenBomb() {
-  if (spider) { addScore(600); popup(spider.x + 8, spider.y, 600); explode(spider.x + 8, spider.y + 4, pal().spider, 14, 50); spider = null; spiderTimer = 3; }
+  if (spider && !(spider.warn > 0)) { addScore(600); popup(spider.x + 8, spider.y, 600); explode(spider.x + 8, spider.y + 4, pal().spider, 14, 50); spider = null; spiderTimer = 3; }
   if (flea) { addScore(200); explode(flea.x + 4, flea.y + 4, pal().flea, 10); flea = null; }
   if (scorp) { addScore(1000); popup(scorp.x + 8, scorp.y, 1000); explode(scorp.x + 8, scorp.y + 4, pal().scorp, 14, 50); scorp = null; }
   for (const g of gnats) if (!g.dead) killGnat(g);
@@ -1578,7 +1596,7 @@ function update(dt) {
     beatTimer -= dt;
     if (beatTimer <= 0) { beatTimer = Math.max(0.14, 0.24 - wave * 0.008); beatFlip = !beatFlip; tone(beatFlip ? 110 : 92, 0.07, "triangle", 0.1); }
   }
-  if (spider) {
+  if (spider && !(spider.warn > 0)) {
     spiderSndTimer -= dt;
     if (spiderSndTimer <= 0) { spiderSndTimer = 0.11; spiderSndFlip = !spiderSndFlip; tone(spiderSndFlip ? 620 : 470, 0.07, "square", 0.02); }
   }
@@ -1628,7 +1646,13 @@ function draw() {
     ctx.drawImage(sprite((i === 0 ? "head" : "body") + leg, p, s.dir < 0), Math.round(pos.x), Math.round(pos.y));
     if (s.hp > 1) { ctx.fillStyle = "#ffffff"; ctx.fillRect(Math.round(pos.x) + 2, Math.round(pos.y), 4, 1); ctx.fillRect(Math.round(pos.x) + 1, Math.round(pos.y) + 1, 6, 1); }   // shell
   });
-  if (spider) ctx.drawImage(sprite("spider" + leg, p, false), Math.round(spider.x), Math.round(spider.y));
+  if (spider && spider.warn > 0) {                   // the warning: a blinking arrow at the edge where it will come in
+    if (Math.floor(time * 8) % 2 === 0) { const L = spider.vx > 0; text(L ? ">" : "<", L ? 1 : W - 7, Math.round(spider.y) - 1, p.spiderHi, 2); text(L ? ">" : "<", L ? 9 : W - 15, Math.round(spider.y) - 1, p.spider, 2); }
+  } else if (spider) {
+    if (spider.enter) ctx.globalAlpha = Math.floor(time * 16) % 2 ? 0.45 : 0.8;   // see-through while it walks in
+    ctx.drawImage(sprite("spider" + leg, p, false), Math.round(spider.x), Math.round(spider.y));
+    ctx.globalAlpha = 1;
+  }
   if (flea) ctx.drawImage(sprite("flea" + leg, p, false), Math.round(flea.x), Math.round(flea.y));
   if (scorp) ctx.drawImage(sprite("scorp", p, scorp.vx < 0), Math.round(scorp.x), Math.round(scorp.y));
   for (const g of gnats) ctx.drawImage(sprite("gnat" + (Math.floor(g.t * 10 + g.ph) % 2), p, false), Math.round(g.x), Math.round(g.y));
@@ -2357,7 +2381,7 @@ const MENU = {
       { name: "POISON MUSHROOM", pts: "1", art: () => sprite("mush", pal(), false, "poison"), lines: ["LEFT BY THE SCORPION. A CRAWLER THAT TOUCHES IT DIVES STRAIGHT DOWN AT YOU."] },
     ] },
     { title: "CRITTERS", cards: [
-      { name: "SPIDER", pts: "300 600 900", art: () => [sprite("spider0", pal()), sprite("spider1", pal())], lines: ["ZIGZAGS THROUGH YOUR ZONE AND NIBBLES MUSHROOMS. THE CLOSER YOU HIT IT, THE MORE IT IS WORTH."] },
+      { name: "SPIDER", pts: "300 600 900", art: () => [sprite("spider0", pal()), sprite("spider1", pal())], lines: ["ZIGZAGS THROUGH YOUR ZONE AND NIBBLES MUSHROOMS. THE CLOSER YOU HIT IT, THE MORE IT IS WORTH. A BLINKING ARROW WARNS WHERE IT COMES IN, AND IT CAN'T HURT YOU OR BE HIT UNTIL IT IS ALL THE WAY IN."] },
       { name: "FLEA", pts: "200", art: () => [sprite("flea0", pal()), sprite("flea1", pal())], lines: ["FROM WAVE 2. DROPS WHEN YOUR ZONE IS BARE, PLANTING MUSHROOMS. TAKES 2 HITS."] },
       { name: "SPORE GNAT", pts: "5   FROM WAVE 3", art: () => [sprite("gnat0", pal()), sprite("gnat1", pal())], scale: 3, lines: ["TINY MINIONS THAT HATCH FROM A MUSHROOM IN A CLOUD AND FLUTTER DOWN AT YOU. ONE HIT EACH. THEY CHARGE SEEDSHOT TOO."] },
       { name: "SCORPION", pts: "1000", art: () => sprite("scorp", pal()), lines: ["FROM WAVE 3. CREEPS ACROSS THE TOP AND POISONS EVERY MUSHROOM IT PASSES. A KILL CHARGES SEEDSHOT."] },
