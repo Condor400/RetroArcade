@@ -19,7 +19,7 @@ _shelved/             games taken offline for now (GitHub Pages doesn't serve fo
 tools/
   sync-guides.js      copies each game's HOW TO PLAY pages and sprites into the hub
   save-editor.html    edit or erase your own scores, achievements, shop data and world board entries
-                      (open it from the hub: profile > PROFILE SETTINGS > SAVE EDITOR)
+                      (hub: profile > PROFILE SETTINGS > SAVE EDITOR, shown only for EDITOR_PROFILES in index.html)
 scriptable/           Scriptable launcher that opens the hub on iPhone/iPad
 server/               the shared world high-score board (Cloudflare Worker + D1)
   leaderboard-worker.js
