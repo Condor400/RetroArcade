@@ -46,7 +46,7 @@ const FIRE_GAP = 0.52, TWIN_FIRE_GAP = 0.2;   // seconds between shots while hol
 const MAX_BOLTS = 2, MAX_TWIN_BOLTS = 4;
 const TWIN_SECS = 10;                         // how long Twin shot lasts
 const START_LIVES = 3;
-const EXTRA_LIFE_EVERY = 5000;
+const EXTRA_LIFE_EVERY = 0;                    // points per extra life; 0 = none (Connor, 2026-12-07: lives come from the shop and the Second Wind card; was 5000)
 const COLS = 8, ROWS = 5, COL_GAP = 24, ROW_GAP = 14;
 const STEP_PX = 2, DROP_PX = 6;               // formation step and drop
 const ROCK_Y = 196;                           // top of the floating rocks
@@ -1602,7 +1602,7 @@ function addScore(n) {
   score += n;
   if (score > hi) hi = score;
   checkBadges(score);
-  if (score >= nextLife) {
+  if (EXTRA_LIFE_EVERY > 0 && score >= nextLife) {
     nextLife += EXTRA_LIFE_EVERY;
     lives = Math.min(lives + 1, 6);
     sfx.life();
@@ -1663,7 +1663,7 @@ function startGame() {
   for (let i = tr("mason") >= 5 ? 2 : tr("mason") >= 3 ? 1 : 0; i > 0; i--) addTurret();
   if (warp) {                                        // warp start: later wave, bonus points, rank 1, a turret
     wave = warp.wave; score = warp.bonus; hi = Math.max(hi, score); rank = 1; addTurret();
-    nextLife = (Math.floor(score / EXTRA_LIFE_EVERY) + 1) * EXTRA_LIFE_EVERY;
+    if (EXTRA_LIFE_EVERY > 0) nextLife = (Math.floor(score / EXTRA_LIFE_EVERY) + 1) * EXTRA_LIFE_EVERY;
   }
   spawnWave();
   state = "play";
@@ -2572,7 +2572,6 @@ const MENU = {
       "Clear a wave without losing a life to raise your weapon RANK (up to 3) and build a turret on a rock. Losing a life drops one rank.",
       "RANK 1: Lancer bolts go through 3 invaders. RANK 2: faster fire. RANK 3: three bolts at a time.",
       "Hit with 60% of your bolts in a wave for a 500 bonus, 80% for 1000.",
-      "Extra life every 5000 points.",
     ] },
     { title: "THE SWARM", cards: [
       { name: "HORNET", pts: "30 / 50", art: () => [sprite("horn0", pal()), sprite("horn1", pal())], lines: ["THE TOP ROW. FIRES AIMED ORBS. FROM WAVE 6 IT TAKES TWO HITS (A WHITE MARK) AND IS WORTH 50."] },

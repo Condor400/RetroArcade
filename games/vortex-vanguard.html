@@ -65,7 +65,7 @@ const RANK_FIRE_GAP = [FIRE_GAP, 0.13, 0.13, 0.13];
 const RANK_VOLLEYS = [MAX_VOLLEYS, MAX_VOLLEYS, 3, 3];
 // rank 3: your ship fires two bolts and wingmate bolts go through one enemy
 const START_LIVES = 3;
-const EXTRA_LIFE_EVERY = 20000;
+const EXTRA_LIFE_EVERY = 0;                    // points per extra life; 0 = none (Connor, 2026-12-07: lives come from the shop and the Second Wind card; was 20000)
 const ENTRY_SPEED = 140;                     // fly-in speed on wave 1
 const DIVE_SPEED = 105;                      // dive speed on wave 1
 const SPEED_PER_WAVE = 5;                    // added to both, up to wave 12
@@ -1671,7 +1671,7 @@ function addScore(n) {
   score += n;
   if (score > hi) hi = score;
   checkBadges(score);
-  while (score >= nextLife) {
+  while (EXTRA_LIFE_EVERY > 0 && score >= nextLife) {
     nextLife += EXTRA_LIFE_EVERY;
     lives = Math.min(lives + 1, 6);
     sfx.life();
@@ -1693,7 +1693,7 @@ function startGame() {
   for (let i = tr("academy") >= 5 ? 2 : tr("academy") >= 3 ? 1 : 0; i > 0; i--) joinWingmate();
   if (warp) {                                        // warp start: later wave, bonus points, rank 1, a wingmate
     wave = warp.wave; score = warp.bonus; hi = Math.max(hi, score); rank = 1; joinWingmate();
-    nextLife = (Math.floor(score / EXTRA_LIFE_EVERY) + 1) * EXTRA_LIFE_EVERY;
+    if (EXTRA_LIFE_EVERY > 0) nextLife = (Math.floor(score / EXTRA_LIFE_EVERY) + 1) * EXTRA_LIFE_EVERY;
   }
   state = "play";
   spawnWave();
@@ -2620,7 +2620,7 @@ const MENU = {
       "Win wingmates by rescuing a captured ship, catching a wing core, or clearing a wave without losing a ship.",
       "#BONUS RUN",
       "Waves 3, 7, 11 and so on: 40 flyers loop through without shooting. 100 each, 10000 for all 40.",
-      "Extra ship every 20000 points. The swarm gets faster up to wave 12.",
+      "The swarm gets faster up to wave 12.",
       "#TOUGHER WAVES",
       "From wave 5 Splitters burst into two diving Mites. From wave 9 Lancers take two hits, and from wave 13 Wardens take three. Up to 8 enemies dive at once.",
     ] },

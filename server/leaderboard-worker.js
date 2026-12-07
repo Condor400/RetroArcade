@@ -44,7 +44,7 @@ const GAMES = {
 const ACHIEVEMENTS = {
   "spore-storm": {
     bronze: [10000, 0], silver: [40000, 0], gold: [100000, 0],
-    crawler: [100, 5], clean: [300, 20], wave10: [3000, 120], spores: [500, 60], extra: [12000, 0],
+    crawler: [100, 5], clean: [300, 20], wave10: [3000, 120], spores: [500, 60], extra: [0, 0],
     seedstorm: [100, 10], frenzy: [60, 2], streak3: [1000, 60], streak5: [2000, 120], wave20: [10000, 600],
     cellar: [0, 0], deeproots: [0, 0],
   },
