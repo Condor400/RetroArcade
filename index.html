@@ -33,7 +33,8 @@
    games couldn't post themselves (played offline, or before you set
    your initials) and shows each game's world top 10.
    Your profile (initials, avatar, recovery code), achievements, arcade
-   trophies and world-record relics live on the PROFILE screen.
+   trophies and world-record relics live on the PROFILE screen. A relic you
+   newly hold is presented full screen, with its own game's show, on your next visit.
    Single file: edit in Textastic, play in Safari.
    ========================================================= */
 
@@ -1317,6 +1318,7 @@ async function syncWorld(force) {
   }
   syncing = false;
   loadWorld();
+  checkRelics();                                   // a world record relic not presented yet?
 }
 refreshScores();
 loadWorld();
@@ -1930,7 +1932,7 @@ async function checkHubUpdate() {
 }
 function applyHubUpdate() {
   if (!updateURL || document.hidden) return;
-  const quiet = screen === "list" || screen === "info" || (screen === "profile" && ptab !== 2);
+  const quiet = !show && (screen === "list" || screen === "info" || (screen === "profile" && ptab !== 2));
   if (quiet) { const u = updateURL; updateURL = null; try { location.replace(u); } catch (e) {} }
 }
 
@@ -2113,6 +2115,401 @@ function manualTap(q) {
   if (q.y >= B.top && q.y < fy) turnPage(q.x > W / 2 ? 1 : -1);   // right half: next, left half: back
 }
 
+// ---------- world record relic presentations ----------
+// When you hold a game's world record and haven't been shown its relic yet, the hub
+// plays a full-screen presentation, one relic at a time, each with its own game's
+// show. "arcade.relics.shown" remembers the record score each relic was shown for,
+// so a relic comes back only when you set a new, higher world record.
+const RELIC_SHOWN_KEY = "arcade.relics.shown";
+const RELIC_REVEAL = 2.4;        // seconds of game-themed intro before the relic lands
+const RELIC_TAP_AFTER = 3.2;     // seconds before a tap moves on (a tap earlier skips the intro)
+const RELIC_SCALE = 5;           // size of the relic on its pedestal
+let relicQueue = [], show = null, relicTotal = 0, relicNum = 0;
+function relicsShown() { const o = readJSON(RELIC_SHOWN_KEY, {}); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; }
+function checkRelics() {
+  if (!player) return;
+  const seen = relicsShown();
+  for (const g of GAMES) {
+    const top = (worldBook[g.id] || [])[0];
+    if (!top || !g.relic || myRelic(g) !== "held") continue;
+    if (typeof seen[g.id] === "number" && seen[g.id] >= top.s) continue;
+    if (relicQueue.some(q => q.g === g) || (show && show.g === g)) continue;
+    relicQueue.push({ g, score: top.s });
+    relicTotal++;
+  }
+}
+const relicReady = () => screen === "list" || screen === "info" || screen === "profile";
+function startRelic(q) {
+  relicNum++;
+  show = { g: q.g, score: q.score, t: 0, phase: actx && actx.state === "running" ? "play" : "gate",
+           parts: [], fired: 0, th: RELIC_THEMES[q.g.id] || RELIC_THEMES.default, seed: Math.random() * 1000 };
+  if (show.phase === "gate") tone(330, 0.12, "triangle", 0.04);
+  else beginRelic();
+}
+function beginRelic() {
+  show.phase = "play"; show.t = 0; show.fired = 0; show.parts = [];
+  if (show.th.init) show.th.init(show);
+}
+function relicTap() {
+  unlockAudio();
+  if (!show) return;
+  if (show.phase === "gate") { beginRelic(); return; }
+  if (show.t < RELIC_REVEAL) {                     // skip the intro, straight to the relic
+    const ev = show.th.events || [];
+    while (show.fired < ev.length && ev[show.fired][0] < RELIC_REVEAL) show.fired++;
+    show.t = RELIC_REVEAL; return;
+  }
+  if (show.t < RELIC_TAP_AFTER) return;
+  markRelicShown();
+  show = null;
+  if (relicQueue.length) startRelic(relicQueue.shift()); else { relicTotal = 0; relicNum = 0; sfx.back(); }
+}
+function markRelicShown() {
+  if (!show || show.marked) return;
+  show.marked = true;
+  const seen = relicsShown();
+  seen[show.g.id] = Math.max(show.score, typeof seen[show.g.id] === "number" ? seen[show.g.id] : 0);
+  writeJSON(RELIC_SHOWN_KEY, seen);
+}
+function updateRelic(dt) {
+  if (!show && relicQueue.length && relicReady() && !ptr) startRelic(relicQueue.shift());
+  if (!show) return;
+  show.t += dt;
+  if (show.phase !== "play") return;
+  const ev = show.th.events || [];
+  while (show.fired < ev.length && ev[show.fired][0] <= show.t) { try { ev[show.fired][1](show); } catch (e) {} show.fired++; }
+  if (show.th.tick) show.th.tick(show, dt);
+  for (const p of show.parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += (p.g || 0) * dt; p.life -= dt; }
+  show.parts = show.parts.filter(p => p.life > 0 && p.y < H + 4 && p.y > -4);
+  if (show.t >= RELIC_TAP_AFTER) markRelicShown();
+}
+// shared pieces of every show
+const relicY = () => Math.round(H * 0.42);           // center of the relic
+const pedTop = () => relicY() + 30;                   // top of the pedestal
+function burst(s, n, x, y, colors, speed = 60, g = 0, life = 1.2, size = 1) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, v = speed * (0.3 + Math.random() * 0.7);
+    s.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, g, life: life * (0.5 + Math.random() * 0.5), c: colors[i % colors.length], sz: size });
+  }
+}
+function drawParts(s) {
+  for (const p of s.parts) { ctx.fillStyle = p.c; ctx.fillRect(Math.round(p.x), Math.round(p.y), p.sz || 1, p.sz || 1); }
+}
+function pixDisc(cx, cy, r, color) {                 // a filled pixel circle
+  ctx.fillStyle = color;
+  for (let dy = -r; dy <= r; dy++) { const w = Math.floor(Math.sqrt(r * r - dy * dy)); ctx.fillRect(Math.round(cx - w), Math.round(cy + dy), w * 2 + 1, 1); }
+}
+function pixRing(cx, cy, r, color, n = 48) {
+  ctx.fillStyle = color;
+  for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; ctx.fillRect(Math.round(cx + Math.cos(a) * r), Math.round(cy + Math.sin(a) * r), 1, 1); }
+}
+const relicSpr = g => makeSprite("relic" + g.id, g.relic.rows, g.relic.colors);
+// draw the big relic; opts: dy (offset), sy (0..1 vertical squash, the eye opening),
+// clipBelow (hide anything below this y), flat (one color), k (scale)
+function bigRelic(g, opts = {}) {
+  const spr = opts.flat ? makeSprite("relicflat" + g.id + opts.flat, g.relic.rows, flatColors(g.relic.rows, opts.flat)) : relicSpr(g);
+  const k = opts.k == null ? RELIC_SCALE : opts.k;
+  const w = spr.width * k, h = spr.height * k * (opts.sy == null ? 1 : opts.sy);
+  const x = Math.round(W / 2 - w / 2), y = Math.round(relicY() - h / 2 + (opts.dy || 0));
+  if (w < 1 || h < 1) return;
+  if (opts.clipBelow != null) { ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, opts.clipBelow); ctx.clip(); }
+  ctx.drawImage(spr, x, y, Math.round(w), Math.max(1, Math.round(h)));
+  if (opts.clipBelow != null) ctx.restore();
+}
+function drawPedestal(g, glow) {
+  const y = pedTop(), cx = W / 2;
+  if (glow) {                                          // soft glow pooled on the pedestal
+    const a = 0.25 + 0.15 * Math.sin(time * 4);
+    ctx.globalAlpha = a; pixDisc(cx, y + 2, 30, g.color); ctx.globalAlpha = 1;
+  }
+  ctx.fillStyle = g.color;  ctx.fillRect(cx - 26, y, 52, 4);
+  ctx.fillStyle = g.color2; ctx.fillRect(cx - 18, y + 4, 36, 14);
+  ctx.fillStyle = "#000000"; ctx.globalAlpha = 0.35; ctx.fillRect(cx - 18, y + 4, 4, 14); ctx.fillRect(cx + 14, y + 4, 4, 14); ctx.globalAlpha = 1;
+  ctx.fillStyle = g.color;  ctx.fillRect(cx - 30, y + 18, 60, 5);
+  if (glow) { ctx.fillStyle = "#ffffff"; ctx.fillRect(cx - 26 + Math.floor((time * 30) % 52), y, 2, 1); }   // a glint running along the top
+}
+function drawRays(g, a0) {                             // turning rays behind the relic
+  const cy = relicY();
+  for (let k = 0; k < 12; k++) {
+    const a = a0 + k * Math.PI / 6, len = 44 + (k % 2) * 14;
+    ctx.fillStyle = k % 2 ? g.color : "#ffd23f";
+    for (let d = 34; d < len; d += 2) ctx.fillRect(Math.round(W / 2 + Math.cos(a) * d), Math.round(cy + Math.sin(a) * d), 1, 1);
+  }
+}
+
+/* Each game's show. events: [seconds, fn] fired once, in order (sounds and bursts).
+   back(s, t, k) draws the scene behind the relic (k = 0..1 progress of the intro);
+   relic(s, t) draws the relic arriving before RELIC_REVEAL (after that it sits and bobs);
+   front(s, t, k) draws over it. */
+const RELIC_THEMES = {
+  // SPORE STORM: a mushroom ring sprouts, spores drift up, the golden cap pushes up out of the pedestal
+  "spore-storm": {
+    init(s) { s.m = []; for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; s.m.push({ x: W / 2 + Math.cos(a) * (70 + (i % 3) * 8), y: relicY() + Math.sin(a) * 52 + 8, gt: 0.1 + i * 0.07 }); } },
+    events: [
+      ...Array.from({ length: 10 }, (_, i) => [0.1 + i * 0.13, () => tone(280 + i * 50, 0.07, "triangle", 0.05, 520 + i * 70)]),
+      [1.3, () => tone(180, 1.0, "square", 0.03, 520)],
+      [RELIC_REVEAL, s => { burst(s, 70, W / 2, relicY(), ["#ff4f9a", "#7dff4f", "#ffe14f", "#ffd23f"], 90, 30, 1.6);
+        [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.14, "square", 0.04, null, i * 0.09)); tone(1047, 0.6, "triangle", 0.05, null, 0.36); }],
+    ],
+    tick(s) { if (Math.random() < 0.6) { const m = s.m[(Math.random() * s.m.length) | 0]; if (s.t > m.gt) s.parts.push({ x: m.x, y: m.y - 4, vx: (Math.random() - 0.5) * 8, vy: -14 - Math.random() * 14, life: 2, c: Math.random() < 0.5 ? "#7dff4f" : "#ff4f9a" }); } },
+    back(s, t) {
+      ctx.fillStyle = "#06140a"; ctx.fillRect(0, 8, W, H - 8);
+      ctx.fillStyle = "#0e2a14"; for (let i = 0; i < 40; i++) ctx.fillRect((i * 53 + 7) % W, 12 + (i * 97) % (H - 16), 1, 1);
+      for (const m of s.m) {
+        const k = clamp((t - m.gt) * 4, 0, 1); if (k <= 0) continue;
+        const spr = makeSprite("relicshroom", [".AAA.", "AABAA", "AAAAA", "..S..", "..S.."], { A: "#ff4f9a", B: "#ffe14f", S: "#4fd8ff" });
+        const h = Math.round(10 * k);
+        ctx.drawImage(spr, 0, 5 - Math.ceil(5 * k), 5, Math.ceil(5 * k), Math.round(m.x - 5), Math.round(m.y - h), 10, h);
+      }
+      drawParts(s);
+    },
+    relic(s, t) { const k = clamp((t - 1.1) / (RELIC_REVEAL - 1.1), 0, 1); if (k > 0) bigRelic(s.g, { dy: (1 - k * (2 - k)) * 56, clipBelow: pedTop() }); },
+  },
+  // HIVE HEIST: honeycomb fills out from the middle, bees circle, the crown drops in and bounces
+  "hive-heist": {
+    events: [
+      ...Array.from({ length: 9 }, (_, i) => [i * 0.26, () => tone(165 + (i % 3) * 12, 0.2, "sawtooth", 0.022, 185)]),
+      [1.9, () => tone(880, 0.25, "square", 0.03, 330)],
+      [RELIC_REVEAL, s => { for (let i = 0; i < 24; i++) s.parts.push({ x: W / 2 - 26 + Math.random() * 52, y: pedTop() + 2, vx: 0, vy: 4 + Math.random() * 10, g: 30 + Math.random() * 30, life: 3, c: i % 3 ? "#ffb020" : "#fff0a0", sz: 2 });
+        burst(s, 30, W / 2, relicY(), ["#ffd23f", "#fff0a0", "#ffffff"], 70, 0, 1);
+        [392, 523, 659, 784].forEach((f, i) => tone(f, 0.16, "square", 0.04, null, i * 0.12)); tone(1047, 0.7, "triangle", 0.05, null, 0.48); }],
+    ],
+    back(s, t) {
+      ctx.fillStyle = "#170c00"; ctx.fillRect(0, 8, W, H - 8);
+      const cy = relicY();
+      for (let r = 0; r * 10 < H; r++) for (let c = -1; c * 14 < W + 14; c++) {
+        const x = c * 14 + (r % 2) * 7, y = 8 + r * 10, d = Math.hypot(x - W / 2, y - cy);
+        const lit = t * 110 > d;
+        ctx.fillStyle = lit ? "#5a3a00" : "#2a1a00";
+        ctx.fillRect(x + 3, y, 7, 1); ctx.fillRect(x + 3, y + 8, 7, 1); ctx.fillRect(x + 1, y + 2, 1, 5); ctx.fillRect(x + 12, y + 2, 1, 5);
+        ctx.fillRect(x + 2, y + 1, 1, 1); ctx.fillRect(x + 10, y + 1, 1, 1); ctx.fillRect(x + 2, y + 7, 1, 1); ctx.fillRect(x + 10, y + 7, 1, 1);
+        if (lit && ((c * 7 + r * 3) % 5 === 0)) { ctx.fillStyle = Math.sin(time * 3 + c + r) > 0 ? "#ffb020" : "#c88a00"; ctx.fillRect(x + 3, y + 2, 7, 5); }
+      }
+      drawParts(s);
+    },
+    relic(s, t) { const k = clamp((t - 0.9) / (RELIC_REVEAL - 0.9), 0, 1); if (k <= 0) return;
+      const b = k < 0.7 ? Math.pow(k / 0.7, 2) : 1 - Math.sin((k - 0.7) / 0.3 * Math.PI) * 0.12;   // fall, then a little bounce
+      bigRelic(s.g, { dy: -(1 - b) * (relicY() + 40) }); },
+    front(s, t) {
+      const cy = relicY();
+      for (let i = 0; i < 6; i++) {
+        const a = t * 2.2 + i * Math.PI / 3, r = 46 + Math.sin(t * 5 + i) * 6;
+        const x = Math.round(W / 2 + Math.cos(a) * r), y = Math.round(cy + Math.sin(a) * r * 0.7);
+        ctx.fillStyle = "#ffe14f"; ctx.fillRect(x, y, 4, 3); ctx.fillStyle = "#3a2200"; ctx.fillRect(x + 1, y, 1, 3);
+        ctx.fillStyle = "#bfefff"; ctx.fillRect(x + 1, y - (Math.floor(time * 20 + i) % 2 ? 2 : 1), 2, 1);
+      }
+    },
+  },
+  // DUSK DEFENDER: a dusk sky, a fading invader wave, the ship fires up, the Gloam Mother's eye opens
+  "dusk-defender": {
+    events: [
+      ...Array.from({ length: 5 }, (_, i) => [i * 0.48, () => { tone(55, 0.3, "square", 0.08, 45); tone(110, 0.25, "square", 0.04, 90); }]),
+      ...Array.from({ length: 6 }, (_, i) => [0.7 + i * 0.25, () => tone(1300, 0.08, "square", 0.025, 500)]),
+      [1.0, () => tone(140, 1.4, "sawtooth", 0.03, 900)],
+      [RELIC_REVEAL, s => { burst(s, 80, W / 2, relicY(), ["#7a3cff", "#ff5fa2", "#ffd0e6", "#ffffff"], 110, 0, 1.3);
+        tone(98, 0.7, "square", 0.07); [392, 494, 587, 784].forEach((f, i) => tone(f, 0.5, "triangle", 0.04, null, 0.05 + i * 0.1)); }],
+    ],
+    back(s, t, k) {
+      const bands = ["#0c0020", "#1a0638", "#2a0a4a", "#441460", "#6a2070", "#963070", "#c84a6a", "#ff7a5a"];
+      const bh = Math.ceil((H - 8) / bands.length);
+      bands.forEach((c, i) => { ctx.fillStyle = c; ctx.fillRect(0, 8 + i * bh, W, bh); });
+      ctx.fillStyle = "#ffffff"; for (let i = 0; i < 24; i++) if (Math.sin(time * 3 + i) > -0.3) ctx.fillRect((i * 37 + 11) % W, 10 + (i * 23) % 70, 1, 1);
+      if (k < 1) {                                      // the invader wave, sliding and sinking
+        const ox = Math.sin(t * 2) * 12, oy = 24 + t * 10;
+        for (let r = 0; r < 3; r++) for (let c = 0; c < 7; c++) {
+          const x = Math.round(30 + c * 28 + ox), y = Math.round(oy + r * 14);
+          ctx.fillStyle = ["#7a3cff", "#9a5cff", "#bb88ff"][r]; ctx.fillRect(x, y, 9, 5); ctx.fillRect(x - 1 + (Math.floor(t * 4) % 2) * 2, y + 5, 2, 2); ctx.fillRect(x + 8 - (Math.floor(t * 4) % 2) * 2, y + 5, 2, 2);
+          ctx.fillStyle = "#ffe14f"; ctx.fillRect(x + 2, y + 2, 1, 1); ctx.fillRect(x + 6, y + 2, 1, 1);
+        }
+        const sx = W / 2 + Math.sin(t * 3) * 30, sy = H - 30;   // the defender ship, firing
+        ctx.fillStyle = "#ffffff"; ctx.fillRect(sx - 4, sy + 2, 9, 3); ctx.fillRect(sx - 1, sy - 2, 3, 4); ctx.fillStyle = "#ff3a3a"; ctx.fillRect(sx, sy - 3, 1, 2); ctx.fillRect(sx - 4, sy + 4, 2, 1); ctx.fillRect(sx + 3, sy + 4, 2, 1);
+        if (t > 0.7) for (let b = 0; b < 3; b++) { const by = sy - 8 - ((t * 260 + b * 50) % (sy - relicY())); ctx.fillStyle = "#ffffff"; ctx.fillRect(sx, Math.round(by), 1, 4); }
+      }
+      drawParts(s);
+    },
+    relic(s, t) { const k = clamp((t - 0.9) / (RELIC_REVEAL - 0.9), 0, 1);
+      bigRelic(s.g, { sy: Math.max(0.04, k * k) });
+      if (k < 1 && Math.floor(t * 12) % 2) bigRelic(s.g, { sy: Math.max(0.04, k * k), flat: "#ff5fa2" }); },
+  },
+  // PRISM POUNDER: a crystal wall breaks brick by brick, then a beam of light splits into a rainbow
+  "prism-pounder": {
+    init(s) { s.b = []; const cols = 8, rows = 6, bw = 26, bh = 9, x0 = W / 2 - cols * bw / 2, y0 = relicY() - rows * bh / 2;
+      const col = ["#ff4f6a", "#ff9a3c", "#ffe14f", "#7dff4f", "#4fd8ff", "#c27dff"];
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) s.b.push({ x: x0 + c * bw, y: y0 + r * bh, w: bw - 1, h: bh - 1, c: col[r], at: 0.35 + Math.random() * 1.9 });
+      s.b.sort((a, b) => a.at - b.at); s.bi = 0; },
+    tick(s) { while (s.bi < s.b.length && s.b[s.bi].at <= s.t) { const b = s.b[s.bi++]; burst(s, 6, b.x + b.w / 2, b.y + b.h / 2, [b.c, "#ffffff"], 60, 80, 0.9);
+      if (s.bi % 2) tone(900 + s.bi * 30, 0.05, "triangle", 0.035); } },
+    events: [[RELIC_REVEAL, s => { while (s.bi < s.b.length) s.bi++; burst(s, 50, W / 2, relicY(), ["#ff4f6a", "#ffe14f", "#7dff4f", "#4fd8ff", "#ffffff"], 90, 0, 1.2);
+      [1319, 1568, 1976, 2637].forEach((f, i) => tone(f, 0.5, "triangle", 0.04, null, i * 0.08)); tone(659, 0.8, "square", 0.025, null, 0.3); }]],
+    back(s, t, k) {
+      ctx.fillStyle = "#05050f"; ctx.fillRect(0, 8, W, H - 8);
+      if (k >= 1) {                                     // white beam in from the left, a rainbow fan out to the right
+        const cy = relicY(), fl = Math.sin(time * 9) > 0 ? 1 : 0;
+        ctx.fillStyle = "#ffffff"; ctx.fillRect(0, cy - 1, W / 2 - 20, 2 + fl);
+        ["#ff4f6a", "#ff9a3c", "#ffe14f", "#7dff4f", "#4fd8ff", "#c27dff"].forEach((c, i) => {
+          const a = (i - 2.5) * 0.09 + Math.sin(time * 1.5) * 0.02; ctx.fillStyle = c;
+          for (let d = 20; d < 140; d++) ctx.fillRect(Math.round(W / 2 + Math.cos(a) * d), Math.round(cy + Math.sin(a) * d * 2.2), 1, 2);
+        });
+      }
+      drawParts(s);
+    },
+    relic(s, t) { bigRelic(s.g); },
+    front(s, t, k) {
+      if (k >= 1) return;
+      for (let i = s.bi; i < s.b.length; i++) { const b = s.b[i]; ctx.fillStyle = b.c; ctx.fillRect(b.x, b.y, b.w, b.h); ctx.fillStyle = "#ffffff"; ctx.globalAlpha = 0.4; ctx.fillRect(b.x, b.y, b.w, 1); ctx.globalAlpha = 1; }
+      const px = W / 2 + Math.sin(t * 7.3) * 90, py = relicY() + Math.cos(t * 5.1) * 30;   // the spark doing the pounding
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(Math.round(px), Math.round(py), 3, 3);
+    },
+  },
+  // VORTEX VANGUARD: spiral arms wind into the middle and the Warden Core flickers into being
+  "vortex-vanguard": {
+    events: [
+      ...Array.from({ length: 4 }, (_, i) => [i * 0.55, () => tone(1300 - i * 100, 0.5, "square", 0.025, 250)]),
+      [1.5, () => tone(60, 0.9, "sawtooth", 0.04, 200)],
+      [RELIC_REVEAL, s => { s.rings = [0]; burst(s, 60, W / 2, relicY(), ["#c27dff", "#ff4f9a", "#ffe14f", "#7dff4f", "#4fd8ff"], 100, 0, 1.2);
+        [262, 330, 392, 523, 659, 784, 1047].forEach((f, i) => tone(f, 0.08, "square", 0.035, null, i * 0.05)); tone(1047, 0.6, "triangle", 0.05, null, 0.36); }],
+    ],
+    back(s, t, k) {
+      ctx.fillStyle = "#000008"; ctx.fillRect(0, 8, W, H - 8);
+      const cy = relicY(), cols = ["#c27dff", "#ff4f9a", "#4fd8ff", "#7dff4f"];
+      for (let arm = 0; arm < 4; arm++) for (let j = 0; j < 36; j++) {
+        const r = (k < 1 ? (1.25 - k) : 0.55 + 0.05 * Math.sin(time * 2)) * j * 4 + 12;
+        const a = j * 0.22 + arm * Math.PI / 2 + t * (k < 1 ? 3.5 : 0.8);
+        const x = Math.round(W / 2 + Math.cos(a) * r), y = Math.round(cy + Math.sin(a) * r * 0.8);
+        ctx.fillStyle = cols[(arm + (j >> 3)) % 4]; ctx.fillRect(x, y, j % 5 ? 1 : 2, j % 5 ? 1 : 2);
+      }
+      if (s.rings) { for (const r0 of s.rings) { const r = (t - RELIC_REVEAL - r0) * 60; if (r > 0 && r < 160) pixRing(W / 2, cy, r, "#c27dff", 64); }
+        if (t - RELIC_REVEAL - s.rings[s.rings.length - 1] > 0.9) s.rings.push(t - RELIC_REVEAL); if (s.rings.length > 4) s.rings.shift(); }
+      drawParts(s);
+    },
+    relic(s, t) { const k = clamp((t - 1.0) / (RELIC_REVEAL - 1.0), 0, 1); if (k <= 0) return;
+      if (k < 1 && Math.floor(t * 16) % 3 === 0) return;     // flickering in
+      bigRelic(s.g, { k: RELIC_SCALE * k }); },
+  },
+  // METEOR MAYHEM: warp streaks, a meteor tumbles in, bolts crack it open and the Star Gem is inside
+  "meteor-mayhem": {
+    init(s) { s.st = Array.from({ length: 50 }, () => ({ a: Math.random() * Math.PI * 2, d: Math.random() * 120 })); s.boom = 1.8; },
+    tick(s, dt) { const v = s.t < RELIC_REVEAL ? 160 : 25; for (const p of s.st) { p.d += v * dt * (0.3 + p.d / 120); if (p.d > 170) { p.d = 4; p.a = Math.random() * Math.PI * 2; } } },
+    events: [
+      ...[0.9, 1.15, 1.4, 1.6].map(at => [at, () => tone(1500, 0.12, "square", 0.03, 300)]),
+      [1.8, s => { burst(s, 90, W / 2, relicY(), ["#ff8a1e", "#ffb040", "#ff5a1e", "#ffe14f", "#7a3a10"], 130, 0, 1.4, 2);
+        noiseBurst(0.7, 0.12); tone(140, 0.6, "square", 0.06, 35); }],
+      [RELIC_REVEAL, () => [2093, 2637, 3136, 4186].forEach((f, i) => tone(f, 0.25, "triangle", 0.035, null, i * 0.07))],
+    ],
+    back(s, t) {
+      ctx.fillStyle = "#000000"; ctx.fillRect(0, 8, W, H - 8);
+      const cy = relicY(), fast = t < RELIC_REVEAL;
+      for (const p of s.st) { ctx.fillStyle = p.d > 60 ? "#ffffff" : "#6a6a8a"; const n = fast ? 1 + Math.floor(p.d / 25) : 1;
+        for (let q = 0; q < n; q++) { const d = p.d - q * 2; ctx.fillRect(Math.round(W / 2 + Math.cos(p.a) * d), Math.round(cy + Math.sin(p.a) * d), 1, 1); } }
+      if (t > 0.85 && t < s.boom) { const sx = W / 2, sy = H - 26; ctx.fillStyle = "#4fffe0"; ctx.fillRect(sx - 2, sy, 5, 2); ctx.fillRect(sx - 1, sy - 3, 3, 3);
+        ctx.fillStyle = "#ffffff"; const by = sy - ((t - 0.85) * 400 % (sy - cy - 20)); ctx.fillRect(sx, Math.round(by), 1, 5); }
+      drawParts(s);
+    },
+    relic(s, t) {
+      const cy = relicY();
+      if (t < s.boom) {                                 // the meteor tumbling in to the middle
+        const k = clamp(t / 1.0, 0, 1), e = 1 - (1 - k) * (1 - k);
+        const x = -40 + (W / 2 + 40) * e, y = cy - 80 * (1 - e) + (t > 1 ? Math.sin(t * 40) * 1 : 0);
+        pixDisc(x, y, 24, "#7a3a10"); pixDisc(x - 3, y - 3, 20, "#c25a14"); pixDisc(x - 6, y - 6, 12, "#ff8a1e");
+        pixDisc(x + 8 * Math.cos(t * 3), y + 8 * Math.sin(t * 3), 4, "#5a2a08"); pixDisc(x - 10 * Math.sin(t * 3), y + 10 * Math.cos(t * 3), 3, "#5a2a08");
+        if (t > 1.4) { ctx.fillStyle = "#ffe14f"; for (let i = 0; i < 5; i++) ctx.fillRect(Math.round(x + Math.cos(i * 1.3) * (t - 1.4) * 40), Math.round(y + Math.sin(i * 1.3) * (t - 1.4) * 40), 1, 3); }
+        return;
+      }
+      const f = t - s.boom;
+      if (t < RELIC_REVEAL && Math.floor(f * 14) % 2) bigRelic(s.g, { flat: "#ffffff" }); else bigRelic(s.g);
+      if (Math.floor(time * 6) % 4 === 0) { ctx.fillStyle = "#ffffff"; const sx = W / 2 - 18 + ((time * 97) % 36), sy = cy - 20 + ((time * 61) % 40); ctx.fillRect(sx - 2, sy, 5, 1); ctx.fillRect(sx, sy - 2, 1, 5); }
+    },
+  },
+  // LANTERN LAIR: pitch dark, a flame catches, the light spreads, moths gather at its edge
+  "lantern-lair": {
+    events: [
+      ...Array.from({ length: 14 }, (_, i) => [0.05 + i * 0.16 + ((i * 7) % 5) * 0.02, () => noiseBurst(0.04, 0.05)]),
+      [0.5, () => tone(98, 1.6, "triangle", 0.05, 147)],
+      [RELIC_REVEAL, s => { burst(s, 40, W / 2, relicY() - 6, ["#ffd040", "#ff8a3a", "#fff6c0"], 50, -20, 1.8);
+        [196, 247, 294, 392].forEach((f, i) => tone(f, 0.9, "triangle", 0.045, null, i * 0.12)); tone(784, 0.6, "square", 0.02, null, 0.5); }],
+    ],
+    tick(s) { if (Math.random() < 0.5) s.parts.push({ x: W / 2 + (Math.random() - 0.5) * 14, y: relicY() + 4, vx: (Math.random() - 0.5) * 10, vy: -12 - Math.random() * 18, life: 1.8, c: Math.random() < 0.5 ? "#ff8a3a" : "#ffd040" }); },
+    back(s, t, k) {
+      ctx.fillStyle = "#000000"; ctx.fillRect(0, 8, W, H - 8);
+      const cy = relicY(), fl = Math.sin(time * 13) * 2 + Math.sin(time * 7.3) * 2;
+      const r = (k < 1 ? 6 + k * k * 74 : 80) + fl;
+      ctx.save(); ctx.beginPath(); ctx.rect(0, 8, W, H - 8); ctx.clip();
+      pixDisc(W / 2, cy, r, "#1a0c02"); pixDisc(W / 2, cy, r * 0.78, "#2e1606"); pixDisc(W / 2, cy, r * 0.56, "#4a260a"); pixDisc(W / 2, cy, r * 0.34, "#6a3a10");
+      ctx.fillStyle = "#3a2410"; for (let i = 0; i < 10; i++) { const x = (i * 47 + 13) % W, y = cy + 26 + (i * 19) % 40; if (Math.hypot(x - W / 2, y - cy) < r) ctx.fillRect(x, y, 3, 2); }   // floor stones
+      ctx.restore();
+      drawParts(s);
+      for (let i = 0; i < 8; i++) {                     // moths at the edge of the light
+        const a = t * 0.7 + i * Math.PI / 4 + Math.sin(t * 3 + i) * 0.3, rr = Math.max(12, r + 4 + Math.sin(t * 4 + i * 2) * 5);
+        const x = Math.round(W / 2 + Math.cos(a) * rr), y = Math.round(cy + Math.sin(a) * rr * 0.8), up = Math.floor(time * 14 + i) % 2;
+        ctx.fillStyle = "#d8c8a0"; ctx.fillRect(x - 2, y - up, 2, 1); ctx.fillRect(x + 1, y - up, 2, 1); ctx.fillStyle = "#8a7a5a"; ctx.fillRect(x, y, 1, 2);
+      }
+    },
+    relic(s, t) { const k = clamp((t - 1.2) / (RELIC_REVEAL - 1.2), 0, 1);
+      if (k < 0.5) { const f = Math.floor(time * 10) % 2; ctx.fillStyle = "#ffd040"; ctx.fillRect(W / 2 - 1, relicY() - 2 - f, 3, 5 + f); ctx.fillStyle = "#fff6c0"; ctx.fillRect(W / 2, relicY(), 1, 2); }
+      if (k > 0) bigRelic(s.g, k < 1 ? { flat: k < 0.5 ? "#2a1808" : "#7a4a28" } : {}); },
+  },
+  // any future game: gold rays and confetti
+  default: {
+    events: [[0.2, () => tone(392, 0.2, "square", 0.04)], [0.9, () => tone(523, 0.2, "square", 0.04)], [1.6, () => tone(659, 0.2, "square", 0.04)],
+      [RELIC_REVEAL, s => { burst(s, 70, W / 2, relicY(), [s.g.color, s.g.color2, "#ffd23f", "#ffffff"], 100, 40, 1.8); [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.18, "square", 0.04, null, i * 0.1)); }]],
+    back(s, t) { ctx.fillStyle = "#08080f"; ctx.fillRect(0, 8, W, H - 8); drawRays(s.g, t); drawParts(s); },
+    relic(s, t) { const k = clamp((t - 0.4) / (RELIC_REVEAL - 0.4), 0, 1); if (k > 0) bigRelic(s.g, { k: RELIC_SCALE * k }); },
+  },
+};
+let noiseBuf = null;
+function noiseBurst(dur, vol = 0.05) {
+  if (!actx || muted) return;
+  try {
+    if (!noiseBuf) { noiseBuf = actx.createBuffer(1, actx.sampleRate, actx.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+    const t = actx.currentTime, src = actx.createBufferSource(), g = actx.createGain();
+    src.buffer = noiseBuf; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(g).connect(actx.destination); src.start(t); src.stop(t + dur + 0.02);
+  } catch (e) {}
+}
+function fmtScore(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
+function drawRelicShow() {
+  const s = show, g = s.g, cy = relicY();
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 8, W, H - 8);
+  const count = relicTotal > 1 ? "RELIC " + relicNum + " OF " + relicTotal : "";
+  if (s.phase === "gate") {                         // waits for a tap, so the sound can play on iPhone
+    for (let i = 0; i < 40; i++) { ctx.fillStyle = Math.sin(time * 3 + i) > 0 ? g.color : "#222"; ctx.fillRect((i * 61 + 5) % W, 12 + (i * 37) % (H - 20), 1, 1); }
+    const pulse = 0.5 + 0.5 * Math.sin(time * 4);
+    ctx.globalAlpha = 0.15 + 0.2 * pulse; pixDisc(W / 2, cy, 36, g.color); ctx.globalAlpha = 1;
+    bigRelic(g, { flat: "#2a2a36" });
+    drawPedestal({ color: "#333344", color2: "#222230" }, false);
+    text("A NEW RELIC AWAITS", W / 2, 34, "#ffd23f", 2, "center");
+    text(g.title.toUpperCase() + " WORLD RECORD", W / 2, 54, g.color, 1, "center");
+    if (count) text(count, W / 2, 64, "#888888", 1, "center");
+    if (Math.floor(time * 2.5) % 2 === 0) text("TAP TO REVEAL", W / 2, pedTop() + 40, "#ffffff", 2, "center");
+    return;
+  }
+  const t = s.t, k = clamp(t / RELIC_REVEAL, 0, 1), th = s.th;
+  th.back(s, t, k);
+  const landed = t >= RELIC_REVEAL;
+  if (landed) {
+    const lt = t - RELIC_REVEAL;
+    if (lt < 0.25) { ctx.globalAlpha = 1 - lt / 0.25; ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 8, W, H - 8); ctx.globalAlpha = 1; }   // flash
+    drawRays(g, time * 0.8);
+  }
+  drawPedestal(g, landed);
+  if (landed) bigRelic(g, { dy: Math.round(Math.sin(time * 2.5) * 2) }); else th.relic(s, t);
+  if (th.front) th.front(s, t, k);
+  // words
+  const tk = clamp((t - RELIC_REVEAL) / 0.4, 0, 1);
+  if (tk > 0) {
+    const big = Math.floor(time * 4) % 2 ? "#ffd23f" : "#ffffff";
+    text("NEW WORLD RECORD!", W / 2, 22, big, 2, "center");
+    if (count) text(count, W / 2, 38, "#aaaaaa", 1, "center");
+    const by = pedTop() + 30, nameSc = textWidth(g.relic.name, 2) <= W - 8 ? 2 : 1;
+    panel(0, by - 4, W, 46, "rgba(0,0,0,0.6)");
+    text(g.relic.name, W / 2, by, g.color, nameSc, "center");
+    text("YOU HOLD THE " + g.title.toUpperCase() + " RECORD", W / 2, by + 16, "#ffffff", 1, "center");
+    text("SCORE " + fmtScore(s.score), W / 2, by + 26, "#ffd23f", 1, "center");
+    if (t >= RELIC_TAP_AFTER && Math.floor(time * 2.5) % 2 === 0)
+      text(relicQueue.length ? "TAP FOR THE NEXT RELIC" : "TAP TO CONTINUE", W / 2, Math.min(H - 12, by + 52), "#ffffff", 1, "center");
+  }
+}
+
 // ---------- update ----------
 function update(dt) {
   time += dt;
@@ -2131,6 +2528,7 @@ function update(dt) {
   }
   if (errorTimer > 0) errorTimer -= dt;
   if (noticeTimer > 0) noticeTimer -= dt;
+  updateRelic(dt);
 }
 
 // ---------- drawing ----------
@@ -2149,7 +2547,7 @@ function button(x, y, w, h, label, color, lit) {
 function drawHUD(p) {
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, CELL);
   ctx.fillStyle = p.c;
-  if (screen === "info" || screen === "profile") {   // back arrow (where games have their pause button)
+  if ((screen === "info" || screen === "profile") && !show) {   // back arrow (where games have their pause button)
     ctx.fillRect(2, 4, 1, 1); ctx.fillRect(3, 3, 1, 3); ctx.fillRect(4, 2, 1, 5); ctx.fillRect(5, 4, 3, 1);
   }
   text(GAMES.length + " GAMES", 11, 1, p.c);
@@ -2387,6 +2785,7 @@ function draw() {
     panel(W / 2- w / 2, 204, w, 13, "#000"); frameRect(W / 2 - w / 2, 204, w, 13, "#ffd23f");
     text(notice, W / 2, 208, "#ffffff", 1, "center");
   }
+  if (show) drawRelicShow();
   drawHUD(p);
 }
 
@@ -2455,7 +2854,7 @@ window.addEventListener("pointermove", e => {
   const dy = (e.clientY - ptr.y) * H / r.height;
   ptr.moved += Math.abs(dy) + Math.abs((e.clientX - ptr.x) * W / r.width);
   ptr.x = e.clientX; ptr.y = e.clientY;
-  if (ptr.moved < TAP_SLOP) return;
+  if (ptr.moved < TAP_SLOP || show) return;
   if (screen === "name") {                       // drag up/down on a letter to roll it
     const i = NAME_X.findIndex(cx => Math.abs(ptr.start.x - cx) < 20);
     if (i < 0) return;
@@ -2473,6 +2872,7 @@ const endPtr = e => {
   const wasTap = ptr.moved < TAP_SLOP && e.type === "pointerup";
   const q = ptr.start, r = cvs.getBoundingClientRect(), dx = (ptr.x - ptr.sx) * W / r.width, ptr0 = ptr;
   ptr = null;
+  if (show) { if (wasTap && q.y < 18 && q.x > W - 26) toggleMute(); else relicTap(); return; }   // the relic presentation takes every tap
   if (screen === "list" && !wasTap) { goPage(ptr0.page + (dx < -24 ? 1 : dx > 24 ? -1 : 0)); return; }   // swipe to the next page
   if (wasTap) handleTap(q);
   else if (screen === "info" && tab === 0 && Math.abs(dx) > 24) turnPage(dx < 0 ? 1 : -1);   // swipe to turn pages
@@ -2485,6 +2885,7 @@ document.addEventListener("gesturestart", e => e.preventDefault());
 document.addEventListener("contextmenu", e => e.preventDefault());
 let wheelAcc = 0;
 window.addEventListener("wheel", e => {
+  if (show) return;
   if (screen === "list") { wheelAcc += e.deltaY + e.deltaX; if (Math.abs(wheelAcc) > 80) { goPage(listPage() + Math.sign(wheelAcc)); wheelAcc = 0; } }
   else if (screen === "info" && tab === 0) { wheelAcc += e.deltaY; if (Math.abs(wheelAcc) > 80) { turnPage(Math.sign(wheelAcc)); wheelAcc = 0; } }
   else if (screen === "profile") pScroll = clamp(pScroll + e.deltaY * 0.3, 0, maxPScroll());
@@ -2494,6 +2895,7 @@ window.addEventListener("keydown", e => {
   unlockAudio();
   const c = e.code;
   if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(c)) e.preventDefault();
+  if (show) { if (c === "KeyM") toggleMute(); else if (c === "Enter" || c === "Space" || c === "Escape") relicTap(); return; }
   if (screen === "name") {
     if (/^Key[A-Z]$/.test(c)) { nameLetters[nameCur] = LETTERS.indexOf(c[3]); nameCur = Math.min(2, nameCur + 1); sfx.move(); }
     else if (c === "ArrowUp") bumpLetter(nameCur, 1);
@@ -2594,7 +2996,7 @@ function hapSwitch() {
 }
 function hapSync() {
   if (!HAPTICS_ON || hapFingers > 0 || performance.now() < hapHoldUntil) return;
-  const rects = screen === "name" || screen === "launch" ? [] : [screen === "list" ? [MY_AV.x - 4, MY_AV.y - 4, MY_AV.size + 8, MY_AV.size + 14] : [0, 0, 26, 18], [W - 26, 0, 26, 18]];   // logical px
+  const rects = show ? [[0, 18, W, H - 18], [W - 26, 0, 26, 18]] : screen === "name" || screen === "launch" ? [] : [screen === "list" ? [MY_AV.x - 4, MY_AV.y - 4, MY_AV.size + 8, MY_AV.size + 14] : [0, 0, 26, 18], [W - 26, 0, 26, 18]];   // logical px
   if (screen === "list" && listPages() > 1) rects.push([0, H - 16, 40, 16], [W - 40, H - 16, 40, 16]);   // page arrows
   const r = cvs.getBoundingClientRect(), k = r.width / W;
   const boxes = rects.map(([x, y, w, h]) => [r.left + x * k, r.top + y * k, w * k, h * k]);
