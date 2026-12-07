@@ -362,10 +362,10 @@ const GUIDES = {
       "Tap SHOP on the title or game-over screen. Tap an upgrade once to see it, again to buy it. Upgrades last forever.",
       "CHARMS are items: buy one once, then equip it (tap it). One at a time, two from Grove Rank 10.",
       "#GROVE RANK",
-      "Every kill also fills your Grove Rank, which never goes down. It unlocks charms (rank 2), warp starts (rank 4, 15, 20), new boon cards (6), Wildfire for slot 1 (8) and Hedge for slot 2 (12).",
-      "WARP START begins a game at wave 6, 11 or 16 with bonus points, rank 1 and a free boon card. Each needs its rank and a best wave that high.",
-      "#BOON CARDS",
-      "Kills fill your level (LV, at the top). Each level gives a card to pick from 3, opened only between waves. Boons last the whole game, even when you lose a life. You get one reroll per game.",
+      "Every kill also fills your Grove Rank, which never goes down. It unlocks charms (rank 2), warp starts (rank 4, 15, 20), new boons (6), Wildfire for slot 1 (8) and Hedge for slot 2 (12).",
+      "WARP START begins a game at wave 6, 11 or 16 with bonus points, rank 1 and a free boon. Each needs its rank and a best wave that high.",
+      "#BOONS",
+      "Kills fill your level (LV, at the top). Each level gives you a random boon right away, shown at the top without stopping the game. Boons last the whole game, even when you lose a life. Faster shots and an extra shot on screen are rare in early waves.",
     ] },
     { title: "HOW TO PLAY", text: [
       "#GOAL",
@@ -374,7 +374,7 @@ const GUIDES = {
       "#CONTROLS",
       "Drag on the left half of the touchpad to move. Your shooter follows your finger but never sits under it. You can roam the bottom eight rows.",
       "Hold the button on the right to keep firing. Only one shot flies at a time, so close shots fire faster. Swap or merge the halves on the CONTROLS page.",
-      "The two small slots above the button are your abilities: 1 SEEDSHOT and 2 BARK SHELL. Tap one to use it.",
+      "The small slots above the button are your abilities. Tap slot 1 to use SEEDSHOT (or WILDFIRE). Slot 2, BARK SHELL, works by itself and shows when your shell is up. Everything starts the game recharging.",
       "Keyboard: arrows or WASD, Space fires, 1 and 2 use the abilities, P pauses, Esc opens this menu, M mutes.",
       "#EARN YOUR POWER",
       "Clear a wave without losing a life to raise your weapon RANK (up to 3, shown at the top). Losing a life drops one rank.",
@@ -439,11 +439,15 @@ const GUIDES = {
         ] } },
     ] },
     { title: "ABILITIES", cards: [
-      { name: "1  SEEDSHOT", pts: "8 SECONDS", scale: 3, lines: ["EVERY SHOT OF YOURS THAT HITS A MUSHROOM BURSTS INTO THREE SEEDS, LEFT, UP AND RIGHT. 20 KILLS EARN A CHARGE (A SCORPION GIVES ONE), BUT KILLS WHILE IT IS ON DON'T COUNT. HOLD UP TO 2. YOU START WITH 1."],
+      { name: "1  SEEDSHOT", pts: "4 SECONDS", scale: 3, lines: ["EVERY SHOT OF YOURS THAT HITS A MUSHROOM BURSTS INTO THREE SEEDS, LEFT, UP AND RIGHT. HOLD UP TO 2 COPIES. EACH ONE CHARGES ON ITS OWN: 20 KILLS FILL IT, AND A SCORPION FILLS ONE. KILLS WHILE IT IS ON DON'T COUNT. BOTH START EMPTY."],
         art: { colors: {"A":"#ffffff","B":"#ff4f9a"}, frames: [
           "...A|.A.A.A|..AAA|...B|..BBB|.BBBBB|...B",
         ] } },
-      { name: "2  BARK SHELL", pts: "10 SECONDS   RECHARGES IN 30", scale: 3, lines: ["A WOODEN SHELL THAT TAKES ONE HIT FOR YOU. IT BLINKS WHEN IT IS ABOUT TO RUN OUT."],
+      { name: "1  WILDFIRE", pts: "4 SECONDS   GROVE RANK 8", scale: 3, lines: ["PICK IT FOR SLOT 1 IN THE ROOT CELLAR. YOUR SHOTS BURN: A MUSHROOM YOU HIT BURNS AWAY IN 3 TICKS AND MAY LIGHT ITS NEIGHBORS. BURNING SHOTS GO STRAIGHT THROUGH SHELLS. CHARGES LIKE SEEDSHOT."],
+        art: { colors: {"A":"#ff6a2a","B":"#ff9a3c","C":"#ffe14a"}, frames: [
+          "...A|..AA|..AAA|.AABAA|.ABCBA|AABCBAA|.AAAAA",
+        ] } },
+      { name: "2  BARK SHELL", pts: "AUTOMATIC   EVERY 30 S", scale: 3, lines: ["A WOODEN SHELL GROWS AROUND YOU AND YOUR SPORELING BY ITSELF. IT TAKES ONE HIT FOR EITHER OF YOU, THEN REGROWS 30 SECONDS LATER. THE FIRST ONE GROWS 30 SECONDS INTO THE GAME."],
         art: { colors: {"A":"#4fd8ff"}, frames: [
           ".AAAAA|AA.A.AA|A.AAA.A|AA.A.AA|A.AAA.A|.A.A.A|..AAA",
         ] } },
