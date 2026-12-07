@@ -78,6 +78,9 @@
    plus your own entries on the world board (hide yourself, delete your scores,
    achievements, play stats and relics). Nobody else's data can be touched:
    the board only changes rows that belong to the profile key on this device.
+   GIFTS: profiles the board lists in GIFT_SENDERS (Connor's) also get a GIVE TO A
+   PLAYER panel: currency, upgrades and shop items for any player, by initials. The
+   gift waits on the board and that player's hub adds it next time it syncs.
    It reads the game list from the hub (index.html) and each game's shop from
    its own file, so new games show up here without editing this page.
    ========================================================= */
@@ -302,6 +305,7 @@ function renderMe(main) {
     }
   }
   main.append(prof);
+  if (mine && mine.giver) main.append(giftSection());
 
   // trophies, which the board works out from everything else
   const tro = section("TROPHIES");
@@ -332,6 +336,86 @@ function renderMe(main) {
   all.append(h("div", { cls: "note", text: "Erasing device data keeps your profile, initials, sound and cabinet settings. Erasing yourself from the world board keeps your profile and initials." }));
   main.append(all);
   main.append(rawSection("SHARED SETTINGS (RAW)", lsKeys().filter(k => !/^arcade\.[a-z0-9-]+\.[a-z]+$/.test(k) || k.startsWith("arcade.profile."))));
+}
+
+// ----- gifts to other players (GIFT_SENDERS only; the board checks) -----
+const gift = { to: "", found: "", game: "", coins: 0, ranks: {}, charms: [], warp: 0 };
+let sent = null;
+async function loadSent() {
+  const r = await boardCall("/gift/sent", signed());
+  if (r.status === 200 && r.body) { sent = r.body.gifts || []; render(); }
+}
+function giftSummary(x, g) {
+  const parts = [];
+  if (x.all) parts.push("EVERYTHING IN THE SHOP");
+  if (x.coins) parts.push(fmt(x.coins) + " " + ((g && (g.prog ? g.prog.cur : g.forge ? "EMBERS" : "")) || "CURRENCY"));
+  if (!x.all) {
+    const items = (g && g.prog ? g.prog.tracks : g && g.forge) || [];
+    for (const k in x.ranks || {}) { const t = items.find(i => i.id === k); parts.push((t ? t.name : k) + " " + x.ranks[k]); }
+    for (const c of x.charms || []) { const t = g && g.prog && (g.prog.charms || []).find(i => i.id === c); parts.push(t ? t.name : c); }
+    if (x.warp) parts.push("WARP " + x.warp);
+  }
+  return parts.join(", ");
+}
+function giftSection() {
+  const shops = games.filter(g => !g.shelved && (g.prog || g.forge));
+  if (!shops.some(g => g.id === gift.game) && shops.length) gift.game = shops[0].id;
+  const g = shops.find(x => x.id === gift.game);
+  const sec = section("GIVE TO A PLAYER");
+  sec.append(h("div", { cls: "note", text: "Only your profile can send gifts. A gift waits on the world board until that player opens the arcade hub, which adds it to their saves. Upgrades only ever go up." }));
+  const to = h("input", { type: "text", maxlength: 3, placeholder: "ABC", value: gift.to, autocapitalize: "characters", style: "width:80px;text-transform:uppercase",
+    oninput: e => { gift.to = e.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3); e.target.value = gift.to; gift.found = ""; } });
+  sec.append(h("div", { cls: "row" }, h("div", { cls: "grow" }, "TO", h("div", { cls: "sub", text: gift.found ? "FOUND: " + gift.found : "THEIR INITIALS" })), to,
+    btn("CHECK", async () => {
+      const r = await boardCall("/player?name=" + encodeURIComponent(gift.to));
+      gift.found = r.status === 200 && r.body && r.body.name ? r.body.name + " · PLAYED " + (r.body.days || 0) + " DAYS" : "";
+      if (!gift.found) toast(r.status === 0 ? "OFFLINE" : "NO PLAYER " + gift.to); render();
+    })));
+  if (!g) { sec.append(h("div", { cls: "note", text: "Loading the games' shops..." })); return sec; }
+  sec.append(h("div", { cls: "row" }, h("div", { cls: "grow", text: "GAME" }),
+    h("select", { onchange: e => { gift.game = e.target.value; gift.coins = 0; gift.ranks = {}; gift.charms = []; gift.warp = 0; render(); } },
+      shops.map(x => h("option", { value: x.id, selected: x.id === gift.game, text: x.title })))));
+  const P = g.prog, tracks = P ? P.tracks || [] : g.forge, charms = P ? P.charms || [] : [], warps = P && P.warp ? P.warp.length : 0;
+  sec.append(h("div", { cls: "row" }, h("div", { cls: "grow" }, P ? P.cur : "EMBERS", h("div", { cls: "sub", text: "ADDED TO THEIR BANK" })),
+    h("input", { type: "number", inputmode: "numeric", min: 0, value: gift.coins || "", placeholder: "0", onchange: e => { gift.coins = Math.max(0, Math.floor(Number(e.target.value) || 0)); } })));
+  sec.append(h("div", { cls: "sub", style: "margin-top:8px", text: "UPGRADES (RAISE TO LEVEL, 0 = LEAVE ALONE)" }));
+  for (const t of tracks) sec.append(h("div", { cls: "row" }, h("div", { cls: "grow" }, t.name, h("div", { cls: "sub", text: t.desc || "" })),
+    stepper(gift.ranks[t.id] | 0, 0, t.max, v => { if (v) gift.ranks[t.id] = v; else delete gift.ranks[t.id]; render(); })));
+  if (charms.length) sec.append(h("div", { cls: "sub", style: "margin-top:8px", text: "SHOP ITEMS" }));
+  for (const c of charms) {
+    const on = gift.charms.includes(c.id);
+    sec.append(h("div", { cls: "row" }, h("div", { cls: "grow" }, c.name, h("div", { cls: "sub", text: c.desc || "" })),
+      h("button", { cls: "switch small" + (on ? " on" : ""), text: on ? "GIVE" : "NO", onclick: () => { gift.charms = on ? gift.charms.filter(x => x !== c.id) : gift.charms.concat(c.id); render(); } })));
+  }
+  if (warps) sec.append(h("div", { cls: "row" }, h("div", { cls: "grow" }, "WARP STARTS", h("div", { cls: "sub", text: P.warp.map(w => (P.unit || "WAVE") + " " + w.wave).join(" · ") })),
+    stepper(gift.warp, 0, warps, v => { gift.warp = v; render(); })));
+  const send = async payload => {
+    if (!/^[A-Z]{3}$/.test(gift.to)) { toast("TYPE THEIR 3 INITIALS"); return; }
+    const r = await boardCall("/gift", signed({ to: gift.to, game: g.id, gift: Object.assign({ store: P ? "shop" : "forge" }, payload) }));
+    if (r.status === 200) { toast("SENT TO " + gift.to); gift.coins = 0; gift.ranks = {}; gift.charms = []; gift.warp = 0; loadSent(); }
+    else toast(r.status === 404 ? "NO PLAYER " + gift.to : r.status === 400 ? "NOTHING TO SEND" : r.status === 0 ? "OFFLINE" : "THE BOARD SAID NO (" + r.status + ")");
+  };
+  const everything = () => ({ all: true, coins: gift.coins,
+    ranks: Object.fromEntries(tracks.map(t => [t.id, t.max])), charms: charms.map(c => c.id), warp: warps });
+  sec.append(h("div", { cls: "btns" },
+    btn("SEND GIFT", () => send({ coins: gift.coins, ranks: gift.ranks, charms: gift.charms, warp: gift.warp }), "go"),
+    sureBtn("GIVE EVERYTHING IN THE SHOP", () => send(everything()), "go", "SEND ALL TO " + (gift.to || "?") + "?")));
+  sec.append(h("div", { cls: "note", text: "Give everything maxes every upgrade, adds every shop item" + (warps ? " and warp start" : "") + ", plus any currency typed above." }));
+  // what I've sent
+  sec.append(h("div", { cls: "sub", style: "margin-top:10px", text: "SENT GIFTS" }));
+  if (!sent) { sec.append(h("div", { cls: "note", text: "Loading..." })); if (sent === null) { sent = undefined; loadSent(); } }
+  else if (!sent.length) sec.append(h("div", { cls: "note", text: "None yet." }));
+  else for (const x of sent.slice(0, 30)) {
+    const gg = games.find(q => q.id === x.game);
+    sec.append(h("div", { cls: "row" }, h("div", { cls: "grow" }, "TO " + x.to + " · " + (gg ? gg.title : x.game),
+      h("div", { cls: "sub", text: giftSummary(x.gift, gg) }),
+      h("div", { cls: "sub", text: x.claimed ? "COLLECTED " + day(x.claimed) : "WAITING SINCE " + day(x.created) })),
+      x.claimed ? null : sureBtn("CANCEL", async () => {
+        const r = await boardCall("/gift/cancel", signed({ id: x.id }));
+        if (r.status === 200 && r.body) { sent = r.body.gifts || []; toast("GIFT CANCELLED"); render(); }
+      }, "warn", "SURE?")));
+  }
+  return sec;
 }
 
 function downloadBackup() {

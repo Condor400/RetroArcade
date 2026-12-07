@@ -1306,6 +1306,7 @@ async function syncWorld(force) {
       writeJSON("arcade." + g.id + ".world", list);
     }
     await fetchMyBoard();
+    try { await collectGifts(); } catch (e) {}
     worldStatus = "ok";
   } catch (e) {
     worldStatus = "offline";
@@ -1428,6 +1429,45 @@ async function ensureProfile() {
     saveProfile(); profileIssue = "";
     say("PROFILE MADE! SAVE YOUR RECOVERY CODE", 4);
   } else if (r.status === 409) profileIssue = "taken";
+}
+// Gifts sent from the save editor (tools/save-editor.html) wait on the board until this
+// hub adds them to the game's saves. arcade.gifts.done remembers what was already added,
+// so a gift is never added twice even if telling the board fails.
+async function collectGifts() {
+  if (!profile) return;
+  const signed = JSON.stringify({ pid: profile.id, key: profile.key });
+  const r = await callBoard("/gifts", { method: "POST", headers: { "Content-Type": "text/plain" }, body: signed });
+  if (r.status !== 200 || !r.body || !Array.isArray(r.body.gifts) || !r.body.gifts.length) return;
+  const done = readJSON("arcade.gifts.done", []);
+  const got = [];
+  for (const x of r.body.gifts) {
+    if (!x || !x.gift || done.includes(x.id)) { if (x) got.push(x.id); continue; }
+    const g = x.gift, forge = g.store === "forge", K = t => "arcade." + x.game + "." + t;
+    if (g.coins > 0) {
+      const bk = K(forge ? "embers" : "bank");
+      let n = 0; try { n = Math.max(0, Math.floor(Number(localStorage.getItem(bk)) || 0)); } catch (e) {}
+      try { localStorage.setItem(bk, String(n + g.coins)); } catch (e) {}
+    }
+    if (forge) {
+      const f = readJSON(K("forge"), {});
+      for (const k in g.ranks || {}) f[k] = Math.max(f[k] | 0, g.ranks[k] | 0);
+      writeJSON(K("forge"), f);
+    } else if (g.ranks || g.charms || g.warp) {
+      const sh = readJSON(K("shop"), {});
+      sh.r = sh.r && typeof sh.r === "object" ? sh.r : {};
+      for (const k in g.ranks || {}) sh.r[k] = Math.max(sh.r[k] | 0, g.ranks[k] | 0);
+      sh.own = Array.isArray(sh.own) ? sh.own : [];
+      for (const c of g.charms || []) if (!sh.own.includes(c)) sh.own.push(c);
+      if (g.warp) sh.warp = Math.max(sh.warp | 0, g.warp);
+      writeJSON(K("shop"), sh);
+    }
+    done.push(x.id); got.push(x.id);
+    const game = GAMES.find(q => q.id === x.game);
+    say("GIFT FROM " + x.from + ": " + (g.all ? "EVERYTHING IN THE SHOP" : g.coins ? g.coins + " CURRENCY" : "SHOP ITEMS") + (game ? " IN " + game.title.toUpperCase() : ""), 5);
+  }
+  writeJSON("arcade.gifts.done", done.slice(-200));
+  if (got.length) await callBoard("/gifts/claim", { method: "POST", headers: { "Content-Type": "text/plain" },
+    body: JSON.stringify({ pid: profile.id, key: profile.key, ids: got }) });
 }
 async function fetchMyBoard() {
   if (!profile) return;

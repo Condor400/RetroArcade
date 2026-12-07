@@ -17,6 +17,10 @@
    POST /mine/edit {"pid","key","hidden"?,"delScores"?:[ids],"delGames"?:[game],
                  "delUnlocks"?:[{"game","ach"}],"resetStats"?:[game],"delRelics"?:[game]}
                  -> changes ONLY the caller's own rows (save editor, tools/save-editor.html)
+   POST /gift    {"pid","key","to":"ABC","game","gift":{...}}   -> GIFT_SENDERS only: queue a gift for a player
+   POST /gift/sent {"pid","key"}  /gift/cancel {"pid","key","id"} -> GIFT_SENDERS only: sent gifts, take one back
+   POST /gifts   {"pid","key"}                 -> gifts waiting for the caller
+   POST /gifts/claim {"pid","key","ids":[...]} -> the caller's hub added them to its saves
    ========================================================= */
 
 // ---------- settings ----------
@@ -26,6 +30,11 @@
 // back on. Always on either way: known game ids, 3-letter A-Z initials, whole
 // positive scores, and the profile key check (nobody can post as someone else).
 const ANTI_CHEAT = false;
+// Profile ids that may send gifts (currency, upgrades, shop items) to other
+// players from the save editor. Connor's CBS profile (2026-12-07).
+const GIFT_SENDERS = ["52tjvcaodtsait0d"];
+const GIFT_MAX_COINS = 1000000;  // most currency one gift can carry
+const GIFTS_WAITING_MAX = 50;    // unclaimed gifts one player can have
 // Sites allowed to use the board from a browser.
 const ALLOWED_ORIGINS = ["https://condor400.github.io"];
 // Every game the board accepts. A score must be no more than
@@ -141,6 +150,11 @@ async function ensureSchema(db) {
       created INTEGER NOT NULL, last INTEGER NOT NULL)`),
     db.prepare("CREATE INDEX IF NOT EXISTS devices_pid ON devices (pid, last)"),
     db.prepare("CREATE TABLE IF NOT EXISTS days (pid TEXT NOT NULL, day INTEGER NOT NULL, PRIMARY KEY (pid, day))"),
+    db.prepare(`CREATE TABLE IF NOT EXISTS gifts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      to_pid TEXT NOT NULL, from_pid TEXT NOT NULL, game TEXT NOT NULL,
+      data TEXT NOT NULL, created INTEGER NOT NULL, claimed INTEGER)`),
+    db.prepare("CREATE INDEX IF NOT EXISTS gifts_to ON gifts (to_pid, claimed)"),
     db.prepare(`CREATE TABLE IF NOT EXISTS relics (
       pid TEXT NOT NULL, game TEXT NOT NULL, first INTEGER NOT NULL,
       PRIMARY KEY (pid, game))`),
@@ -418,7 +432,7 @@ async function mineReport(env, me) {
     env.DB.prepare("SELECT game, first FROM relics WHERE pid = ?").bind(me.id),
   ]);
   const p = await env.DB.prepare("SELECT hidden FROM players WHERE id = ?").bind(me.id).first();
-  return { id: me.id, name: me.name, hidden: !!(p && p.hidden),
+  return { id: me.id, name: me.name, hidden: !!(p && p.hidden), giver: GIFT_SENDERS.includes(me.id),
     scores: sc.results || [], unlocks: u.results || [], stats: st.results || [], relics: r.results || [] };
 }
 async function mine(req, env) {
@@ -464,6 +478,85 @@ async function mineEdit(req, env) {
     if (holder) await env.DB.prepare("INSERT OR IGNORE INTO relics (pid, game, first) VALUES (?, ?, ?)").bind(holder, g, now).run();
   }
   return json(req, 200, await mineReport(env, me));
+}
+
+// ---------- gifts: GIFT_SENDERS give currency and shop items; the player's hub adds them ----------
+// gift = { store: "shop" | "forge", coins, ranks: {trackId: level}, charms: [ids], warp, all: bool }
+// Ranks only ever raise a level; the game itself clamps to its own maximums and known ids.
+function cleanGift(g) {
+  if (!g || typeof g !== "object") return null;
+  const id = v => typeof v === "string" && /^[a-z0-9_-]{1,24}$/.test(v);
+  const out = { store: g.store === "forge" ? "forge" : "shop" };
+  const coins = Number(g.coins);
+  if (Number.isSafeInteger(coins) && coins > 0) out.coins = Math.min(coins, GIFT_MAX_COINS);
+  if (g.ranks && typeof g.ranks === "object") {
+    const r = {};
+    for (const k of Object.keys(g.ranks).slice(0, 30)) { const n = Number(g.ranks[k]); if (id(k) && Number.isInteger(n) && n > 0 && n <= 20) r[k] = n; }
+    if (Object.keys(r).length) out.ranks = r;
+  }
+  if (Array.isArray(g.charms)) { const c = g.charms.filter(id).slice(0, 30); if (c.length) out.charms = c; }
+  const warp = Number(g.warp);
+  if (Number.isInteger(warp) && warp > 0 && warp <= 10) out.warp = warp;
+  if (g.all === true) out.all = true;
+  return out.coins || out.ranks || out.charms || out.warp ? out : null;
+}
+async function sender(env, body) {
+  const me = await signedPlayer(env, body);
+  return me && GIFT_SENDERS.includes(me.id) ? me : null;
+}
+async function sendGift(req, env) {
+  const body = await readBody(req);
+  if (!body) return json(req, 400, { error: "bad json" });
+  const me = await sender(env, body);
+  if (!me) return json(req, 403, { error: "not allowed to send gifts" });
+  if (!GAMES[body.game]) return json(req, 400, { error: "unknown game" });
+  const to = String(body.to || "");
+  if (!validName(to)) return json(req, 400, { error: "initials are 3 letters A-Z" });
+  const p = await env.DB.prepare("SELECT id, name FROM players WHERE name = ?").bind(to).first();
+  if (!p) return json(req, 404, { error: "no player with those initials" });
+  const gift = cleanGift(body.gift);
+  if (!gift) return json(req, 400, { error: "empty gift" });
+  const waiting = await env.DB.prepare("SELECT COUNT(*) AS n FROM gifts WHERE to_pid = ? AND claimed IS NULL").bind(p.id).first();
+  if (waiting && waiting.n >= GIFTS_WAITING_MAX) return json(req, 429, { error: "too many gifts waiting" });
+  await env.DB.prepare("INSERT INTO gifts (to_pid, from_pid, game, data, created) VALUES (?, ?, ?, ?, ?)")
+    .bind(p.id, me.id, body.game, JSON.stringify(gift), Date.now()).run();
+  return json(req, 200, { ok: true, to: p.name });
+}
+async function sentGifts(req, env) {
+  const body = await readBody(req);
+  if (!body) return json(req, 400, { error: "bad json" });
+  const me = await sender(env, body);
+  if (!me) return json(req, 403, { error: "not allowed to send gifts" });
+  const r = await env.DB.prepare(`SELECT g.id, g.game, g.data, g.created, g.claimed, p.name AS too FROM gifts g
+    LEFT JOIN players p ON p.id = g.to_pid WHERE g.from_pid = ? ORDER BY g.id DESC LIMIT 100`).bind(me.id).all();
+  return json(req, 200, { gifts: (r.results || []).map(x => ({ id: x.id, game: x.game, to: x.too || "???", gift: JSON.parse(x.data), created: x.created, claimed: x.claimed })) });
+}
+async function cancelGift(req, env) {
+  const body = await readBody(req);
+  if (!body) return json(req, 400, { error: "bad json" });
+  const me = await sender(env, body);
+  if (!me) return json(req, 403, { error: "not allowed to send gifts" });
+  await env.DB.prepare("DELETE FROM gifts WHERE id = ? AND from_pid = ? AND claimed IS NULL").bind(Number(body.id) || 0, me.id).run();
+  return sentGifts(new Request(req.url, { method: "POST", headers: req.headers, body: JSON.stringify(body) }), env);
+}
+async function myGifts(req, env) {
+  const body = await readBody(req);
+  if (!body) return json(req, 400, { error: "bad json" });
+  const me = await signedPlayer(env, body);
+  if (!me) return json(req, 403, { error: "profile key not accepted" });
+  const r = await env.DB.prepare(`SELECT g.id, g.game, g.data, g.created, p.name AS sender FROM gifts g
+    LEFT JOIN players p ON p.id = g.from_pid WHERE g.to_pid = ? AND g.claimed IS NULL ORDER BY g.id LIMIT ?`).bind(me.id, GIFTS_WAITING_MAX).all();
+  return json(req, 200, { gifts: (r.results || []).map(x => ({ id: x.id, game: x.game, from: x.sender || "???", gift: JSON.parse(x.data), created: x.created })) });
+}
+async function claimGifts(req, env) {
+  const body = await readBody(req);
+  if (!body) return json(req, 400, { error: "bad json" });
+  const me = await signedPlayer(env, body);
+  if (!me) return json(req, 403, { error: "profile key not accepted" });
+  const ids = (Array.isArray(body.ids) ? body.ids : []).map(Number).filter(Number.isSafeInteger).slice(0, GIFTS_WAITING_MAX);
+  const st = env.DB.prepare("UPDATE gifts SET claimed = ? WHERE id = ? AND to_pid = ? AND claimed IS NULL");
+  if (ids.length) await env.DB.batch(ids.map(id => st.bind(Date.now(), id, me.id)));
+  return json(req, 200, { ok: true });
 }
 
 // arcade trophies, worked out here from what the board has accepted
@@ -541,6 +634,11 @@ export default {
       if (req.method === "GET" && url.pathname === "/player") return await getPlayer(req, env, url);
       if (req.method === "POST" && url.pathname === "/mine") return await mine(req, env);
       if (req.method === "POST" && url.pathname === "/mine/edit") return await mineEdit(req, env);
+      if (req.method === "POST" && url.pathname === "/gift") return await sendGift(req, env);
+      if (req.method === "POST" && url.pathname === "/gift/sent") return await sentGifts(req, env);
+      if (req.method === "POST" && url.pathname === "/gift/cancel") return await cancelGift(req, env);
+      if (req.method === "POST" && url.pathname === "/gifts") return await myGifts(req, env);
+      if (req.method === "POST" && url.pathname === "/gifts/claim") return await claimGifts(req, env);
       if (req.method === "GET" && url.pathname === "/") return json(req, 200, { ok: true, games: Object.keys(GAMES), profiles: true });
       return json(req, 404, { error: "not found" });
     } catch (e) {
