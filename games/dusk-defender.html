@@ -508,7 +508,7 @@ const PROG = {
   lvAt: { x: 198, y: 248 }, lvCol: "#9cf27a", goY: 170,
   ach: { first: "foundry", max: "fullfoundry" },
   tracks: [
-    { id: "life",  name: "HULL PLATING",   desc: "+1 STARTING LIFE",          max: 3, life: true, icon: "heart" },
+    { id: "life",  name: "HULL PLATING",   desc: "A PERMANENT 3RD SPARE LIFE", max: 1, life: true, icon: "heart" },
     { id: "bolt",  name: "SWIFT BOLT",     desc: "+5% BOLT SPEED",            max: 5, icon: "bolt" },
     { id: "trig",  name: "STEADY TRIGGER", desc: "-4% TIME BETWEEN SHOTS",    max: 5, icon: "gap" },
     { id: "well",  name: "MOONWELL",       desc: "SLOT 1: 3 FEWER KILLS",     max: 5, icon: "moon" },
@@ -554,7 +554,8 @@ const BREAKER_KILLS = 40;                     // Swarm Breaker boon: kills per f
 // charm socket, alternate abilities and warp starts. In a run, XP levels give
 // boon cards, opened only between waves. Saves: arcade.<id>.bank / .shop / .rank.
 const PR_COST = [50, 120, 250, 450, 800];            // shop ranks 1-5
-const PR_LIFE_COST = [150, 400, 900];                // the extra-life track's 3 ranks
+const PR_LIFE_COST = [500];                          // the spare-life track: one buy (Connor, 2026-12-07)
+const PR_LIFE_REFUND = [150, 400, 900];              // what the old 3-rank life track cost: ranks above the new max are refunded
 const PR_RANK_BASE = 200, PR_RANK_STEP = 60;         // rank r needs BASE + STEP x r XP
 const PR_CHARM_RANK = 2, PR_SOCKET2_RANK = 10, PR_BOON_RANK = 6;
 const PR_ALT1_RANK = 8, PR_ALT2_RANK = 12;
@@ -615,10 +616,15 @@ let prBankN = 0, prShop = null, prRankXP = 0, prBest = 0;
 function prLoad() {
   try { const n = Number(localStorage.getItem(PR_BANK_KEY)); prBankN = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0; } catch (e) { prBankN = 0; }
   prShop = { r: {}, own: [], eq: [], s1: PROG.slot1[0].id, s2: PROG.slot2[0].id, warp: 0 };
+  let refund = false;
   try {
     const s = JSON.parse(localStorage.getItem(PR_SHOP_KEY) || "{}");
     if (s && typeof s === "object") {
-      for (const t of PROG.tracks) prShop.r[t.id] = clamp((s.r && s.r[t.id]) | 0, 0, t.max);
+      for (const t of PROG.tracks) {
+        const had = (s.r && s.r[t.id]) | 0;
+        if (t.life && had > t.max) { for (let k = t.max; k < Math.min(had, PR_LIFE_REFUND.length); k++) prBankN += PR_LIFE_REFUND[k]; refund = true; }
+        prShop.r[t.id] = clamp(had, 0, t.max);
+      }
       const ids = PROG.charms.map(c => c.id);
       if (Array.isArray(s.own)) prShop.own = s.own.filter(id => ids.includes(id));
       if (Array.isArray(s.eq)) prShop.eq = s.eq.filter(id => prShop.own.includes(id)).slice(0, 2);
@@ -628,6 +634,7 @@ function prLoad() {
     }
   } catch (e) {}
   try { const r = JSON.parse(localStorage.getItem(PR_RANK_KEY) || "{}"); prRankXP = r && Number.isFinite(r.xp) ? Math.max(0, Math.floor(r.xp)) : 0; prBest = r && Number.isFinite(r.best) ? Math.max(0, r.best | 0) : 0; } catch (e) {}
+  if (refund) prSave();
 }
 function prSave() {
   try { localStorage.setItem(PR_BANK_KEY, String(prBankN)); } catch (e) {}
