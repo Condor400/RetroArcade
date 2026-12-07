@@ -463,7 +463,7 @@ const PROG = {
   tracks: [
     { id: "life",   name: "THICK BARK",    desc: "A PERMANENT 3RD SPARE LIFE", max: 1, life: true, icon: "heart" },
     { id: "sap",    name: "QUICK SAP",     desc: "+5% SHOT SPEED",            max: 5, icon: "bolt" },
-    { id: "pouch",  name: "SEED POUCH",    desc: "SLOT 1: 2 FEWER KILLS",     max: 5, icon: "split" },
+    { id: "pouch",  name: "SEED POUCH",    desc: "SLOT 1: 1 FEWER KILL",     max: 5, icon: "split" },
     { id: "hard",   name: "HARD BARK",     desc: "SLOT 2: RECHARGE -3 S",     max: 5, icon: "shield" },
     { id: "wings",  name: "SPORE WINGS",   desc: "2: 1 SPORELING. 4: MAX 3",  max: 5, icon: "wing" },
     { id: "ground", name: "GROUNDSKEEPER", desc: "-4 START MUSHROOMS, +SPIDER", max: 5, icon: "leaf" },
@@ -481,7 +481,7 @@ const PROG = {
   slot2: [{ id: "bark", name: "BARK SHELL", icon: "shield", desc: "A SHELL TAKES ONE HIT" },
           { id: "hedge", name: "HEDGE", icon: "leaf", desc: "A WALL OF HARD MUSHROOMS FOR 10 S" }],
   boons: [
-    { id: "double", name: "DOUBLE TAP",    lines: ["+1 SHOT", "ON SCREEN"],          max: 2, rar: 1, icon: "split" },
+    { id: "double", name: "DOUBLE TAP",    lines: ["+1 SHOT", "ON SCREEN"],          max: 1, rar: 1, icon: "split" },
     { id: "thornp", name: "THORNPOINT",    lines: ["SHOTS CHIP 1", "MORE MUSHROOM"], max: 2, rar: 1, icon: "pierce" },
     { id: "bag",    name: "SEED BAG",      lines: ["+1 SLOT 1 CHARGE", "HOLD 1 MORE"], max: 2, rar: 1, icon: "split", take: () => { seedCharges = Math.min(seedMax(), seedCharges + 1); } },
     { id: "spore",  name: "SPORELING",     lines: ["+1 SPORELING", "NOW"],            max: 2, rar: 0, icon: "wing", take: () => addBuddy(), ok: () => buddies.length < buddyMax() },
@@ -938,7 +938,7 @@ const pal = () => PALETTES[(wave - 1) % PALETTES.length];
 // what the shop, charms and boons add (see "RPG progress")
 const mushHp = () => ch("weed") ? 3 : 4;
 const shotSpeed = () => RANK_SPEED[rank] * (1 + 0.05 * tr("sap")) * (1 + 0.08 * bl("fast"));
-const seedNeed = () => SEED_KILLS - 2 * tr("pouch");
+const seedNeed = () => SEED_KILLS - tr("pouch");
 const seedMax = () => SEED_MAX + bl("bag") + (ch("pocket") ? 1 : 0);
 const slot2Recharge = () => (prSlot(2) === "hedge" ? HEDGE_RECHARGE : BARK_RECHARGE) - 3 * tr("hard");
 const buddyMax = () => SPORELING_MAX + (tr("wings") >= 4 ? 1 : 0);
@@ -985,7 +985,9 @@ function spawnWave() {
   chains = [];
   const heads = (wave - 1) % 8, len = 12 - heads + Math.min(LONGER_MAX, LONGER_BY * Math.floor((wave - 1) / LONGER_EVERY));
   const dir = Math.random() < 0.5 ? 1 : -1;
-  const startC = 12 + ((Math.random() * 6) | 0);
+  let startC = 12 + ((Math.random() * 6) | 0);
+  // the body trails behind the head: keep the whole crawler on the grid (long crawlers from wave 9 used to start partly off it)
+  startC = dir > 0 ? Math.max(startC, len - 1) : Math.min(startC, COLS - len);
   const main = [];
   for (let i = 0; i < len; i++) {
     const sg = makeSeg(startC - dir * i, 1, dir);
@@ -1006,6 +1008,9 @@ function spawnWave() {
 }
 
 function chooseNext(s) {
+  if (s.cx < 0 || s.cx >= COLS) {                 // safety net: a part off the grid walks straight back on
+    s.dir = s.cx < 0 ? 1 : -1; s.tx = s.cx + s.dir; s.ty = clamp(s.cy, 0, ROWS - 1); return;
+  }
   if (s.dive) {                                   // poisoned: plunge straight down
     if (s.cy < ROWS - 1) { s.tx = s.cx; s.ty = s.cy + 1; return; }
     s.dive = false; s.vdir = -1;
@@ -1160,7 +1165,7 @@ function hitTest(b) {
     b.lastMush = m;
     m.hp--; sfx.mush();
     if (m.hp <= 0) { mush.delete(key(c, r)); addScore(1); achCount("spores", 500, "spores"); if (++mushBroken % FEAT_MUSH[0] === 0) prFeat(FEAT_MUSH[1]); explode(c * CELL + 4, r * CELL + 4, pal().cap, 5, 25); }
-    if (seedTime > 0 && !b.seed) {                  // Seedshot: three seeds burst out of the mushroom
+    if (seedTime > 0 && !b.seed && b.own === "p") {   // Seedshot: three seeds burst out of the mushroom (your own shots only, not Sporelings')
       for (const vx of [-0.55, 0, 0.55]) bullets.push({ x: c * CELL + 4, y: r * CELL - 2, vx, seed: true, own: "s", lastMush: m });
       sfx.seed();
       return true;
@@ -1264,6 +1269,7 @@ function updateScorp(dt) {
 function chargeSeed(n) {
   if (state === "title") return;
   if (seedCharges >= seedMax()) { seedKills = 0; return; }
+  if (seedTime > 0 && prSlot(1) !== "fire") return;   // Seedshot doesn't charge itself (it used to chain forever)
   seedKills += n;
   while (seedKills >= seedNeed() && seedCharges < seedMax()) {
     seedKills -= seedNeed(); seedCharges++; sfx.charged();
@@ -2358,7 +2364,7 @@ const MENU = {
     ] },
     { title: "ABILITIES", cards: [
       { name: "1  SEEDSHOT", pts: "8 SECONDS", art: () => sprite("seedIcon", pal()), scale: 3,
-        lines: ["EVERY SHOT THAT HITS A MUSHROOM BURSTS INTO THREE SEEDS, LEFT, UP AND RIGHT. 20 KILLS EARN A CHARGE (A SCORPION GIVES ONE). HOLD UP TO 2. YOU START WITH 1."] },
+        lines: ["EVERY SHOT OF YOURS THAT HITS A MUSHROOM BURSTS INTO THREE SEEDS, LEFT, UP AND RIGHT. 20 KILLS EARN A CHARGE (A SCORPION GIVES ONE), BUT KILLS WHILE IT IS ON DON'T COUNT. HOLD UP TO 2. YOU START WITH 1."] },
       { name: "2  BARK SHELL", pts: "10 SECONDS   RECHARGES IN 30", art: () => sprite("barkIcon", pal()), scale: 3,
         lines: ["A WOODEN SHELL THAT TAKES ONE HIT FOR YOU. IT BLINKS WHEN IT IS ABOUT TO RUN OUT."] },
       { name: "SPORELING", pts: "UP TO 2", art: () => [sprite("sporeling0", pal()), sprite("sporeling1", pal())], scale: 4,
