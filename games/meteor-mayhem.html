@@ -77,7 +77,35 @@ const GEM_POINTS = 150, GEM_LIFE = 6;
 const MANTA_POINTS = 250, NEEDLE_POINTS = 1000;
 const ENEMY_SHOT_SPEED = 105, ENEMY_SHOT_LIFE = 1.5;
 
-const EXTRA_LIFE_EVERY = 10000;
+const START_LIVES = 3;                        // ships at the start (the one you fly + 2 spares); the shop sells a 3rd spare
+const EXTRA_LIFE_EVERY = 0;                   // points per extra ship; 0 = none (Connor, 2026-12-08: same rule as the other shooters; was 10000)
+
+// flitters: tiny one-hit moths of light that drift at you in flocks
+const FLITTER_WAVE = 4;                       // first wave with Flitters (2 flocks from wave 8, 3 from wave 12)
+const FLITTER_FLOCK = 4;                      // per flock, +1 every 4 waves (up to 8)
+const FLITTER_SPEED = 30;                     // px/s, +1 per wave (up to +25)
+const FLITTER_POINTS = 60;
+const FLITTER_GAP = [6, 12];                  // seconds before each flock
+// slot 1: Nova Ring (or Shard Rain from Hauler Rank 8), charged by meteor breaks
+const NOVA_BREAKS = 40;                       // breaks that charge one use
+const SLOT1_MAX = 1, SLOT1_START = 1;         // charges you can hold / start with
+const NOVA_RADIUS = 64, NOVA_SECS = 0.35;     // the ring grows to this radius in this time
+const STORM_SHOTS = 12, STORM_SPEED = 200;    // Shard Rain: seeking shots and their speed
+// slot 2: Bump Field (or Slow Field from Hauler Rank 12)
+const BUMPER_SECS = 6, BUMPER_RECHARGE = 25;  // meteors that touch the field bounce off and break
+const ANCHOR_SECS = 4, ANCHOR_RECHARGE = 30, ANCHOR_SLOW = 0.3;   // every meteor slows to 30%
+// weapon rank: +1 for each wave cleared without losing a ship, -1 for each ship lost
+const RANK_MAX = 3;
+const RANK_SHOT_MAX = [SHOT_MAX, 6, 6, 6];    // shots (volleys) on screen at rank 0-3
+const RANK_RANGE = [1, 1.25, 1.25, 1.25];     // shot range multiplier
+const RANK_FIRE_GAP = [FIRE_GAP, FIRE_GAP, FIRE_GAP, 0.11];
+const TWIN_RANK = 2, PIERCE_RANK = 3;         // twin shots from rank 2; shots go through small meteors at rank 3
+// orbiters: drones that circle your ship, fire at nearby pieces and take one hit for you
+const MAX_ORBITERS = 2;                       // one is earned on every 2nd clean wave in a row
+const ORBIT_R = 14, ORBIT_SPIN = 2.2;         // circle radius (px) and turn speed (rad/s)
+const ORBITER_GAP = 1.2, ORBITER_RANGE = 70;  // seconds between shots, reach in px
+const SLIDE_SECS = 1, SLIDE_COUNT = 6;        // "Rock Slide" achievement: pieces broken this fast
+const NOVA_ACH = 10;                          // "Nova Burst": pieces broken by one Nova Ring
 
 // ---------- canvas ----------
 const cvs = document.getElementById("c");
@@ -99,12 +127,12 @@ const wdist = (ax, ay, bx, by) => Math.hypot(wdx(bx - ax), wdy(by - ay));
 // ---------- palettes (change every wave) ----------
 // rock / rockHi / rockLo shade the meteors (always a shade of orange); star tints the background.
 const PALETTES = [
-  { rock:"#ff8a1e", rockHi:"#ffd08a", rockLo:"#a84a08", crater:"#5a2400", pl:"#ffffff", plHi:"#4fd8ff", star:"#6a7cff", manta:"#ff4f9a", mantaHi:"#ffe14f", needle:"#7dff4f", gem:"#4fffe0", hud:"#ffb04f" },
-  { rock:"#ffa030", rockHi:"#ffe0a0", rockLo:"#b05a10", crater:"#602c04", pl:"#ffffff", plHi:"#ff9a3c", star:"#ff7ad0", manta:"#ffe14f", mantaHi:"#ff4f4f", needle:"#ff4f9a", gem:"#ff9aff", hud:"#7ac8ff" },
-  { rock:"#ff6a28", rockHi:"#ffb890", rockLo:"#a03410", crater:"#561a06", pl:"#ffffff", plHi:"#ff4f9a", star:"#ffe14f", manta:"#c27dff", mantaHi:"#4fd8ff", needle:"#ff4fff", gem:"#ffe14f", hud:"#a8e05a" },
-  { rock:"#e07020", rockHi:"#ffc080", rockLo:"#8a3c0c", crater:"#4a1e04", pl:"#ffffff", plHi:"#7dff4f", star:"#4fd8ff", manta:"#ff5fd0", mantaHi:"#ffffff", needle:"#4fd8ff", gem:"#7dff4f", hud:"#d890ff" },
-  { rock:"#ff7c10", rockHi:"#ffc870", rockLo:"#b04400", crater:"#5c2200", pl:"#ffffff", plHi:"#ffe14f", star:"#7dff4f", manta:"#4fd8ff", mantaHi:"#ff4f9a", needle:"#ffe14f", gem:"#4fd8ff", hud:"#ff8a7a" },
-  { rock:"#ff9850", rockHi:"#ffd8b0", rockLo:"#b0582a", crater:"#5e2c12", pl:"#ffffff", plHi:"#ff4f4f", star:"#ff9a3c", manta:"#7dff4f", mantaHi:"#c27dff", needle:"#ff4f4f", gem:"#7affff", hud:"#c8d4e8" },
+  { rock:"#ff8a1e", rockHi:"#ffd08a", rockLo:"#a84a08", crater:"#5a2400", pl:"#ffffff", plHi:"#4fd8ff", star:"#6a7cff", manta:"#ff4f9a", mantaHi:"#ffe14f", needle:"#7dff4f", gem:"#4fffe0", hud:"#ffb04f", flit:"#d890ff" },
+  { rock:"#ffa030", rockHi:"#ffe0a0", rockLo:"#b05a10", crater:"#602c04", pl:"#ffffff", plHi:"#ff9a3c", star:"#ff7ad0", manta:"#ffe14f", mantaHi:"#ff4f4f", needle:"#ff4f9a", gem:"#ff9aff", hud:"#7ac8ff", flit:"#7dff4f" },
+  { rock:"#ff6a28", rockHi:"#ffb890", rockLo:"#a03410", crater:"#561a06", pl:"#ffffff", plHi:"#ff4f9a", star:"#ffe14f", manta:"#c27dff", mantaHi:"#4fd8ff", needle:"#ff4fff", gem:"#ffe14f", hud:"#a8e05a", flit:"#4fffe0" },
+  { rock:"#e07020", rockHi:"#ffc080", rockLo:"#8a3c0c", crater:"#4a1e04", pl:"#ffffff", plHi:"#7dff4f", star:"#4fd8ff", manta:"#ff5fd0", mantaHi:"#ffffff", needle:"#4fd8ff", gem:"#7dff4f", hud:"#d890ff", flit:"#ffe14f" },
+  { rock:"#ff7c10", rockHi:"#ffc870", rockLo:"#b04400", crater:"#5c2200", pl:"#ffffff", plHi:"#ffe14f", star:"#7dff4f", manta:"#4fd8ff", mantaHi:"#ff4f9a", needle:"#ffe14f", gem:"#4fd8ff", hud:"#ff8a7a", flit:"#ff7ad0" },
+  { rock:"#ff9850", rockHi:"#ffd8b0", rockLo:"#b0582a", crater:"#5e2c12", pl:"#ffffff", plHi:"#ff4f4f", star:"#ff9a3c", manta:"#7dff4f", mantaHi:"#c27dff", needle:"#ff4f4f", gem:"#7affff", hud:"#c8d4e8", flit:"#c27dff" },
 ];
 PALETTES.forEach((p, i) => p.id = i);
 
@@ -132,6 +160,9 @@ const SPR = {
     rows: ["...AA...", "A.ABBA.A", ".AAWWAA.", "A.ABBA.A", "...AA..."],
     colors: p => ({ A:p.needle, B:"#ffffff", W:"#000000" }),
   },
+  flit0: { rows: ["AA.AA", "ABWBA", ".AWA.", "..A.."], colors: p => ({ A:p.flit, B:"#ffffff", W:"#000000" }) },
+  flit1: { rows: [".....", "AAWAA", "ABWBA", "A...A"], colors: p => ({ A:p.flit, B:"#ffffff", W:"#000000" }) },
+  orbiter: { rows: [".W.", "WCW", ".W."], colors: p => ({ W:"#ffffff", C:p.plHi }) },
   gem: {
     rows: ["...W...", "..WAA..", ".WAAAA.", "WAAAAAB", ".AAAAB.", "..ABB..", "...B..."],
     colors: p => ({ A:p.gem, B:p.gemLo || "#2a6a80", W:"#ffffff" }),
@@ -331,6 +362,18 @@ const sfx = {
   life:   () => [587, 740, 880, 1175].forEach((f, i) => tone(f, 0.1, "square", 0.04, null, i * 0.08)),
   wave:   () => [330, 440, 554, 659, 880].forEach((f, i) => tone(f, 0.08, "triangle", 0.06, null, i * 0.06)),
   over:   () => [440, 349, 294, 220].forEach((f, i) => tone(f, 0.26, "triangle", 0.07, null, i * 0.22)),
+  nova:   () => { noise(0.4, 0.14, 3000); tone(220, 0.35, "sine", 0.08, 1760); tone(1760, 0.3, "triangle", 0.04, 440, 0.1); },
+  storm:  () => [1568, 1760, 1976, 2349].forEach((f, i) => tone(f, 0.06, "square", 0.025, f * 0.6, i * 0.03)),
+  shieldUp: () => { tone(330, 0.2, "triangle", 0.07, 990); tone(660, 0.25, "sine", 0.04, 1320, 0.08); },
+  bump:   () => tone(180, 0.08, "square", 0.04, 90),
+  anchor: () => { tone(110, 0.5, "sawtooth", 0.05, 55); tone(220, 0.4, "triangle", 0.05, 110, 0.05); },
+  orbiter: () => [880, 1175, 1568].forEach((f, i) => tone(f, 0.07, "triangle", 0.05, null, i * 0.06)),
+  orbLost: () => { noise(0.2, 0.1, 2400); tone(900, 0.15, "square", 0.03, 200); },
+  flock:  () => [2093, 2637].forEach((f, i) => tone(f, 0.05, "sine", 0.02, f * 1.3, i * 0.08)),
+  flit:   () => tone(1800, 0.06, "square", 0.025, 2600),
+  charged: () => [660, 990, 1320].forEach((f, i) => tone(f, 0.08, "square", 0.035, null, i * 0.05)),
+  rankUp: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.09, "triangle", 0.06, null, i * 0.07)),
+  lucky:  () => [1047, 1319, 1568, 2093].forEach((f, i) => tone(f, 0.1, "sine", 0.05, null, i * 0.06)),
 };
 
 // ---------- back to the arcade hub ----------
@@ -536,6 +579,13 @@ const ACHIEVEMENTS = [
   {id:"still", name:"SITTING DUCK", desc:"CLEAR A WAVE WITHOUT THRUSTING"},
   {id:"warps", name:"WARP JUNKIE", desc:"WARP 10 TIMES IN ONE GAME"},
   {id:"wave10", name:"DEEP SPACE", desc:"REACH WAVE 10"},
+  {id:"nova", name:"NOVA BURST", desc:"BREAK 10 PIECES WITH ONE NOVA RING"},
+  {id:"slide", name:"ROCK SLIDE", desc:"BREAK 6 PIECES WITHIN 1 SECOND"},
+  {id:"streak3", name:"CLEAN SWEEP", desc:"CLEAR 3 WAVES IN A ROW WITHOUT LOSING A SHIP"},
+  {id:"streak5", name:"SPOTLESS SKY", desc:"CLEAR 5 WAVES IN A ROW WITHOUT LOSING A SHIP"},
+  {id:"wave20", name:"FAR OUT", desc:"REACH WAVE 20"},
+  {id:"salvage", name:"SALVAGE RIGHTS", desc:"BUY AN UPGRADE AT THE SALVAGE DOCK, THEN CLEAR A WAVE"},
+  {id:"fullsalvage", name:"FULLY SALVAGED", desc:"MAX EVERY SALVAGE DOCK UPGRADE, THEN CLEAR A WAVE"},
 ];
 const UNLOCK_KEY = "arcade." + GAME_ID + ".unlocks";
 const ACH_TOAST_SECS = 2.8;
@@ -595,22 +645,701 @@ function drawAchToast() {
 }
 
 
+// ---------- RPG progress settings: Star Ore, the Salvage Dock, Hauler Rank ----------
+const PROG = {
+  cur: "STAR ORE", curIcon: "ore", curCol: "#ffc94a", shop: "THE SALVAGE DOCK", rankName: "HAULER RANK", unit: "WAVE",
+  div: 200,                               // 1 Star Ore per 200 points, plus feats (see FEAT_*)
+  lvAt: { x: 198, y: 249 }, lvCol: "#9cf27a", goY: 168,
+  ach: { first: "salvage", max: "fullsalvage" },
+  tracks: [
+    { id: "life",  name: "SPARE HULL",    desc: "A PERMANENT 3RD SPARE SHIP",  max: 1, life: true, icon: "heart" },
+    { id: "coil",  name: "HOT COILS",     desc: "-4% TIME BETWEEN SHOTS",      max: 5, icon: "gap" },
+    { id: "barrel",name: "LONG BARREL",   desc: "+6% SHOT RANGE",              max: 5, icon: "bolt" },
+    { id: "core",  name: "NOVA CORE",     desc: "SLOT 1: 5 FEWER BREAKS",      max: 5, icon: "nova" },
+    { id: "batt",  name: "FIELD BATTERY", desc: "SLOT 2: RECHARGE -2 S",       max: 5, icon: "shield" },
+    { id: "bay",   name: "ORBITER BAY",   desc: "ORBITERS +8% FIRE. 3+: START", max: 5, icon: "orbit" },
+  ],
+  charms: [
+    { id: "magnet", name: "GEM MAGNET",   cost: 300,  icon: "gem",    desc: "GEMS DRIFT TO YOU AND LAST 10 SECONDS" },
+    { id: "hop",    name: "SHORT HOP",    cost: 400,  icon: "warp",   desc: "WARP EVERY 2 SECONDS, LAND SAFE FOR 1" },
+    { id: "bait",   name: "RAIDER BAIT",  cost: 500,  icon: "raider", desc: "RAIDERS COME SOONER. NEEDLES PAY 1500" },
+    { id: "shatter",name: "SHATTER SHOT", cost: 600,  icon: "spark",  desc: "CRUMBLING SMALL METEORS THROW SPARKS" },
+    { id: "iron",   name: "IRON NOSE",    cost: 800,  icon: "ship",   desc: "ONCE A WAVE, RAM A SMALL OR MEDIUM METEOR" },
+    { id: "lucky",  name: "LUCKY STAR",   cost: 1200, icon: "star",   desc: "ONCE A GAME, THE HIT ON YOUR LAST SHIP MISSES" },
+  ],
+  slot1: [{ id: "nova", name: "NOVA RING", icon: "nova", desc: "A RING BREAKS EVERY PIECE NEAR YOU" },
+          { id: "storm", name: "SHARD RAIN", icon: "split", desc: "12 SEEKING SHOTS FLY AT THE NEAREST PIECES" }],
+  slot2: [{ id: "bumper", name: "BUMP FIELD", icon: "shield", desc: "METEORS BOUNCE OFF AND BREAK FOR 6 SECONDS" },
+          { id: "anchor", name: "SLOW FIELD", icon: "anchor", desc: "EVERY METEOR SLOWS DOWN FOR 4 SECONDS" }],
+  boons: [
+    { id: "rapid",  name: "RAPID COIL",   lines: ["FIRE 8%", "FASTER"],            max: 3, rar: 0, icon: "gap" },
+    { id: "barrel", name: "EXTRA BARREL", lines: ["+2 SHOTS", "ON SCREEN"],        max: 2, rar: 0, icon: "plus" },
+    { id: "spread", name: "SPREAD SHOT",  lines: ["+2 ANGLED", "SIDE SHOTS"],      max: 2, rar: 1, icon: "split" },
+    { id: "long",   name: "LONG SHOT",    lines: ["+15% SHOT", "RANGE"],           max: 2, rar: 0, icon: "bolt" },
+    { id: "novac",  name: "NOVA CHARGE",  lines: ["+1 SLOT 1 CHARGE", "HOLD 1 MORE"], max: 2, rar: 1, icon: "nova", take: () => { s1Charges = Math.min(s1Max(), s1Charges + 1); } },
+    { id: "orbiter",name: "ORBITER",      lines: ["+1 ORBITER", "NOW"],            max: 2, rar: 0, icon: "orbit", take: () => addOrbiter(), ok: () => orbiters.length < MAX_ORBITERS },
+    { id: "gemluck",name: "GEM LUCK",     lines: ["MORE GEMS,", "+75 EACH"],       max: 2, rar: 0, icon: "gem" },
+    { id: "wind",   name: "SECOND WIND",  lines: ["+1 SHIP"],                      max: 2, rar: 2, icon: "heart", take: () => { lives = Math.min(lives + 1, 6); }, ok: () => lives < 6 },
+    { id: "chain",  name: "CHAIN BREAK",  lines: ["BIG METEORS MAY", "BREAK TWICE"], max: 1, rar: 1, rank: 6, icon: "pierce" },
+    { id: "bounty", name: "RAIDER BOUNTY",lines: ["RAIDERS X1.5", "AND DROP A GEM"], max: 1, rar: 1, rank: 6, icon: "coin" },
+  ],
+  // warp start: needs this Hauler Rank and a best wave this high; starts with bonus points
+  warp: [{ wave: 6, rank: 4, best: 10, bonus: 9500 }, { wave: 11, rank: 15, best: 15, bonus: 25000 }, { wave: 16, rank: 20, best: 20, bonus: 43000 }],
+};
+const FEAT_CLEAN = 3, FEAT_NEEDLE = 3, FEAT_MANTA = 1, FEAT_STILL = 4, FEAT_GEMS = 5;   // Star Ore for feats
+const CHAIN_CHANCE = 0.3;                     // Chain Break boon: chance a big meteor's piece crumbles at once
+
+// ---------- RPG progress (same block in every game; only PROG above it changes) ----------
+// Currency is earned in play only (score / PROG.div + feats) and banked at every
+// wave end and at game over. It buys shop ranks and charms on the title screen.
+// Every kill's XP also fills a permanent rank, which unlocks charms, a second
+// charm socket, alternate abilities and warp starts. In a run, XP levels give
+// boon cards, opened only between waves. Saves: arcade.<id>.bank / .shop / .rank.
+const PR_COST = [50, 120, 250, 450, 800];            // shop ranks 1-5
+const PR_LIFE_COST = [500];                          // the spare-life track: one buy (Connor, 2026-12-07)
+const PR_LIFE_REFUND = [150, 400, 900];              // what the old 3-rank life track cost: ranks above the new max are refunded
+const PR_RANK_BASE = 200, PR_RANK_STEP = 60;         // rank r needs BASE + STEP x r XP
+const PR_CHARM_RANK = 2, PR_SOCKET2_RANK = 10, PR_BOON_RANK = 6;
+const PR_ALT1_RANK = 8, PR_ALT2_RANK = 12;
+const PR_BANK_KEY = "arcade." + GAME_ID + ".bank", PR_SHOP_KEY = "arcade." + GAME_ID + ".shop", PR_RANK_KEY = "arcade." + GAME_ID + ".rank";
+const PR_RARITY = [{ name: "COMMON", col: "#9a9aa8", w: 60 }, { name: "RARE", col: "#3fa8d8", w: 30 }, { name: "EPIC", col: "#c86cff", w: 14 }];
+if (typeof FONT === "object") {                       // two glyphs the shop needs
+  FONT["%"] = FONT["%"] || "101001010100101";
+  FONT[">"] = FONT[">"] || "100010001010100";
+}
+// 7x7 icons for tracks, charms, boons and the currency ("#" = the item's colour, "w" = white)
+const PR_ICONS = {
+  heart: [".##.##.", "#######", "#######", ".#####.", "..###..", "...#...", "......."],
+  bolt: ["...#...", "..###..", "...#...", "...#...", "...#...", "...#...", "..#.#.."],
+  speed: ["...#...", "..###..", ".#####.", "...#...", ".#.#.#.", "...#...", ".#...#."],
+  gap: ["#.#.#.#", "#.#.#.#", "#.#.#.#", "#.#.#.#", "#.#.#.#", ".......", "#######"],
+  beam: ["..#w#..", "..#w#..", "..#w#..", "..#w#..", "..#w#..", ".#####.", "#######"],
+  shield: [".#####.", "#.....#", "#..w..#", "#.www.#", "#..w..#", ".#...#.", "..###.."],
+  rock: ["..###..", ".#####.", "##w####", "#######", "#######", ".##.##.", "......."],
+  star: ["...#...", "...#...", "#######", ".#####.", "..###..", ".##.##.", "#.....#"],
+  clock: [".#####.", "#..w..#", "#..w..#", "#..ww.#", "#.....#", "#.....#", ".#####."],
+  eye: ["..###..", ".#...#.", "#..w..#", "#.www.#", "#..w..#", ".#...#.", "..###.."],
+  comet: ["......#", "....##.", "..###..", ".####..", "#####..", "####...", ".##...."],
+  turret: ["...#...", "...#...", "..###..", ".#####.", "#######", "#.....#", "#######"],
+  leaf: [".....##", "...####", "..####.", ".####..", ".###...", "#.#....", "#......"],
+  wing: ["#.....#", "##...##", "###.###", "#######", ".#####.", "..###..", "...#..."],
+  ring: ["..###..", ".#...#.", "#.....#", "#.....#", "#.....#", ".#...#.", "..###.."],
+  spark: ["...#...", "...#...", "..#w#..", "###w###", "..#w#..", "...#...", "...#..."],
+  coin: [".#####.", "##www##", "#w###w#", "#w###w#", "#w###w#", "##www##", ".#####."],
+  split: ["#..#..#", ".#.#.#.", "..###..", "...#...", "...#...", "...#...", "...#..."],
+  twin: [".#...#.", ".#...#.", ".w...w.", "...#...", "..###..", ".##w##.", "##...##"],
+  pierce: ["...#...", "..###..", "#######", "...#...", "#######", "...#...", "...#..."],
+  plus: ["...#...", "...#...", "...#...", "#######", "...#...", "...#...", "...#..."],
+  lock: ["..###..", ".#...#.", ".#...#.", "#######", "###w###", "###w###", "#######"],
+  moon: ["..###..", ".##w...", "##w....", "##w....", "##w....", ".##w...", "..###.."],
+  web: ["#..#..#", ".#.#.#.", "..###..", "#######", "..###..", ".#.#.#.", "#..#..#"],
+  bug: ["#.....#", ".#####.", "##w#w##", "#######", "#######", ".#####.", "#.#.#.#"],
+  fire: ["...#...", "..##...", "..###..", ".##w##.", ".#www#.", "##www##", ".#####."],
+  ship: ["...#...", "...#...", "..###..", "..#w#..", ".#####.", "###.###", "#.....#"],
+  pad: [".......", ".......", ".......", ".......", "#######", "#wwwww#", "#######"],
+};
+function prIcon(name, cx, cy, col, sc = 1) {          // draw an icon centred on (cx, cy)
+  const rows = PR_ICONS[name] || PR_ICONS.star;
+  const x0 = Math.round(cx - 3.5 * sc), y0 = Math.round(cy - 3.5 * sc);
+  for (let y = 0; y < 7; y++) for (let x = 0; x < 7; x++) {
+    const ch = rows[y][x];
+    if (ch === ".") continue;
+    ctx.fillStyle = ch === "w" ? "#ffffff" : col; ctx.fillRect(x0 + x * sc, y0 + y * sc, sc, sc);
+  }
+}
+function prBox(x, y, w, h, fill, edge) {
+  ctx.fillStyle = edge; ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = fill; ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
+}
+const prIn = (q, b) => q.x >= b.x && q.x < b.x + b.w && q.y >= b.y && q.y < b.y + b.h;
+
+// ----- saved progress -----
+let prBankN = 0, prShop = null, prRankXP = 0, prBest = 0;
+function prLoad() {
+  try { const n = Number(localStorage.getItem(PR_BANK_KEY)); prBankN = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0; } catch (e) { prBankN = 0; }
+  prShop = { r: {}, own: [], eq: [], s1: PROG.slot1[0].id, s2: PROG.slot2[0].id, warp: 0 };
+  let refund = false;
+  try {
+    const s = JSON.parse(localStorage.getItem(PR_SHOP_KEY) || "{}");
+    if (s && typeof s === "object") {
+      for (const t of PROG.tracks) {
+        const had = (s.r && s.r[t.id]) | 0;
+        if (t.life && had > t.max) { for (let k = t.max; k < Math.min(had, PR_LIFE_REFUND.length); k++) prBankN += PR_LIFE_REFUND[k]; refund = true; }
+        prShop.r[t.id] = clamp(had, 0, t.max);
+      }
+      const ids = PROG.charms.map(c => c.id);
+      if (Array.isArray(s.own)) prShop.own = s.own.filter(id => ids.includes(id));
+      if (Array.isArray(s.eq)) prShop.eq = s.eq.filter(id => prShop.own.includes(id)).slice(0, 2);
+      if (PROG.slot1.some(a => a.id === s.s1)) prShop.s1 = s.s1;
+      if (PROG.slot2.some(a => a.id === s.s2)) prShop.s2 = s.s2;
+      prShop.warp = clamp(s.warp | 0, 0, PROG.warp.length);
+    }
+  } catch (e) {}
+  try { const r = JSON.parse(localStorage.getItem(PR_RANK_KEY) || "{}"); prRankXP = r && Number.isFinite(r.xp) ? Math.max(0, Math.floor(r.xp)) : 0; prBest = r && Number.isFinite(r.best) ? Math.max(0, r.best | 0) : 0; } catch (e) {}
+  if (refund) prSave();
+}
+function prSave() {
+  try { localStorage.setItem(PR_BANK_KEY, String(prBankN)); } catch (e) {}
+  try { localStorage.setItem(PR_SHOP_KEY, JSON.stringify(prShop)); } catch (e) {}
+  try { localStorage.setItem(PR_RANK_KEY, JSON.stringify({ xp: Math.floor(prRankXP), best: prBest })); } catch (e) {}
+  if (typeof psSoon === "function") psSoon();
+}
+prLoad();
+
+// ==== shared/shop-sync.js: the same in every file that has it. Edit shared/shop-sync.js, then run: node tools/sync-shared.js ====
+// ---------- synced shop progress (same block in the RPG games, the hub and the save editor) ----------
+// Shop progress (currency, upgrades, charms, loadout, rank XP) follows the profile to
+// every linked device through the world board (POST /progress). Merge rule:
+// - each device (each browser storage) keeps its own running total of currency gained
+//   minus spent and of rank XP earned; the board adds every device's totals together.
+// - bought items ("L.<track>.<level>", "C.<charm>") are one shared list: upgrades never
+//   go down, and an item bought on two devices before they synced is paid for once.
+// - balance = all devices' totals - the price of every item on the list. It never shows
+//   below 0: a double spend made offline is paid back from the next currency earned.
+// - loadout (equipped charms, slots, warp start) follows the newest change; best wave = highest.
+// - the save editor's edits overwrite everything (a new epoch every device adopts).
+// Local keys stay as they are (arcade.<id>.bank/.shop/.rank, or .embers/.forge for
+// Lantern Lair); arcade.<id>.sync remembers what was last synced, arcade.device names this storage.
+const PS_GAMES = {                                 // RPG games and any fixed upgrade caps
+  "dusk-defender": { caps: { life: 1 } }, "spore-storm": { caps: { life: 1, wings: 1 } }, "vortex-vanguard": { caps: { life: 1 } },
+  "meteor-mayhem": { caps: { life: 1 } }, "prism-pounder": { caps: { life: 3 } }, "lantern-lair": { forge: true },
+};
+const PS_SET_SHOP = ["eq", "s1", "s2", "warp"], PS_SET_FORGE = ["s1", "s2"], PS_ID = /^[a-z0-9_]{1,24}$/;
+var psApplying = false;
+const psBusy = {}, psAgain = {};
+function psGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function psPut(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+function psObj(k) { try { const v = JSON.parse(psGet(k)); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch (e) { return {}; } }
+const psInt = v => { const n = Math.floor(Number(v)); return Number.isFinite(n) ? n : 0; };
+const psSum = items => Object.keys(items).reduce((n, k) => n + psInt(items[k]), 0);
+function psDevice() {
+  let d = psGet("arcade.device");
+  if (!d || !/^[a-z0-9]{8,24}$/.test(d)) { d = (Date.now().toString(36) + Math.random().toString(36).slice(2, 12)).slice(0, 20); psPut("arcade.device", d); }
+  return d;
+}
+const psCap = (id, rec, t) => { const c = Object.assign({}, (PS_GAMES[id] || {}).caps, rec.max); return c[t] != null ? psInt(c[t]) : 20; };
+// this storage's progress for one game: { bank, items: {item: price}, set, xp, best }
+function psRead(id, rec) {
+  const forge = !!PS_GAMES[id].forge, K = t => "arcade." + id + "." + t, cost = rec.cost || {};
+  const v = { bank: Math.max(0, psInt(psGet(K(forge ? "embers" : "bank")))), items: {}, set: {}, xp: 0, best: 0 };
+  const lv = (t, n) => {
+    if (!PS_ID.test(t)) return;
+    n = Math.min(Math.max(0, psInt(n)), psCap(id, rec, t));
+    for (let i = 1; i <= n; i++) v.items["L." + t + "." + i] = Math.max(0, psInt(((cost.L || {})[t] || [])[i - 1]));
+  };
+  if (forge) {
+    const f = psObj(K("forge"));
+    for (const t in f) if (typeof f[t] === "number") lv(t, f[t]);
+    for (const k of PS_SET_FORGE) if (f[k] != null) v.set[k] = f[k];
+  } else {
+    const s = psObj(K("shop")), r = s.r && typeof s.r === "object" ? s.r : {};
+    for (const t in r) lv(t, r[t]);
+    if (Array.isArray(s.own)) for (const c of s.own) if (PS_ID.test(c)) v.items["C." + c] = Math.max(0, psInt((cost.C || {})[c]));
+    for (const k of PS_SET_SHOP) if (s[k] != null) v.set[k] = s[k];
+  }
+  const rk = psObj(K("rank"));
+  v.xp = Math.max(0, psInt(rk.xp)); v.best = Math.max(0, psInt(rk.best));
+  return v;
+}
+// write merged progress back to this storage's keys (other fields in them are kept)
+function psWrite(id, rec, v) {
+  const forge = !!PS_GAMES[id].forge, K = t => "arcade." + id + "." + t;
+  const lv = {}, own = [];
+  for (const it in v.items) {
+    const m = /^L\.([a-z0-9_]+)\.(\d+)$/.exec(it);
+    if (m) lv[m[1]] = Math.min(Math.max(lv[m[1]] | 0, +m[2]), psCap(id, rec, m[1]));
+    else if (it.startsWith("C.")) own.push(it.slice(2));
+  }
+  psPut(K(forge ? "embers" : "bank"), String(Math.max(0, psInt(v.bank))));
+  if (forge) {
+    const f = psObj(K("forge"));
+    for (const t in f) if (typeof f[t] === "number") f[t] = 0;
+    Object.assign(f, lv, v.set);
+    psPut(K("forge"), JSON.stringify(f));
+  } else {
+    const s = psObj(K("shop")), r = s.r && typeof s.r === "object" ? s.r : {};
+    for (const t in r) r[t] = 0;
+    Object.assign(r, lv);
+    s.r = r; s.own = own;
+    Object.assign(s, v.set);
+    if (Array.isArray(s.eq)) s.eq = s.eq.filter(c => own.includes(c));
+    psPut(K("shop"), JSON.stringify(s));
+  }
+  const rk = psObj(K("rank"));
+  rk.xp = Math.max(0, psInt(v.xp));
+  if (!forge || rk.best != null) rk.best = Math.max(0, psInt(v.best));
+  psPut(K("rank"), JSON.stringify(rk));
+}
+const psFromState = st => ({ bank: psInt(st.E) - psSum(st.items || {}), items: st.items || {}, set: st.set || {}, xp: psInt(st.X), best: psInt(st.best) });
+async function psCall(body) {
+  const ctl = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = setTimeout(() => ctl && ctl.abort(), 9000);
+  try {
+    const r = await fetch(LEADERBOARD_URL.replace(/\/+$/, "") + "/progress", { method: "POST", cache: "no-store",
+      headers: { "Content-Type": "text/plain" }, body: JSON.stringify(body), signal: ctl ? ctl.signal : undefined });
+    return r.status === 200 ? await r.json() : null;
+  } catch (e) { return null; } finally { clearTimeout(timer); }
+}
+// Sync one game. opts: flush() saves the game's memory to storage, reload() reads it
+// back, cost = { L: {track: [prices]}, C: {charm: price} }, max = {track: top level}
+// (games pass these so the hub knows prices too), adopt (save editor: take the board's
+// copy over this storage's old one), reset (save editor: overwrite everyone's copy).
+async function psSync(id, opts = {}) {
+  if (!LEADERBOARD_URL || !PS_GAMES[id]) return false;
+  const prof = psObj("arcade.profile");
+  if (!prof.id || !prof.key) return false;
+  if (psBusy[id]) { psAgain[id] = opts; return false; }
+  psBusy[id] = true;
+  let ok = false;
+  try {
+    for (let n = 0; n < 3; n++) {
+      ok = await psRun(id, opts, prof);
+      if (ok !== "again" && !psAgain[id]) break;
+      if (psAgain[id]) { opts = Object.assign({}, opts, psAgain[id]); psAgain[id] = null; }
+    }
+  } catch (e) { ok = false; }
+  psBusy[id] = false;
+  return ok === true;
+}
+function psFlush(opts) { if (opts.flush) { psApplying = true; try { opts.flush(); } catch (e) {} psApplying = false; } }
+async function psRun(id, opts, prof) {
+  const RK = "arcade." + id + ".sync";
+  psFlush(opts);
+  const rec = psObj(RK);
+  if (opts.cost) rec.cost = opts.cost;
+  if (opts.max) rec.max = opts.max;
+  const cur = psRead(id, rec), snap = rec.snap && rec.snap.items ? rec.snap : null;
+  const base = { pid: prof.id, key: prof.key, game: id, dev: psDevice() };
+  const save = () => psPut(RK, JSON.stringify(rec));
+  // adopt: whatever this storage holds was never synced, so take the board's copy if it has one
+  if (opts.adopt && !snap && !opts.reset) {
+    const p = await psCall(Object.assign({ peek: 1 }, base));
+    if (!p || !p.state) return false;
+    if (p.state.devs > 0) return psApply(id, opts, rec, RK, cur, p.state, { ep: p.state.ep, e: 0, x: 0, q: 0, pend: {}, setT: 0 });
+  }
+  if (opts.reset) {
+    const e = cur.bank + psSum(cur.items);
+    const q = Math.max(psInt(rec.q) + 1, Date.now());
+    const r = await psCall(Object.assign({ reset: 1, q, e, x: cur.xp, items: cur.items, set: cur.set, setT: Date.now(), best: cur.best }, base));
+    if (!r || !r.state) return false;
+    return psApply(id, opts, rec, RK, cur, r.state, { ep: r.state.ep, e, x: cur.xp, q, pend: {}, setT: Date.now() });
+  }
+  // what changed here since the last sync: count it once, into this device's totals
+  const fresh = Object.keys(cur.items).filter(it => !snap || !(it in snap.items));
+  const dE = cur.bank - (snap ? snap.bank : 0) + fresh.reduce((n, it) => n + cur.items[it], 0);
+  const dX = cur.xp - (snap ? snap.xp : 0);
+  rec.e = psInt(rec.e) + dE; rec.x = psInt(rec.x) + dX;
+  rec.pend = Object.assign({}, rec.pend);
+  for (const it of fresh) rec.pend[it] = cur.items[it];
+  if (!snap) rec.setT = 1;                         // a first sync never overrides another device's loadout
+  else if (JSON.stringify(cur.set) !== JSON.stringify(snap.set)) rec.setT = Date.now();
+  rec.q = Math.max(psInt(rec.q) + 1, Date.now());
+  rec.snap = cur; rec.ep = psInt(rec.ep);
+  save();
+  const send = () => psCall(Object.assign({ ep: rec.ep, q: rec.q, e: rec.e, x: rec.x, items: rec.pend, set: cur.set, setT: psInt(rec.setT), best: cur.best }, base));
+  let r = await send();
+  if (r && r.stale && r.state) {                   // the save editor reset this game: keep only the newest changes
+    rec.ep = psInt(r.state.ep); rec.e = dE; rec.x = dX; rec.q = Math.max(rec.q + 1, Date.now());
+    rec.pend = {}; for (const it of fresh) rec.pend[it] = cur.items[it];
+    save();
+    r = await send();
+  }
+  if (!r || !r.state || r.stale) return false;
+  rec.pend = {};
+  return psApply(id, opts, rec, RK, cur, r.state, null);
+}
+function psApply(id, opts, rec, RK, cur, st, patch) {
+  psFlush(opts);
+  const now = psRead(id, rec);
+  if (JSON.stringify(now) !== JSON.stringify(cur)) { if (patch) return "again"; psPut(RK, JSON.stringify(rec)); return "again"; }
+  if (patch) Object.assign(rec, patch);
+  psWrite(id, rec, psFromState(st));
+  rec.snap = psRead(id, rec);
+  psPut(RK, JSON.stringify(rec));
+  if (opts.reload) { psApplying = true; try { opts.reload(); } catch (e) {} psApplying = false; }
+  return true;
+}
+// ==== end of shared/shop-sync.js ====
+// this game's hooks: pull on load, when the shop opens and when the app comes back; push after saves
+const psOpts = () => ({ flush: prSave, reload: prLoad,
+  cost: { L: Object.fromEntries(PROG.tracks.map(t => [t.id, t.cost || (t.life ? PR_LIFE_COST : PR_COST)])), C: Object.fromEntries(PROG.charms.map(c => [c.id, c.cost])) },
+  max: Object.fromEntries(PROG.tracks.map(t => [t.id, t.max])) });
+var psTimer = 0;
+function psSoon(ms = 4000) { if (psApplying) return; clearTimeout(psTimer); psTimer = setTimeout(() => { psTimer = 0; psSync(GAME_ID, psOpts()); }, ms); }
+document.addEventListener("visibilitychange", () => psSoon(document.hidden ? 0 : 300));
+psSoon(600);
+function prRankInfo(xp = prRankXP) {                  // { rank, into, need }
+  let r = 1, left = xp;
+  while (left >= PR_RANK_BASE + PR_RANK_STEP * r) { left -= PR_RANK_BASE + PR_RANK_STEP * r; r++; }
+  return { rank: r, into: left, need: PR_RANK_BASE + PR_RANK_STEP * r };
+}
+const prRank = () => prRankInfo().rank;
+function prUnlocks() {
+  const u = [{ rank: PR_CHARM_RANK, text: "CHARMS FOR SALE" }];
+  PROG.warp.forEach(w => u.push({ rank: w.rank, text: "WARP START: " + PROG.unit + " " + w.wave }));
+  u.push({ rank: PR_BOON_RANK, text: "2 NEW BOON CARDS" }, { rank: PR_ALT1_RANK, text: PROG.slot1[1].name + " (SLOT 1)" },
+    { rank: PR_SOCKET2_RANK, text: "SECOND CHARM SOCKET" }, { rank: PR_ALT2_RANK, text: PROG.slot2[1].name + " (SLOT 2)" });
+  return u.sort((a, b) => a.rank - b.rank);
+}
+const prNextUnlock = () => prUnlocks().find(u => u.rank > prRank());
+// what the game reads
+const tr = id => (prShop.r[id] | 0);                          // shop rank of a track
+const ch = id => prRun.charms.includes(id);                   // charm equipped for this run
+const bl = id => (prRun.boons[id] | 0);                       // boon level this run
+const prSlot = n => n === 1 ? prRun.s1 : prRun.s2;            // the ability in slot 1 or 2
+const prSockets = () => prRank() >= PR_SOCKET2_RANK ? 2 : 1;
+const prAllMaxed = () => PROG.tracks.every(t => tr(t.id) >= t.max);
+
+// ----- this run -----
+let prRun = { boons: {}, charms: [], s1: "", s2: "", feat: 0, banked: 0, bonus: 0, xp: 0, level: 1, lvXP: 0, pending: 0, rerolls: 1, lvFlash: 0 };
+let prChoice = null, prShopOpen = false, prSel = -1, prMsg = "", prMsg2 = "", prMsgT = 0, prResuming = false, prLastGain = 0;
+const prLvNeed = lv => 10 + 6 * lv + lv * lv;
+// call from startGame (after the game has reset itself). Returns the warp entry, or null.
+function prStart() {
+  prRun = { boons: {}, charms: prShop.eq.slice(0, prSockets()), s1: prShop.s1, s2: prShop.s2, feat: 0, banked: 0, bonus: 0, xp: 0, level: 1, lvXP: 0, pending: 0, rerolls: 1, lvFlash: 0 };
+  if (prRank() < PR_ALT1_RANK) prRun.s1 = PROG.slot1[0].id;
+  if (prRank() < PR_ALT2_RANK) prRun.s2 = PROG.slot2[0].id;
+  prChoice = null; prShopOpen = false; prLastGain = 0;
+  if (prResuming) { prResuming = false; return null; }
+  const w = prShop.warp > 0 ? PROG.warp[prShop.warp - 1] : null;
+  if (!w || !prWarpOpen(w)) return null;
+  prRun.bonus = w.bonus; prRun.pending = 1;            // one free boon card before the first wave
+  return w;
+}
+const prWarpOpen = w => prRank() >= w.rank && prBest >= w.best;
+// a kill (or anything that gives XP): fills the run level and the permanent rank
+function prXP(n) {
+  if (state === "title" || n <= 0) return;
+  prRun.xp += n; prRankXP += n; prRun.lvXP += n;
+  while (prRun.lvXP >= prLvNeed(prRun.level)) {
+    prRun.lvXP -= prLvNeed(prRun.level); prRun.level++; prRun.pending++; prRun.lvFlash = 2;
+    menuBeep(1320, 0.08);
+  }
+}
+const prFeat = n => { if (state !== "title") prRun.feat += n; };
+const prEarned = () => Math.max(0, Math.floor(Math.max(0, score - prRun.bonus) / PROG.div)) + prRun.feat;
+// bank what this run has earned so far; returns how much was new
+function prBank() {
+  const d = prEarned() - prRun.banked;
+  if (d > 0) { prBankN += d; prRun.banked += d; }
+  if (PROG.ach) {
+    if (PROG.tracks.some(t => tr(t.id) > 0)) unlock(PROG.ach.first);
+    if (prAllMaxed()) unlock(PROG.ach.max);
+  }
+  prSave();
+  prLastGain = Math.max(0, d);
+  return Math.max(0, d);
+}
+function prWaveReached(w) { if (w > prBest) { prBest = w; prSave(); } }
+function prGameOver(w) { prWaveReached(w); prBank(); prLastGain = prRun.banked; statCoins(prRun.banked); }
+// the shop loadout a run starts with, for run stats
+function prStatLoadout(warp) {
+  const nm = (list, id) => ((list || []).find(a => a.id === id) || { name: id }).name;
+  return ["SLOT 1 " + nm(PROG.slot1, prRun.s1), "SLOT 2 " + nm(PROG.slot2, prRun.s2),
+    ...prRun.charms.map(id => "CHARM " + nm(PROG.charms, id)),
+    ...PROG.tracks.filter(t => tr(t.id) > 0).map(t => t.name + " " + tr(t.id)),
+    ...(warp ? ["WARP " + warp.wave] : []), "RANK " + prRank()];
+}
+// between waves: true while boon cards are open (the game waits)
+function prCardsBlock() {
+  if (prChoice) return true;
+  if (prRun.pending > 0) { prOpenCards(); return !!prChoice; }
+  return false;
+}
+function prRoll() {
+  const pool = PROG.boons.filter(b => bl(b.id) < b.max && (!b.rank || prRank() >= b.rank) && (!b.ok || b.ok()));
+  const out = [];
+  while (out.length < 3 && pool.length) {
+    let tot = 0; for (const b of pool) tot += PR_RARITY[b.rar].w;
+    let r = Math.random() * tot, k = 0;
+    for (; k < pool.length - 1; k++) { r -= PR_RARITY[pool[k].rar].w; if (r < 0) break; }
+    out.push(pool.splice(k, 1)[0]);
+  }
+  return out;
+}
+function prOpenCards() {
+  const cards = prRoll();
+  if (!cards.length) { prRun.pending = 0; prChoice = null; return; }
+  prChoice = { cards, t: 0, sel: 0 }; menuBeep(660, 0.1); menuBeep(990, 0.1);
+}
+function prPick(i) {
+  if (!prChoice || prChoice.t < 0.4 || !prChoice.cards[i]) return;
+  const b = prChoice.cards[i];
+  prRun.boons[b.id] = bl(b.id) + 1;
+  if (b.take) b.take();
+  statPick("boon", b.name);
+  menuBeep(1180, 0.12);
+  prRun.pending--; prChoice = null;
+  if (prRun.pending > 0) prOpenCards();
+}
+function prReroll() {
+  if (!prChoice || prRun.rerolls <= 0 || prChoice.t < 0.4) { menuBeep(160, 0.1); return; }
+  prRun.rerolls--; prChoice.cards = prRoll(); prChoice.t = 0.3; menuBeep(880);
+}
+function prUpdate(dt) {
+  if (prChoice) prChoice.t += dt;
+  if (prMsgT > 0) prMsgT -= dt;
+  if (prRun.lvFlash > 0) prRun.lvFlash -= dt;
+}
+// mid-run save and resume
+const prSaveRun = () => ({ b: prRun.boons, c: prRun.charms, s1: prRun.s1, s2: prRun.s2, f: prRun.feat, k: prRun.banked, o: prRun.bonus, x: prRun.xp, l: prRun.level, v: prRun.lvXP, p: prRun.pending, r: prRun.rerolls });
+function prLoadRun(d) {
+  if (!d || typeof d !== "object") return;
+  const ids = PROG.boons.map(b => b.id);
+  if (d.b && typeof d.b === "object") for (const k of Object.keys(d.b)) if (ids.includes(k)) prRun.boons[k] = clamp(d.b[k] | 0, 0, 9);
+  if (Array.isArray(d.c)) prRun.charms = d.c.filter(id => PROG.charms.some(c => c.id === id)).slice(0, 2);
+  if (PROG.slot1.some(a => a.id === d.s1)) prRun.s1 = d.s1;
+  if (PROG.slot2.some(a => a.id === d.s2)) prRun.s2 = d.s2;
+  prRun.feat = Math.max(0, d.f | 0); prRun.banked = Math.max(0, d.k | 0); prRun.bonus = Math.max(0, d.o | 0);
+  prRun.xp = Math.max(0, +d.x || 0); prRun.level = Math.max(1, d.l | 0); prRun.lvXP = Math.max(0, +d.v || 0);
+  prRun.pending = clamp(d.p | 0, 0, 9); prRun.rerolls = clamp(d.r | 0, 0, 9);
+}
+
+// ----- the shop screen (opened from the title or game-over screen) -----
+const PR_ROW = i => ({ x: 6, y: 38 + i * 19, w: 228, h: 17 });
+const PR_CHARM = i => ({ x: 6 + i * 38, y: 162, w: 36, h: 20 });
+const PR_LOAD = i => ({ x: 6 + i * 58, y: 206, w: 54, h: 15 });
+const PR_BACK = { x: 6, y: 230, w: 64, h: 16 }, PR_GO = { x: 170, y: 230, w: 64, h: 16 }, PR_WARP = { x: 74, y: 230, w: 92, h: 16 };
+const PR_T_SHOP = { x: 6, y: 241, w: 112, h: 13 }, PR_T_WARP = { x: 122, y: 241, w: 112, h: 13 };
+const prLoadout = () => [PROG.slot1[0], PROG.slot1[1], PROG.slot2[0], PROG.slot2[1]].map((a, i) => ({ a, slot: i < 2 ? "s1" : "s2", rank: i % 2 ? (i < 2 ? PR_ALT1_RANK : PR_ALT2_RANK) : 1 }));
+const prWarpOpenCount = () => PROG.warp.filter(prWarpOpen).length;
+function prSay(a, b, t = 1.6) { prMsg = a; prMsg2 = b || ""; prMsgT = t; }
+function prCost(t) { const r = tr(t.id); return r >= t.max ? 0 : (t.life ? PR_LIFE_COST : PR_COST)[r]; }
+function prBuyTrack(i) {
+  const t = PROG.tracks[i], r = tr(t.id);
+  if (r >= t.max) { prSay("MAXED", t.name); menuBeep(160, 0.1); return; }
+  const cost = prCost(t);
+  if (prBankN < cost) { prSay("NOT ENOUGH " + PROG.cur, "NEED " + cost); menuBeep(160, 0.1); return; }
+  prBankN -= cost; prShop.r[t.id] = r + 1; prSave();
+  prSay(t.name + " RANK " + (r + 1), t.desc); menuBeep(988, 0.08); menuBeep(1318, 0.12);
+}
+function prTapCharm(i) {
+  const c = PROG.charms[i];
+  if (prSel !== 100 + i) { prSel = 100 + i; prSay(c.name + (prShop.own.includes(c.id) ? "" : "   " + c.cost), c.desc, 4); menuBeep(660); return; }
+  if (prRank() < PR_CHARM_RANK) { prSay("CHARMS UNLOCK AT RANK " + PR_CHARM_RANK); menuBeep(160, 0.1); return; }
+  if (!prShop.own.includes(c.id)) {
+    if (prBankN < c.cost) { prSay("NOT ENOUGH " + PROG.cur, "NEED " + c.cost); menuBeep(160, 0.1); return; }
+    prBankN -= c.cost; prShop.own.push(c.id); menuBeep(988, 0.08); menuBeep(1318, 0.12);
+  }
+  if (prShop.eq.includes(c.id)) { prShop.eq = prShop.eq.filter(id => id !== c.id); prSay(c.name + " OFF"); }
+  else { prShop.eq.push(c.id); while (prShop.eq.length > prSockets()) prShop.eq.shift(); prSay(c.name + " EQUIPPED", c.desc, 3); menuBeep(1180); }
+  prSave();
+}
+function prTapLoad(i) {
+  const L = prLoadout()[i];
+  if (prRank() < L.rank) { prSay("UNLOCKS AT RANK " + L.rank, L.a.desc, 3); menuBeep(160, 0.1); return; }
+  prShop[L.slot] = L.a.id; prSave(); prSay(L.a.name, L.a.desc, 3); menuBeep(880);
+}
+function prCycleWarp() {
+  const opts = [0].concat(PROG.warp.map((w, i) => prWarpOpen(w) ? i + 1 : -1).filter(i => i > 0));
+  if (opts.length < 2) { const w = PROG.warp[0]; prSay("WARP START UNLOCKS AT RANK " + w.rank, "AND A BEST " + PROG.unit + " OF " + w.best); menuBeep(160, 0.1); return; }
+  const k = opts.indexOf(prShop.warp);
+  prShop.warp = opts[(k + 1) % opts.length]; prSave(); menuBeep(880);
+  const w = PROG.warp[prShop.warp - 1];
+  prSay(w ? "START AT " + PROG.unit + " " + w.wave : "START AT " + PROG.unit + " 1", w ? "+" + w.bonus + " POINTS AND A BOON CARD" : "");
+}
+const prWarpLabel = () => { const w = prShop.warp > 0 && prWarpOpen(PROG.warp[prShop.warp - 1]) ? PROG.warp[prShop.warp - 1] : null; return PROG.unit + " " + (w ? w.wave : 1); };
+function prOpenShop() { psSoon(0); prShopOpen = true; prSel = -1; prMsgT = 0; state = "title"; menuBeep(880); if (PROG.onShop) PROG.onShop(); }
+// taps on the game screen. Returns true when the progress screens used it.
+function prTap(q, ready) {
+  const on = q.x >= 0 && q.x < W && q.y >= 0 && q.y < H;
+  if (prChoice) {
+    if (!on) return true;
+    for (let i = 0; i < prChoice.cards.length; i++) if (prIn(q, PR_CARD(i))) { prChoice.sel = i; prPick(i); return true; }
+    if (prIn(q, PR_REROLL)) prReroll();
+    return true;
+  }
+  if (state === "title" && prShopOpen) {
+    if (!on) return true;
+    for (let i = 0; i < PROG.tracks.length; i++) if (prIn(q, PR_ROW(i))) {
+      if (prSel === i) prBuyTrack(i); else { prSel = i; prSay("TAP AGAIN TO BUY", PROG.tracks[i].name + ": " + PROG.tracks[i].desc, 3); menuBeep(660); }
+      return true;
+    }
+    for (let i = 0; i < PROG.charms.length; i++) if (prIn(q, PR_CHARM(i))) { prTapCharm(i); return true; }
+    for (let i = 0; i < 4; i++) if (prIn(q, PR_LOAD(i))) { prTapLoad(i); return true; }
+    if (prIn(q, PR_WARP)) { prCycleWarp(); return true; }
+    if (prIn(q, PR_BACK)) { prShopOpen = false; menuBeep(660); return true; }
+    if (prIn(q, PR_GO)) { prShopOpen = false; startGame(); return true; }
+    return true;
+  }
+  if ((state === "title" || state === "gameover") && ready && on) {
+    if (prIn(q, PR_T_SHOP)) { prOpenShop(); return true; }
+    if (prIn(q, PR_T_WARP)) { prCycleWarp(); return true; }
+  }
+  return false;
+}
+// keys: S opens the shop; in the shop arrows pick, Enter buys, Escape goes back. 1-3 pick a card, R rerolls.
+function prKey(e, ready) {
+  if (prChoice) {
+    const n = { Digit1: 0, Digit2: 1, Digit3: 2 }[e.code];
+    if (n != null) { prChoice.t = Math.max(prChoice.t, 0.4); prPick(n); }
+    else if (e.code === "ArrowLeft" || e.code === "KeyA") prChoice.sel = (prChoice.sel + prChoice.cards.length - 1) % prChoice.cards.length;
+    else if (e.code === "ArrowRight" || e.code === "KeyD") prChoice.sel = (prChoice.sel + 1) % prChoice.cards.length;
+    else if (e.code === "Enter" || e.code === "Space") prPick(prChoice.sel);
+    else if (e.code === "KeyR") prReroll();
+    else return e.code !== "KeyM" && e.code !== "KeyP";
+    e.preventDefault(); return true;
+  }
+  if (state === "title" && prShopOpen) {
+    const rows = PROG.tracks.length;
+    if (e.code === "ArrowDown" || e.code === "KeyS") prSel = prSel < 0 ? 0 : (prSel + 1) % rows;
+    else if (e.code === "ArrowUp" || e.code === "KeyW") prSel = prSel < 0 ? 0 : (prSel + rows - 1) % rows;
+    else if (e.code === "Enter" && prSel >= 0 && prSel < rows) prBuyTrack(prSel);
+    else if (e.code === "Escape" || e.code === "Backspace") prShopOpen = false;
+    else if (e.code === "Space") { prShopOpen = false; startGame(); }
+    else return e.code !== "KeyM";
+    e.preventDefault(); return true;
+  }
+  if ((state === "title" || state === "gameover") && ready && e.code === "KeyS") { prOpenShop(); return true; }
+  return false;
+}
+// canvas buttons get a haptic switch under them (see the game menu section)
+function gameHapRects() {
+  if (prChoice) return prChoice.cards.map((c, i) => PR_CARD(i)).concat([PR_REROLL]);
+  if (state === "title" && prShopOpen) return PROG.tracks.map((t, i) => PR_ROW(i)).concat(PROG.charms.map((c, i) => PR_CHARM(i)), [0, 1, 2, 3].map(PR_LOAD), [PR_BACK, PR_WARP, PR_GO]);
+  if (state === "title" || state === "gameover") return prWarpOpenCount() ? [PR_T_SHOP, PR_T_WARP] : [PR_T_SHOP];
+  return [];
+}
+
+// ----- drawing -----
+const PR_CARD = i => ({ x: 10 + i * 76, y: 62, w: 68, h: 128 });
+const PR_REROLL = { x: 70, y: 214, w: 100, h: 16 };
+function prCurIcon(x, y) { prIcon(PROG.curIcon, x + 3, y + 3, PROG.curCol); }
+// the small LV readout and XP bar during play, at PROG.lvAt
+function prDrawLv() {
+  const a = PROG.lvAt; if (!a) return;
+  const blink = prRun.pending > 0 && Math.floor(time * 4) % 2;
+  text("LV" + prRun.level + (prRun.pending > 0 ? "+" : ""), a.x, a.y, blink ? "#ffffff" : PROG.lvCol || "#9cf27a");
+  ctx.fillStyle = "#333333"; ctx.fillRect(a.x + 20, a.y + 1, 18, 3);
+  ctx.fillStyle = PROG.lvCol || "#9cf27a"; ctx.fillRect(a.x + 20, a.y + 1, Math.round(18 * clamp(prRun.lvXP / prLvNeed(prRun.level), 0, 1)), 3);
+}
+function prDrawCards() {
+  ctx.fillStyle = "rgba(0,0,0,0.72)"; ctx.fillRect(0, 8, W, 248);
+  text("LEVEL UP!", W / 2, 22, PROG.lvCol || "#9cf27a", 3, "center");
+  text("LV " + prRun.level + "   PICK A BOON", W / 2, 46, "#ffffff", 1, "center");
+  prChoice.cards.forEach((b, i) => {
+    const c = PR_CARD(i), rar = PR_RARITY[b.rar], sel = prChoice.sel === i;
+    prBox(c.x, c.y, c.w, c.h, "#14141c", sel ? "#ffd23f" : rar.col);
+    ctx.fillStyle = rar.col; ctx.fillRect(c.x + 2, c.y + 2, c.w - 4, 9);
+    text(rar.name, c.x + c.w / 2, c.y + 4, "#000000", 1, "center");
+    ctx.fillStyle = "#08080c"; ctx.fillRect(c.x + 14, c.y + 18, 40, 40);
+    prIcon(b.icon, c.x + c.w / 2, c.y + 38, b.col || rar.col, 4);
+    text(b.name, c.x + c.w / 2, c.y + 66, "#ffffff", 1, "center");
+    b.lines.forEach((l, j) => text(l, c.x + c.w / 2, c.y + 78 + j * 8, "#c8c0d8", 1, "center"));
+    const lv = bl(b.id);
+    text(lv ? "LV " + lv + " > " + (lv + 1) : "NEW", c.x + c.w / 2, c.y + 104, lv ? "#ffd23f" : rar.col, 1, "center");
+    text(String(i + 1), c.x + c.w / 2, c.y + 116, "#666666", 1, "center");
+  });
+  text("TAP A CARD", W / 2, 200, "#ffd23f", 1, "center");
+  prBox(PR_REROLL.x, PR_REROLL.y, PR_REROLL.w, PR_REROLL.h, prRun.rerolls > 0 ? "#22222e" : "#111116", prRun.rerolls > 0 ? "#8888aa" : "#333333");
+  text("REROLL  X" + prRun.rerolls, W / 2, PR_REROLL.y + 6, prRun.rerolls > 0 ? "#ffffff" : "#666666", 1, "center");
+}
+function prDrawShop() {
+  ctx.fillStyle = "rgba(4,4,10,0.94)"; ctx.fillRect(2, 9, W - 4, 245);
+  text(PROG.shop, W / 2, 12, PROG.curCol, 1, "center");
+  const ri = prRankInfo();
+  text(PROG.rankName + " " + ri.rank, 8, 21, PROG.lvCol || "#9cf27a");
+  ctx.fillStyle = "#333"; ctx.fillRect(8, 28, 100, 3); ctx.fillStyle = PROG.lvCol || "#9cf27a"; ctx.fillRect(8, 28, Math.round(100 * ri.into / ri.need), 3);
+  const nu = prNextUnlock();
+  text(nu ? "NEXT AT " + nu.rank + ": " + nu.text : "EVERYTHING UNLOCKED", 112, 27, "#888888");
+  prCurIcon(176, 19); text(String(prBankN), 232, 20, PROG.curCol, 1, "right");
+  PROG.tracks.forEach((t, i) => {
+    const b = PR_ROW(i), r = tr(t.id), sel = prSel === i;
+    prBox(b.x, b.y, b.w, b.h, sel ? "#24203a" : "#12121a", sel ? "#ffd23f" : "#333344");
+    ctx.fillStyle = "#06060a"; ctx.fillRect(b.x + 2, b.y + 2, 13, 13); prIcon(t.icon, b.x + 8.5, b.y + 8.5, PROG.curCol);
+    text(t.name, b.x + 19, b.y + 3, "#ffffff"); text(t.desc, b.x + 19, b.y + 10, "#9a98b8");
+    for (let k = 0; k < t.max; k++) { ctx.fillStyle = k < r ? PROG.curCol : "#333344"; ctx.fillRect(b.x + 150 + k * 6, b.y + 6, 5, 5); }
+    if (r >= t.max) text("MAX", b.x + 225, b.y + 6, "#9cf27a", 1, "right");
+    else { const c = prCost(t); text(String(c), b.x + 225, b.y + 6, prBankN >= c ? PROG.curCol : "#666666", 1, "right"); }
+  });
+  const lockC = prRank() < PR_CHARM_RANK;
+  text("CHARMS" + (lockC ? "  RANK " + PR_CHARM_RANK : "  EQUIP " + prSockets()), 8, 154, "#c8c0d8");
+  PROG.charms.forEach((c, i) => {
+    const b = PR_CHARM(i), own = prShop.own.includes(c.id), eq = prShop.eq.includes(c.id), sel = prSel === 100 + i;
+    prBox(b.x, b.y, b.w, b.h, eq ? "#2a2410" : "#12121a", sel ? "#ffd23f" : eq ? PROG.curCol : "#333344");
+    prIcon(lockC ? "lock" : c.icon, b.x + 9, b.y + 10, lockC ? "#555555" : (own ? "#ffd23f" : "#8888aa"));
+    text(eq ? "ON" : own ? "OWN" : String(c.cost), b.x + 33, b.y + 8, eq ? PROG.curCol : own ? "#cccccc" : prBankN >= c.cost ? "#ffffff" : "#666666", 1, "right");
+  });
+  if (prMsgT > 0) { text(prMsg, W / 2, 186, "#ffd23f", 1, "center"); if (prMsg2) text(prMsg2, W / 2, 194, "#cccccc", 1, "center"); }
+  text("ABILITIES", 8, 199, "#c8c0d8");
+  prLoadout().forEach((L, i) => {
+    const b = PR_LOAD(i), lock = prRank() < L.rank, on = prShop[L.slot] === L.a.id;
+    prBox(b.x, b.y, b.w, b.h, lock ? "#0c0c10" : "#12121a", on && !lock ? "#ffd23f" : "#333344");
+    prIcon(lock ? "lock" : L.a.icon, b.x + 7, b.y + 7.5, lock ? "#555555" : PROG.curCol);
+    text(lock ? "RANK " + L.rank : L.a.name, b.x + 14, b.y + 5, lock ? "#666666" : "#ffffff");
+  });
+  prBox(PR_BACK.x, PR_BACK.y, PR_BACK.w, PR_BACK.h, "#12121a", "#666688");
+  text("BACK", PR_BACK.x + PR_BACK.w / 2, PR_BACK.y + 6, "#ffffff", 1, "center");
+  const wo = prWarpOpenCount() > 0;
+  prBox(PR_WARP.x, PR_WARP.y, PR_WARP.w, PR_WARP.h, "#12121a", wo ? "#666688" : "#333344");
+  text("START " + prWarpLabel(), PR_WARP.x + PR_WARP.w / 2, PR_WARP.y + 6, wo ? "#ffffff" : "#666666", 1, "center");
+  prBox(PR_GO.x, PR_GO.y, PR_GO.w, PR_GO.h, "#1e1a08", "#ffd23f");
+  text("PLAY", PR_GO.x + PR_GO.w / 2, PR_GO.y + 6, "#ffd23f", 1, "center");
+}
+// call at the end of the game's draw()
+function prDraw(ready) {
+  if (state === "play" || state === "dying") prDrawLv();
+  if (prChoice) { prDrawCards(); return; }
+  if (state === "title" && prShopOpen) { prDrawShop(); return; }
+  if ((state === "title" || state === "gameover") && ready) {
+    prBox(PR_T_SHOP.x, PR_T_SHOP.y, PR_T_SHOP.w, PR_T_SHOP.h, "#0c0c14", PROG.curCol);
+    prCurIcon(PR_T_SHOP.x + 4, PR_T_SHOP.y + 3);
+    text("SHOP " + prBankN, PR_T_SHOP.x + 62, PR_T_SHOP.y + 4, PROG.curCol, 1, "center");
+    if (prWarpOpenCount()) {
+      prBox(PR_T_WARP.x, PR_T_WARP.y, PR_T_WARP.w, PR_T_WARP.h, "#0c0c14", "#8888aa");
+      text("START " + prWarpLabel(), PR_T_WARP.x + PR_T_WARP.w / 2, PR_T_WARP.y + 4, "#ffffff", 1, "center");
+    } else text(PROG.rankName + " " + prRank(), PR_T_WARP.x + PR_T_WARP.w / 2, PR_T_WARP.y + 4, PROG.lvCol || "#9cf27a", 1, "center");
+    if (state === "gameover" && prRun.banked > 0 && PROG.goY) text("+" + prRun.banked + " " + PROG.cur, W / 2, PROG.goY, PROG.curCol, 1, "center");
+  }
+}
+
+// this game's extra shop icons
+Object.assign(PR_ICONS, {
+  ore: ["..###..", ".#w###.", "##w####", "#######", "####.##", ".#####.", "..###.."],
+  nova: ["#..#..#", ".#...#.", "...w...", "#.www.#", "...w...", ".#...#.", "#..#..#"],
+  orbit: ["..#....", ".#.....", "#..w..#", "#.www.#", "#..w..#", ".....#.", "....#.."],
+  gem: ["...w...", "..w##..", ".w####.", "w######", ".#####.", "..###..", "...#..."],
+  warp: ["#.....#", ".#.w.#.", "...w...", "#wwwww#", "...w...", ".#.w.#.", "#.....#"],
+  raider: [".......", "..###..", ".#####.", "##w#w##", "#######", "#.#.#.#", "......."],
+  anchor: ["...#...", "..#w#..", "...#...", "#######", "...#...", "#..#..#", ".#####."],
+});
+
 // ---------- game state ----------
 let state = "title", paused = false, time = 0;
-let score = 0, lives = 3, wave = 1, nextLife = EXTRA_LIFE_EVERY;
+let score = 0, lives = START_LIVES, wave = 1, nextLife = EXTRA_LIFE_EVERY;
 let scores = loadScores(), hi = scores[0] || 0, isBest = false;
 let ship = null, rocks = [], shots = [], eshots = [], enemy = null, gems = [];
 let particles = [], popups = [];
 let fireTimer = 0, warpTimer = 0, enemyTimer = 0;
-let clearing = false, clearTimer = 0, bannerText = "", bannerTimer = 0;
+let clearing = false, clearTimer = 0, bannerText = "", bannerText2 = "", bannerTimer = 0, curText = "";
 let dieTimer = 0, goTimer = 0, respawnWait = 0;
 let beatTimer = 0, beatFlip = false, thrustSnd = 0, enemySnd = 0;
 let ptr = null;                     // the steering finger: { id, ax, ay, x, y } in logical px
 let warpRequest = false;
 const keys = {};
 let stars = [];
+// abilities, weapon rank, orbiters and Flitters
+let rank = 0, cleanRun = 0, waveLost = false, lastUsed = false, ironUsed = false;
+let s1Charges = SLOT1_START, s1Kills = 0, nova = null, novaId = 0, seekers = [];
+let bumperT = 0, anchorT = 0, slot2Cd = 0;
+let orbiters = [], flitters = [], flitQ = 0, flitTimer = 0;
+let breakTimes = [], gemsGot = 0;
 
 const pal = () => PALETTES[(wave - 1) % PALETTES.length];
+// what weapon rank, the shop, charms and boons add (see "RPG progress")
+const fireGap = () => Math.max(0.09, RANK_FIRE_GAP[rank] * Math.pow(0.96, tr("coil")) * Math.pow(0.92, bl("rapid")));
+const shotLife = () => SHOT_LIFE * RANK_RANGE[rank] * (1 + 0.06 * tr("barrel") + 0.15 * bl("long"));
+const shotMax = () => RANK_SHOT_MAX[rank] + 2 * bl("barrel");
+const s1Need = () => NOVA_BREAKS - 5 * tr("core");
+const s1Max = () => SLOT1_MAX + bl("novac");
+const slot2Recharge = () => (prSlot(2) === "anchor" ? ANCHOR_RECHARGE : BUMPER_RECHARGE) - 2 * tr("batt");
+const gemChance = () => GEM_CHANCE * (1 + 0.5 * bl("gemluck"));
+const gemPoints = () => GEM_POINTS + 75 * bl("gemluck");
+const gemLife = () => ch("magnet") ? 10 : GEM_LIFE;
+const warpGap = () => ch("hop") ? 2 : WARP_COOLDOWN;
+const orbGap = () => ORBITER_GAP * Math.pow(0.92, tr("bay"));
+const runScore = () => Math.max(0, score - prRun.bonus);   // raiders sharpen with this run's points, not the warp bonus
+const canAct = () => state === "play" && ship && ship.alive && ship.warping <= 0 && !paused && !clearing && !prChoice;
 
 function makeStars() {
   stars = [];
@@ -670,20 +1399,29 @@ function updateShip(dt) {
   if (warpTimer > 0) warpTimer -= dt;
   if (s.warping > 0) {
     s.warping -= dt;
-    if (s.warping <= 0) { s.inv = Math.max(s.inv, 0.6); explode(s.x, s.y, pal().plHi, 14, 40); }
+    if (s.warping <= 0) { s.inv = Math.max(s.inv, ch("hop") ? 1 : 0.6); explode(s.x, s.y, pal().plHi, 14, 40); }
     return;
   }
   steer(dt);
   if (warpRequest && warpTimer <= 0) doWarp();
   warpRequest = false;
   fireTimer -= dt;
-  if (((ptr && ptr.fire) || cabFireHeld() || keys.Space) && fireTimer <= 0 && shots.length < SHOT_MAX) fire();
+  if (((ptr && ptr.fire) || cabFireHeld() || keys.Space) && fireTimer <= 0) fire();
 }
+// one volley: 1 shot (2 side by side from rank 2), plus a pair of angled side shots per Spread Shot level
 function fire() {
-  const s = ship;
-  fireTimer = FIRE_GAP;
-  shots.push({ x: wrapX(s.x + Math.sin(s.a) * 6), y: wrapY(s.y - Math.cos(s.a) * 6),
-    vx: s.vx + Math.sin(s.a) * SHOT_SPEED, vy: s.vy - Math.cos(s.a) * SHOT_SPEED, life: SHOT_LIFE });
+  const s = ship, twin = rank >= TWIN_RANK, spread = bl("spread");
+  const size = (twin ? 2 : 1) + 2 * spread;
+  if (shots.filter(x => !x.o).length + size > shotMax() * size) return;
+  fireTimer = fireGap();
+  const life = shotLife();
+  const add = (da, side) => {
+    const a = s.a + da, px = Math.cos(s.a) * side, py = Math.sin(s.a) * side;
+    shots.push({ x: wrapX(s.x + Math.sin(a) * 6 + px), y: wrapY(s.y - Math.cos(a) * 6 + py),
+      vx: s.vx + Math.sin(a) * SHOT_SPEED, vy: s.vy - Math.cos(a) * SHOT_SPEED, life });
+  };
+  if (twin) { add(0, -2); add(0, 2); } else add(0, 0);
+  for (let k = 1; k <= spread; k++) { add(0.21 * k, 0); add(-0.21 * k, 0); }
   sfx.shoot();
 }
 // Warp lands at the safest of a dozen random spots.
@@ -694,12 +1432,13 @@ function doWarp() {
     const x = rnd(16, W - 16), y = rnd(16, PH - 16);
     let d = 999;
     for (const r of rocks) d = Math.min(d, wdist(x, y, r.x, r.y) - ROCK_SIZES[r.size] / 2);
+    for (const f of flitters) d = Math.min(d, wdist(x, y, f.x, f.y) - 4);
     if (enemy) d = Math.min(d, wdist(x, y, enemy.x, enemy.y) - 10);
     if (d > bestD) { bestD = d; best = { x, y }; }
   }
   explode(s.x, s.y, pal().plHi, 14, 40);
   s.x = best.x; s.y = best.y; s.vx = s.vy = 0;
-  s.warping = 0.45; warpTimer = WARP_COOLDOWN;
+  s.warping = 0.45; warpTimer = warpGap();
   achCount("warps", 10, "warps"); statPower("warp");
   sfx.warp();
 }
@@ -711,8 +1450,9 @@ function makeRock(size, x, y, dirHint) {
   const a = dirHint != null ? dirHint + rnd(-0.9, 0.9) : Math.random() * Math.PI * 2;
   const v = rnd(lo, hi2) * boost;
   return { size, x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, seed: (Math.random() * 6) | 0,
-    spin: rnd(0, SPIN_FRAMES), spinV: rnd(-6, 6) * (size + 1) * 0.6 };
+    spin: rnd(0, SPIN_FRAMES), spinV: rnd(-6, 6) * (size + 1) * 0.6, nv: nova ? nova.id : 0, bump: 0 };
 }
+const flitFlocks = w => w < FLITTER_WAVE ? 0 : w >= 12 ? 3 : w >= 8 ? 2 : 1;
 function spawnWave() {
   rocks = [];
   const n = Math.min(START_ROCKS + wave - 1, MAX_ROCKS);
@@ -725,21 +1465,43 @@ function spawnWave() {
     rocks.push(makeRock(0, wrapX(x), wrapY(y)));
   }
   enemyTimer = enemyDelay();
-  bannerText = "WAVE " + wave; bannerTimer = 1.4;
+  flitQ = state === "title" ? 0 : flitFlocks(wave); flitTimer = rnd(FLITTER_GAP[0], FLITTER_GAP[1]);
+  bannerText = "WAVE " + wave; bannerText2 = ""; bannerTimer = 1.4;
 }
+// break meteor i into its two pieces (or crumble a small one); returns the new pieces
 function breakRock(i, hitVX, hitVY) {
   const r = rocks[i];
   rocks.splice(i, 1);
-  const p = pal();
+  const p = pal(), kids = [];
   explode(r.x, r.y, p.rock, 8 + (2 - r.size) * 6, 30 + r.size * 15);
   explode(r.x, r.y, p.rockHi, 4 + (2 - r.size) * 3, 20 + r.size * 10);
   if (r.size === 0) sfx.big(); else if (r.size === 1) sfx.mid(); else sfx.small();
   if (r.size < 2) {
     const dir = Math.atan2(r.vy + (hitVY || 0) * 0.08, r.vx + (hitVX || 0) * 0.08);
-    for (let k = 0; k < 2; k++) rocks.push(makeRock(r.size + 1, r.x, r.y, dir + (k ? 0.8 : -0.8)));
-  } else if (Math.random() < GEM_CHANCE) {
-    gems.push({ x: r.x, y: r.y, vx: r.vx * 0.3, vy: r.vy * 0.3, life: GEM_LIFE });
+    for (let k = 0; k < 2; k++) { const c = makeRock(r.size + 1, r.x, r.y, dir + (k ? 0.8 : -0.8)); rocks.push(c); kids.push(c); }
+  } else if (Math.random() < gemChance()) {
+    gems.push({ x: r.x, y: r.y, vx: r.vx * 0.3, vy: r.vy * 0.3, life: gemLife() });
   }
+  return kids;
+}
+// the player broke meteor i (with a shot, an orbiter, an ability or by ramming it): points, XP and charge
+function scoreBreak(i, vx, vy, how) {
+  const r = rocks[i], sz = r.size;
+  addScore(ROCK_POINTS[sz]); statKill(["big", "mid", "small"][sz] + " meteor"); prXP(1);
+  if (how !== "nova" && how !== "storm") chargeSlot1(1);   // an ability never charges itself
+  breakTimes.push(time); while (breakTimes.length && breakTimes[0] < time - SLIDE_SECS) breakTimes.shift();
+  if (breakTimes.length >= SLIDE_COUNT) unlock("slide");
+  const kids = breakRock(i, vx, vy);
+  if (how === "bump") for (const c of kids) c.bump = time + 0.4;
+  if (sz === 0 && bl("chain") && kids.length && Math.random() < CHAIN_CHANCE) {
+    const k = rocks.indexOf(kids[0]);
+    if (k >= 0) scoreBreak(k, 0, 0, how === "nova" ? "nova" : "chain");
+  }
+  if (sz === 2 && ch("shatter") && how !== "spark") {        // Shatter Shot charm: 4 sparks that break small pieces
+    for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + rnd(-0.3, 0.3);
+      shots.push({ x: r.x, y: r.y, vx: Math.cos(a) * 160, vy: Math.sin(a) * 160, life: 0.3, o: 1, sp: 1 }); }
+  }
+  return sz;
 }
 function updateRocks(dt) {
   for (const r of rocks) {
@@ -750,9 +1512,9 @@ function updateRocks(dt) {
 
 // ---------- raiders ----------
 // Manta: big, slow, fires in random directions. Needle: small, quick, aims at you.
-function enemyDelay() { return Math.max(7, 18 - wave * 1.2) + rnd(0, 6); }
+function enemyDelay() { return (Math.max(7, 18 - wave * 1.2) + rnd(0, 6)) * (ch("bait") ? 0.6 : 1); }
 function spawnEnemy() {
-  const needleOdds = clamp(0.1 + (wave - 1) * 0.1 + score / 40000, 0.1, 0.85);
+  const needleOdds = clamp(0.1 + (wave - 1) * 0.1 + runScore() / 40000, 0.1, 0.85);
   const kind = Math.random() < needleOdds ? "needle" : "manta";
   const left = Math.random() < 0.5;
   const spd = kind === "needle" ? 62 : 40;
@@ -782,7 +1544,7 @@ function updateEnemy(dt) {
     e.shoot = e.kind === "needle" ? rnd(0.7, 1.1) : rnd(1.0, 1.6);
     let a;
     if (e.kind === "needle") {
-      const err = Math.max(0.05, 0.45 - wave * 0.04 - score / 60000);
+      const err = Math.max(0.05, 0.45 - wave * 0.04 - runScore() / 60000);
       a = Math.atan2(wdy(ship.y - e.y), wdx(ship.x - e.x)) + rnd(-err, err);
     } else a = Math.random() * Math.PI * 2;
     eshots.push({ x: e.x, y: e.y, vx: Math.cos(a) * ENEMY_SHOT_SPEED, vy: Math.sin(a) * ENEMY_SHOT_SPEED, life: ENEMY_SHOT_LIFE });
@@ -796,17 +1558,196 @@ function updateEnemy(dt) {
   }
   if ((e.vx > 0 && e.x > W + 12) || (e.vx < 0 && e.x < -12)) { enemy = null; enemyTimer = enemyDelay(); }
 }
+const enemyOnScreen = () => enemy && enemy.x > -8 && enemy.x < W + 8;
 function killEnemy(byPlayer) {
   const e = enemy, p = pal();
   explode(e.x, e.y, e.kind === "needle" ? p.needle : p.manta, 22, 60);
   explode(e.x, e.y, "#ffffff", 8, 30);
   sfx.enemy();
   if (byPlayer) {
-    const pts = e.kind === "needle" ? NEEDLE_POINTS : MANTA_POINTS;
+    let pts = e.kind === "needle" ? (ch("bait") ? 1500 : NEEDLE_POINTS) : MANTA_POINTS;
+    if (bl("bounty")) { pts = Math.round(pts * 1.5); gems.push({ x: wrapX(e.x), y: wrapY(e.y), vx: 0, vy: 0, life: gemLife() }); }
     addScore(pts); popup(e.x, e.y - 6, pts); statKill(e.kind);
-    if (e.kind === "needle") unlock("needle");
+    if (e.kind === "needle") { unlock("needle"); prFeat(FEAT_NEEDLE); prXP(6); } else { prFeat(FEAT_MANTA); prXP(3); }
+    chargeSlot1(3);
   }
   enemy = null; enemyTimer = enemyDelay();
+}
+
+// ---------- Flitters (tiny one-hit moths of light, in flocks) ----------
+const FLIT_SAFE = 0.6;              // seconds after entering before a Flitter can hit or be hit (fairness rule)
+function spawnFlock() {
+  const n = Math.min(8, FLITTER_FLOCK + Math.floor((wave - FLITTER_WAVE) / 4));
+  let ex = 0, ey = 0;
+  for (let t = 0; t < 12; t++) {                   // a spot on an edge, well away from the ship
+    const side = (Math.random() * 4) | 0;
+    ex = side === 0 ? 0 : side === 1 ? W - 1 : rnd(0, W); ey = side === 2 ? 0 : side === 3 ? PH - 1 : rnd(0, PH);
+    if (!ship || wdist(ex, ey, ship.x, ship.y) > 90) break;
+  }
+  for (let k = 0; k < n; k++) flitters.push({ x: wrapX(ex + rnd(-10, 10)), y: wrapY(ey + rnd(-10, 10)), vx: 0, vy: 0, ph: rnd(0, 6.3), age: 0 });
+  sfx.flock();
+}
+function updateFlitters(dt) {
+  const sp = FLITTER_SPEED + Math.min(25, wave);
+  const chase = ship && ship.alive && ship.warping <= 0 && state === "play";
+  for (const f of flitters) {
+    f.age += dt; f.ph += dt * 5;
+    let tx, ty;
+    if (chase) { const dx = wdx(ship.x - f.x), dy = wdy(ship.y - f.y), d = Math.hypot(dx, dy) || 1; tx = dx / d; ty = dy / d; }
+    else { tx = Math.cos(f.ph * 0.2); ty = Math.sin(f.ph * 0.2); }
+    const wob = Math.sin(f.ph) * 0.9;              // flutter from side to side
+    f.vx += ((tx - ty * wob) * sp - f.vx) * Math.min(1, dt * 2);
+    f.vy += ((ty + tx * wob) * sp - f.vy) * Math.min(1, dt * 2);
+    f.x = wrapX(f.x + f.vx * dt); f.y = wrapY(f.y + f.vy * dt);
+  }
+  flitters = flitters.filter(f => !f.dead);
+  if (state === "play" && !clearing && flitQ > 0) {
+    flitTimer -= dt;
+    if (flitTimer <= 0) { flitQ--; flitTimer = rnd(FLITTER_GAP[0], FLITTER_GAP[1]) + 4; spawnFlock(); }
+  }
+}
+function killFlitter(f, byPlayer) {
+  if (f.dead) return;
+  f.dead = true;
+  explode(f.x, f.y, pal().flit, 6, 30);
+  if (byPlayer) { addScore(FLITTER_POINTS); statKill("flitter"); prXP(1); chargeSlot1(1); sfx.flit(); }
+}
+const flitHit = (f, x, y, r) => !f.dead && f.age > FLIT_SAFE && wdist(x, y, f.x, f.y) < r;
+
+// ---------- abilities (touchpad slots 1 and 2, keys 1 and 2) ----------
+function chargeSlot1(n) {
+  if (state === "title" || s1Charges >= s1Max()) { s1Kills = 0; return; }
+  s1Kills += n;
+  while (s1Kills >= s1Need() && s1Charges < s1Max()) {
+    s1Kills -= s1Need(); s1Charges++; sfx.charged();
+    if (ship) popup(ship.x, ship.y - 10, prSlot(1) === "storm" ? "SHARD RAIN READY" : "NOVA READY");
+  }
+  if (s1Charges >= s1Max()) s1Kills = 0;
+}
+// Nova Ring: a ring grows from the ship and breaks every piece it touches one size down
+function useNova() {
+  if (!canAct() || s1Charges <= 0 || nova || seekers.length) return;
+  s1Charges--; novaId++;
+  nova = { id: novaId, x: ship.x, y: ship.y, t: 0, n: 0 };
+  sfx.nova(); statPower("nova ring");
+}
+function updateNova(dt) {
+  if (!nova) return;
+  nova.t += dt;
+  const R = NOVA_RADIUS * Math.min(1, nova.t / NOVA_SECS);
+  const hit = rocks.filter(k => k.nv !== nova.id && wdist(nova.x, nova.y, k.x, k.y) < R + ROCK_SIZES[k.size] / 2);
+  for (const k of hit) {
+    const i = rocks.indexOf(k);
+    if (i < 0) continue;
+    const dx = wdx(k.x - nova.x), dy = wdy(k.y - nova.y), d = Math.hypot(dx, dy) || 1;
+    scoreBreak(i, dx / d * 400, dy / d * 400, "nova"); nova.n++;
+  }
+  if (nova.n >= NOVA_ACH) unlock("nova");
+  for (const f of flitters) if (!f.dead && wdist(nova.x, nova.y, f.x, f.y) < R + 2) killFlitter(f, true);
+  if (enemyOnScreen() && wdist(nova.x, nova.y, enemy.x, enemy.y) < R + enemyRadius()) killEnemy(true);
+  for (const s of eshots) if (wdist(nova.x, nova.y, s.x, s.y) < R) s.life = 0;
+  if (nova.t >= NOVA_SECS + 0.2) nova = null;
+}
+// Shard Rain (slot 1 from Hauler Rank 8): seeking shots fly at the nearest pieces
+function useStorm() {
+  if (!canAct() || s1Charges <= 0 || nova || seekers.length) return;
+  s1Charges--; statPower("shard rain");
+  const near = rocks.slice().sort((a, b) => wdist(ship.x, ship.y, a.x, a.y) - wdist(ship.x, ship.y, b.x, b.y));
+  for (let k = 0; k < STORM_SHOTS; k++) {
+    const a = k / STORM_SHOTS * Math.PI * 2;
+    seekers.push({ x: ship.x, y: ship.y, vx: Math.cos(a) * STORM_SPEED, vy: Math.sin(a) * STORM_SPEED, tgt: near.length ? near[k % near.length] : null, life: 2.2 });
+  }
+  sfx.storm();
+}
+function updateSeekers(dt) {
+  if (!seekers.length) return;
+  for (let step = 0; step < 2; step++) {
+    const h = dt / 2;
+    for (const s of seekers) {
+      if (s.life <= 0) continue;
+      if (!s.tgt || !rocks.includes(s.tgt)) {      // its piece is gone: pick the nearest one
+        s.tgt = null; let bd = 1e9;
+        for (const r of rocks) { const d = wdist(s.x, s.y, r.x, r.y); if (d < bd) { bd = d; s.tgt = r; } }
+      }
+      if (s.tgt) {
+        const a = Math.atan2(wdy(s.tgt.y - s.y), wdx(s.tgt.x - s.x)), k = Math.min(1, h * 7);
+        s.vx += (Math.cos(a) * STORM_SPEED - s.vx) * k; s.vy += (Math.sin(a) * STORM_SPEED - s.vy) * k;
+      }
+      s.x = wrapX(s.x + s.vx * h); s.y = wrapY(s.y + s.vy * h); s.life -= h;
+      const i = hitRock(s.x, s.y, 1);
+      if (i >= 0) { scoreBreak(i, s.vx, s.vy, "storm"); s.life = 0; continue; }
+      for (const f of flitters) if (flitHit(f, s.x, s.y, 4)) { killFlitter(f, true); s.life = 0; break; }
+    }
+  }
+  seekers = seekers.filter(s => s.life > 0);
+}
+// Bump Field: meteors that touch it bounce off and break; raider shots are soaked
+function useBumper() {
+  if (!canAct() || slot2Cd > 0 || bumperT > 0 || anchorT > 0) return;
+  bumperT = BUMPER_SECS; sfx.shieldUp(); statPower("bump field");
+}
+// Slow Field (slot 2 from Hauler Rank 12): every meteor slows down
+function useAnchor() {
+  if (!canAct() || slot2Cd > 0 || bumperT > 0 || anchorT > 0) return;
+  anchorT = ANCHOR_SECS; sfx.anchor(); statPower("slow field");
+}
+function updateSlot2(dt) {
+  if (bumperT > 0) { bumperT -= dt; if (bumperT <= 0) { bumperT = 0; slot2Cd = slot2Recharge(); } }
+  else if (anchorT > 0) { anchorT -= dt; if (anchorT <= 0) { anchorT = 0; slot2Cd = slot2Recharge(); } }
+  else if (slot2Cd > 0) slot2Cd = Math.max(0, slot2Cd - dt);
+}
+function endSlot2() { if (bumperT > 0 || anchorT > 0) { bumperT = 0; anchorT = 0; slot2Cd = slot2Recharge(); } }
+// the touchpad's ability slots read these
+const ICON_NOVA = ["C..W..C", ".C...C.", "...W...", "W.WWW.W", "...W...", ".C...C.", "C..W..C"];
+const ICON_STORM = ["W..C..W", ".W.C.W.", "..WCW..", "CCCWCCC", "..WCW..", ".W.C.W.", "W..C..W"];
+const ICON_BUMPER = ["..CCC..", ".C...C.", "C.....C", "C..W..C", "C.....C", ".C...C.", "..CCC.."];
+const ICON_ANCHOR = ["...W...", "..WCW..", "...W...", "CCCWCCC", "...W...", "C..W..C", ".CCCCC."];
+function slotInfo(i) {
+  if (i === 0) { const st = prSlot(1) === "storm"; return { label: st ? "RAIN" : "NOVA", icon: st ? ICON_STORM : ICON_NOVA, count: s1Charges,
+    ready: canAct() && s1Charges > 0 && !nova && !seekers.length, charge: s1Charges >= s1Max() ? 1 : s1Kills / s1Need() }; }
+  if (i === 1) {
+    const an = prSlot(2) === "anchor", on = an ? anchorT : bumperT, secs = an ? ANCHOR_SECS : BUMPER_SECS;
+    return { label: an ? "SLOW" : "BUMP", icon: an ? ICON_ANCHOR : ICON_BUMPER,
+      ready: canAct() && slot2Cd <= 0 && bumperT <= 0 && anchorT <= 0, charge: on > 0 ? on / secs : 1 - slot2Cd / slot2Recharge() };
+  }
+  return null;
+}
+function useSlot(i) {
+  if (i === 0) { if (prSlot(1) === "storm") useStorm(); else useNova(); }
+  else if (i === 1) { if (prSlot(2) === "anchor") useAnchor(); else useBumper(); }
+}
+
+// ---------- orbiters (allies) ----------
+function addOrbiter() {
+  if (orbiters.length >= MAX_ORBITERS) return false;
+  orbiters.push({ t: rnd(0.3, ORBITER_GAP) }); sfx.orbiter();
+  return true;
+}
+function orbPos(i) {
+  const a = time * ORBIT_SPIN + i * Math.PI * 2 / Math.max(1, orbiters.length);
+  return { x: wrapX(ship.x + Math.cos(a) * ORBIT_R), y: wrapY(ship.y + Math.sin(a) * ORBIT_R) };
+}
+const orbitersOut = () => ship && ship.alive && ship.warping <= 0 && (state === "play");
+function updateOrbiters(dt) {
+  if (!orbitersOut()) return;
+  orbiters.forEach((o, i) => {
+    o.t -= dt;
+    if (o.t > 0) return;
+    const p = orbPos(i);
+    let best = null, bd = ORBITER_RANGE;
+    for (const r of rocks) { const d = wdist(p.x, p.y, r.x, r.y); if (d < bd) { bd = d; best = r; } }
+    for (const f of flitters) { const d = wdist(p.x, p.y, f.x, f.y); if (!f.dead && f.age > FLIT_SAFE && d < bd) { bd = d; best = f; } }
+    if (!best) { o.t = 0.2; return; }
+    o.t = orbGap() * rnd(0.85, 1.15);
+    const a = Math.atan2(wdy(best.y - p.y), wdx(best.x - p.x));
+    shots.push({ x: p.x, y: p.y, vx: Math.cos(a) * SHOT_SPEED, vy: Math.sin(a) * SHOT_SPEED, life: ORBITER_RANGE / SHOT_SPEED + 0.1, o: 1 });
+    tone(1600, 0.04, "square", 0.012, 800);
+  });
+}
+function loseOrbiter(i, p) {
+  orbiters.splice(i, 1);
+  explode(p.x, p.y, pal().plHi, 10, 40); explode(p.x, p.y, "#ffffff", 4, 20);
+  sfx.orbLost(); statPower("orbiter block");
 }
 
 // ---------- shots, gems & collisions ----------
@@ -821,17 +1762,29 @@ function hitRock(x, y, pad) {
   }
   return -1;
 }
+// a hit on the ship: Lucky Star saves the last ship once a game
+function hurt(cause) {
+  if (lives <= 1 && ch("lucky") && !lastUsed) {
+    lastUsed = true; ship.inv = 1.5; statPower("lucky star");
+    explode(ship.x, ship.y, "#ffe14f", 20, 50); sfx.lucky();
+    bannerText = "LUCKY STAR!"; bannerText2 = ""; bannerTimer = 1.2;
+    return;
+  }
+  killShip(cause);
+}
 function collide() {
-  // player shots vs meteors and raiders (checked in small steps so fast shots never skip)
+  // player shots (yours, the orbiters' and Shatter sparks) vs meteors, raiders and Flitters
+  // (checked in small steps so fast shots never skip)
   for (const s of shots) {
-    let i = hitRock(s.x, s.y, 1);
-    if (i >= 0) {
-      addScore(ROCK_POINTS[rocks[i].size]); statKill(["big", "mid", "small"][rocks[i].size] + " meteor");
-      breakRock(i, s.vx, s.vy); s.life = 0; continue;
+    if (s.life <= 0) continue;
+    const i = hitRock(s.x, s.y, 1);
+    if (i >= 0 && (!s.sp || rocks[i].size === 2)) {
+      const sz = scoreBreak(i, s.vx, s.vy, s.sp ? "spark" : "shot");
+      if (!(sz === 2 && rank >= PIERCE_RANK && !s.o)) s.life = 0;   // rank 3: your shots go through small meteors
+      continue;
     }
-    if (enemy && enemy.x > -8 && enemy.x < W + 8 && wdist(s.x, s.y, enemy.x, enemy.y) < enemyRadius() + 1) {
-      killEnemy(true); s.life = 0;
-    }
+    if (enemyOnScreen() && wdist(s.x, s.y, enemy.x, enemy.y) < enemyRadius() + 1) { killEnemy(true); s.life = 0; continue; }
+    for (const f of flitters) if (flitHit(f, s.x, s.y, 3.5)) { killFlitter(f, true); s.life = 0; break; }
   }
   shots = shots.filter(s => s.life > 0);
 
@@ -847,23 +1800,64 @@ function collide() {
     const i = hitRock(enemy.x, wrapY(enemy.y), enemyRadius() - 2);
     if (i >= 0 && enemy.x > 0 && enemy.x < W) { breakRock(i, enemy.vx, enemy.vy); killEnemy(false); }
   }
+  // Flitters that fly into a meteor are gone (no points)
+  for (const f of flitters) if (!f.dead && f.age > FLIT_SAFE && hitRock(f.x, f.y, 1) >= 0) killFlitter(f, false);
 
   if (!ship || !ship.alive || ship.warping > 0) return;
   // gems
   for (const g of gems) {
     if (wdist(ship.x, ship.y, g.x, g.y) < 7) {
-      g.life = 0; addScore(GEM_POINTS); statPower("gem"); popup(g.x, g.y - 6, GEM_POINTS); sfx.gem(); achCount("gems", 20, "gems");
+      const pts = gemPoints();
+      g.life = 0; addScore(pts); statPower("gem"); popup(g.x, g.y - 6, pts); sfx.gem(); achCount("gems", 20, "gems");
+      if (++gemsGot === 20) prFeat(FEAT_GEMS);
       explode(g.x, g.y, pal().gem, 8, 30);
     }
   }
   gems = gems.filter(g => g.life > 0);
+
+  // orbiters take a hit for you: a meteor, a raider shot or a Flitter that touches one destroys it
+  for (let k = orbiters.length - 1; k >= 0; k--) {
+    const p = orbPos(k);
+    const i = hitRock(p.x, p.y, 2);
+    if (i >= 0) { scoreBreak(i, 0, 0, "orb"); loseOrbiter(k, p); continue; }
+    const s = eshots.find(s => s.life > 0 && wdist(p.x, p.y, s.x, s.y) < 3);
+    if (s) { s.life = 0; loseOrbiter(k, p); continue; }
+    const f = flitters.find(f => flitHit(f, p.x, p.y, 3));
+    if (f) { killFlitter(f, true); loseOrbiter(k, p); }
+  }
+  eshots = eshots.filter(s => s.life > 0);
+
+  // Bump Field: everything that touches it bounces off, breaks or is soaked
+  if (bumperT > 0) {
+    const R = 9;
+    for (let n = 0; n < 6; n++) {
+      const i = rocks.findIndex(r => r.bump < time && wdist(ship.x, ship.y, r.x, r.y) < R + ROCK_SIZES[r.size] / 2);
+      if (i < 0) break;
+      const r = rocks[i], dx = wdx(r.x - ship.x), dy = wdy(r.y - ship.y), d = Math.hypot(dx, dy) || 1;
+      scoreBreak(i, dx / d * 900, dy / d * 900, "bump"); sfx.bump();
+      ship.vx -= dx / d * 25; ship.vy -= dy / d * 25;
+    }
+    for (const s of eshots) if (wdist(ship.x, ship.y, s.x, s.y) < R + 1) { s.life = 0; statPower("bump field block"); sfx.bump(); }
+    eshots = eshots.filter(s => s.life > 0);
+    if (enemyOnScreen() && wdist(ship.x, ship.y, enemy.x, enemy.y) < R + enemyRadius()) killEnemy(true);
+    for (const f of flitters) if (flitHit(f, ship.x, ship.y, R + 2)) killFlitter(f, true);
+    return;                                        // nothing reaches the ship while the field is up
+  }
   if (ship.inv > 0) return;
-  // ship vs meteors, raider, raider shots
+  // ship vs meteors, raider, Flitters, raider shots
   const i = hitRock(ship.x, ship.y, SHIP_R - 1);
-  if (i >= 0) { const sz = rocks[i].size; addScore(ROCK_POINTS[sz]); breakRock(i, ship.vx, ship.vy); return killShip(["big", "mid", "small"][sz] + " meteor"); }
-  if (enemy && wdist(ship.x, ship.y, enemy.x, enemy.y) < enemyRadius() + SHIP_R - 1) { const k = enemy.kind; killEnemy(true); return killShip(k); }
+  if (i >= 0) {
+    const sz = rocks[i].size;
+    if (sz > 0 && ch("iron") && !ironUsed) {      // Iron Nose: once a wave, ram a medium or small meteor
+      ironUsed = true; ship.inv = 0.6; scoreBreak(i, ship.vx, ship.vy, "ram"); statPower("iron nose");
+      popup(ship.x, ship.y - 10, "IRON NOSE"); return;
+    }
+    scoreBreak(i, ship.vx, ship.vy, "ram"); return hurt(["big", "mid", "small"][sz] + " meteor");
+  }
+  if (enemyOnScreen() && wdist(ship.x, ship.y, enemy.x, enemy.y) < enemyRadius() + SHIP_R - 1) { const k = enemy.kind; killEnemy(true); return hurt(k); }
+  for (const f of flitters) if (flitHit(f, ship.x, ship.y, SHIP_R + 1)) { killFlitter(f, true); return hurt("flitter"); }
   for (const s of eshots) {
-    if (wdist(ship.x, ship.y, s.x, s.y) < SHIP_R) { s.life = 0; return killShip("raider shot"); }
+    if (wdist(ship.x, ship.y, s.x, s.y) < SHIP_R) { s.life = 0; return hurt("raider shot"); }
   }
 }
 function subStepShots(dt) {
@@ -891,7 +1885,15 @@ function updateParticles(dt) {
   if (particles.length > 400) particles.splice(0, particles.length - 400);
   for (const p of popups) { p.y -= 10 * dt; p.life -= dt; }
   popups = popups.filter(p => p.life > 0);
-  for (const g of gems) { g.x = wrapX(g.x + g.vx * dt); g.y = wrapY(g.y + g.vy * dt); g.life -= dt; }
+  const pull = ch("magnet") && ship && ship.alive && state === "play";
+  for (const g of gems) {
+    if (pull) {                                    // Gem Magnet: gems drift toward your ship
+      const dx = wdx(ship.x - g.x), dy = wdy(ship.y - g.y), d = Math.hypot(dx, dy) || 1;
+      g.vx += dx / d * 90 * dt; g.vy += dy / d * 90 * dt;
+      const v = Math.hypot(g.vx, g.vy); if (v > 70) { g.vx *= 70 / v; g.vy *= 70 / v; }
+    }
+    g.x = wrapX(g.x + g.vx * dt); g.y = wrapY(g.y + g.vy * dt); g.life -= dt;
+  }
   gems = gems.filter(g => g.life > 0);
 }
 
@@ -899,11 +1901,11 @@ function addScore(n) {
   score += n;
   if (score > hi) hi = score;
   checkBadges(score);
-  if (score >= nextLife) {
+  if (EXTRA_LIFE_EVERY > 0 && score >= nextLife) {
     nextLife += EXTRA_LIFE_EVERY;
     lives = Math.min(lives + 1, 6);
     sfx.life();
-    bannerText = "EXTRA SHIP"; bannerTimer = 1.2;
+    bannerText = "EXTRA SHIP"; bannerText2 = ""; bannerTimer = 1.2;
   }
 }
 
@@ -911,6 +1913,9 @@ function addScore(n) {
 function killShip(cause) {
   statHit(cause);
   ship.alive = false; state = "dying"; dieTimer = 1.6; respawnWait = 0;
+  waveLost = true; cleanRun = 0;
+  if (rank > 0) { rank--; popup(ship.x, ship.y - 10, "RANK " + rank); }
+  endSlot2(); nova = null; seekers = [];
   explode(ship.x, ship.y, pal().pl, 30, 55);
   explode(ship.x, ship.y, pal().plHi, 16, 30);
   sfx.death();
@@ -922,14 +1927,25 @@ function centerClear() {
 }
 function startGame() {
   playStart = Date.now(); worldBest = loadWorldBest(); resetAchievements();
-  score = 0; lives = 3; wave = 1; nextLife = EXTRA_LIFE_EVERY; isBest = false;
+  score = 0; lives = START_LIVES; wave = 1; nextLife = EXTRA_LIFE_EVERY; isBest = false;
   ship = newShip(); shots = []; eshots = []; gems = []; enemy = null;
   particles = []; popups = []; clearing = false; paused = false;
   fireTimer = 0; warpTimer = 0; warpRequest = false;
-  makeStars(); spawnWave(); statsStart(wave);
+  rank = 0; cleanRun = 0; waveLost = false; lastUsed = false; ironUsed = false;
+  s1Charges = SLOT1_START; s1Kills = 0; nova = null; seekers = []; bumperT = 0; anchorT = 0; slot2Cd = 0;
+  orbiters = []; flitters = []; breakTimes = []; gemsGot = 0; curText = "";
   state = "play";
+  const warp = prStart();                            // shop, charms and loadout for this run
+  lives = START_LIVES + tr("life");
+  for (let i = tr("bay") >= 5 ? 2 : tr("bay") >= 3 ? 1 : 0; i > 0; i--) addOrbiter();
+  if (warp) {                                        // warp start: later wave, bonus points, rank 1, an orbiter
+    wave = warp.wave; score = warp.bonus; hi = Math.max(hi, score); rank = 1; addOrbiter();
+  }
+  makeStars(); spawnWave(); statsStart(wave, prStatLoadout(warp));
+  if (prRun.pending > 0) prOpenCards();
 }
 function gameOver() {
+  prGameOver(wave);
   state = "gameover"; goTimer = 1.5;
   isBest = score > 0 && score >= (scores[0] || 0);
   saveScore(score);
@@ -943,18 +1959,21 @@ function gameOver() {
 // ---------- main update ----------
 function update(dt) {
   time += dt;
+  prUpdate(dt);
+  if (prChoice) return;                              // boon cards are open: the game waits
   updateParticles(dt);
   if (bannerTimer > 0) bannerTimer -= dt;
-  updateRocks(dt);
+  updateRocks(dt * (anchorT > 0 ? ANCHOR_SLOW : 1));
 
   if (state === "title" || state === "gameover") {
     if (state === "gameover") goTimer -= dt;
     shots = moveShots(shots, dt); eshots = moveShots(eshots, dt);
-    updateEnemy(dt);
+    updateEnemy(dt); updateFlitters(dt);
     return;
   }
   if (state === "dying") {
     updateEnemy(dt);
+    updateFlitters(dt);
     subStepShots(dt);
     dieTimer -= dt;
     if (dieTimer <= 0) {
@@ -962,6 +1981,8 @@ function update(dt) {
       respawnWait += dt;
       if (centerClear() || respawnWait > 3) {      // wait for a clear spot in the middle
         lives--; ship = newShip(); shots = []; fireTimer = 0.2;
+        for (const f of flitters) explode(f.x, f.y, pal().flit, 4, 20);
+        flitters = [];                             // the flock scatters while you were gone
         state = "play";
       }
     }
@@ -970,14 +1991,41 @@ function update(dt) {
 
   // --- play ---
   updateShip(dt);
+  updateSlot2(dt);
+  updateNova(dt);
+  updateSeekers(dt);
+  updateOrbiters(dt);
+  updateFlitters(dt);
   updateEnemy(dt);
   subStepShots(dt);
   if (state !== "play") return;
 
-  if (!rocks.length && !clearing) { clearing = true; clearTimer = 2; sfx.wave(); if (!achStat.thrust) unlock("still"); }
+  if (!rocks.length && !clearing) {
+    clearing = true; clearTimer = 2; sfx.wave(); bannerText2 = ""; curText = "";
+    if (!achStat.thrust) { unlock("still"); prFeat(FEAT_STILL); }
+    if (!waveLost) {                                 // a clean wave: weapon rank up, and an orbiter every 2nd one
+      prFeat(FEAT_CLEAN);
+      cleanRun++;
+      if (cleanRun >= 3) unlock("streak3");
+      if (cleanRun >= 5) unlock("streak5");
+      const notes = [];
+      if (rank < RANK_MAX) { rank++; notes.push("RANK " + rank); setTimeout(sfx.rankUp, 400); }
+      if (cleanRun % 2 === 0 && addOrbiter()) notes.push("NEW ORBITER");
+      bannerText2 = notes.join("  ");
+    }
+    const got = prBank();
+    if (got > 0) curText = "+" + got + " " + PROG.cur;
+  }
   if (clearing) {
     clearTimer -= dt;
-    if (clearTimer <= 0) { clearing = false; wave++; statWave(wave); achStat.thrust = 0; if (wave >= 10) unlock("wave10"); spriteCache.size > 3000 && spriteCache.clear(); spawnWave(); }
+    if (clearTimer <= 0) {
+      if (prCardsBlock()) return;
+      clearing = false; wave++; prWaveReached(wave); statWave(wave);
+      achStat.thrust = 0; waveLost = false; ironUsed = false;
+      if (wave >= 10) unlock("wave10");
+      if (wave >= 20) unlock("wave20");
+      spriteCache.size > 3000 && spriteCache.clear(); spawnWave();
+    }
   }
 
   // two-note pulse that speeds up as the sky empties
@@ -1003,6 +2051,14 @@ function drawWrapped(img, x, y) {
   if (top < TOP) ys.push(top + PH); else if (top + h > H) ys.push(top - PH);
   for (const dx of xs) for (const dy of ys) ctx.drawImage(img, dx, dy);
 }
+// a ring of pixels in play space (wraps)
+function pixRing(cx, cy, r, color, n) {
+  ctx.fillStyle = color;
+  for (let i = 0; i < n; i++) {
+    const a = i / n * Math.PI * 2;
+    ctx.fillRect(Math.round(wrapX(cx + Math.cos(a) * r)), Math.round(wrapY(cy + Math.sin(a) * r)) + TOP, 1, 1);
+  }
+}
 
 function drawHUD(p) {
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, CELL);
@@ -1021,6 +2077,11 @@ function drawHUD(p) {
   ctx.fillRect(231, 3, 2, 3); ctx.fillRect(233, 2, 1, 5); ctx.fillRect(234, 1, 1, 7);
   if (muted) { ctx.fillRect(236, 2, 1, 1); ctx.fillRect(237, 3, 1, 1); ctx.fillRect(238, 4, 1, 1); ctx.fillRect(237, 5, 1, 1); ctx.fillRect(236, 6, 1, 1); ctx.fillRect(238, 2, 1, 1); ctx.fillRect(238, 6, 1, 1); }
   else { ctx.fillRect(236, 3, 1, 3); ctx.fillRect(238, 2, 1, 5); }
+  // weapon rank, bottom left: RANK and three pips
+  if (inGame) {
+    text("RANK", 3, 249, "#888888");
+    for (let k = 0; k < RANK_MAX; k++) { ctx.fillStyle = k < rank ? p.hud : "#333333"; ctx.fillRect(21 + k * 5, 250, 4, 3); }
+  }
 }
 
 function draw() {
@@ -1034,6 +2095,8 @@ function draw() {
     ctx.fillRect(s.x, s.y + TOP, 1, 1);
   }
   for (const r of rocks) drawWrapped(rockSprite(ROCK_SIZES[r.size], r.seed, Math.floor(r.spin), p), r.x, r.y);
+  if (anchorT > 0 && (anchorT > 1 || Math.floor(time * 8) % 2))       // Slow Field: a faint pull line under every meteor
+    for (const r of rocks) { ctx.fillStyle = p.plHi; ctx.fillRect(Math.round(r.x) - 1, Math.round(r.y + ROCK_SIZES[r.size] / 2 + 2) + TOP, 3, 1); }
   for (const g of gems) {
     if (g.life < 1.5 && Math.floor(time * 10) % 2) continue;
     drawWrapped(sprite("gem", p, false), g.x, g.y);
@@ -1043,9 +2106,19 @@ function draw() {
     const img = sprite(enemy.kind + anim, p, false);
     ctx.drawImage(img, Math.round(enemy.x - img.width / 2), Math.round(wrapY(enemy.y) - img.height / 2) + TOP);
   }
-  ctx.fillStyle = "#ffffff";
-  for (const s of shots) ctx.fillRect(Math.round(s.x), Math.round(s.y) + TOP, 1, 1);
-  for (const s of shots) { ctx.fillStyle = p.plHi; ctx.fillRect(Math.round(s.x - s.vx * 0.008), Math.round(s.y - s.vy * 0.008) + TOP, 1, 1); }
+  for (const f of flitters) {
+    if (f.age < FLIT_SAFE && Math.floor(time * 16) % 2) continue;     // flickers while it enters
+    drawWrapped(sprite("flit" + (Math.floor(f.ph * 1.5) % 2), p, f.vx < 0), f.x, f.y);
+  }
+  for (const s of shots) {
+    ctx.fillStyle = s.sp ? "#ffe14f" : s.o ? p.plHi : "#ffffff";
+    ctx.fillRect(Math.round(s.x), Math.round(s.y) + TOP, 1, 1);
+    if (!s.o) { ctx.fillStyle = p.plHi; ctx.fillRect(Math.round(s.x - s.vx * 0.008), Math.round(s.y - s.vy * 0.008) + TOP, 1, 1); }
+  }
+  for (const s of seekers) {
+    ctx.fillStyle = Math.floor(time * 20) % 2 ? "#ffffff" : p.gem;
+    ctx.fillRect(Math.round(s.x) - 1, Math.round(s.y) + TOP, 2, 2);
+  }
   for (const s of eshots) {
     ctx.fillStyle = Math.floor(time * 16) % 2 ? "#ffffff" : (enemy && enemy.kind === "needle" ? p.needle : p.manta);
     ctx.fillRect(Math.round(s.x) - 1, Math.round(s.y) + TOP, 3, 1);
@@ -1054,19 +2127,25 @@ function draw() {
   if (ship && ship.alive && (state === "play") && ship.warping <= 0) {
     const blink = ship.inv > 0 && Math.floor(time * 12) % 2;
     if (!blink) drawWrapped(shipSprite(p, ship.a), ship.x, ship.y);
+    orbiters.forEach((o, i) => { const q = orbPos(i); drawWrapped(sprite("orbiter", p, false), q.x, q.y); });
+    if (bumperT > 0 && (bumperT > 1.5 || Math.floor(time * 10) % 2)) pixRing(ship.x, ship.y, 9 + Math.sin(time * 12) * 0.6, Math.floor(time * 8) % 2 ? p.plHi : "#ffffff", 28);
+  }
+  if (nova) {
+    const R = NOVA_RADIUS * Math.min(1, nova.t / NOVA_SECS);
+    pixRing(nova.x, nova.y, R, "#ffffff", 90); pixRing(nova.x, nova.y, Math.max(0, R - 2), p.plHi, 80);
   }
   for (const q of particles) { ctx.fillStyle = q.color; ctx.fillRect(Math.round(q.x), Math.round(q.y) + TOP, 1, 1); }
   for (const q of popups) text(q.text, q.x, Math.round(q.y) + TOP, "#ffffff", 1, "center");
 
-  // warp cooldown pips under the HUD
+  // warp cooldown bar under the HUD
   if (state === "play" && ship && warpTimer > 0) {
     ctx.fillStyle = p.hud;
-    ctx.fillRect(W / 2 - 15, TOP + 1, Math.round(30 * (1 - warpTimer / WARP_COOLDOWN)), 1);
+    ctx.fillRect(W / 2 - 15, TOP + 1, Math.round(30 * (1 - warpTimer / warpGap())), 1);
   }
 
   drawHUD(p);
 
-  if (state === "title") {
+  if (state === "title" && !prShopOpen) {
     panel(14, 24, 212, 212);
     text("METEOR", W / 2, 34, p.rockHi, 4, "center");
     text("MAYHEM", W / 2, 60, p.manta, 4, "center");
@@ -1076,7 +2155,7 @@ function draw() {
     text("DRAG FARTHER TO THRUST", W / 2, 130, "#cccccc", 1, "center");
     text("HOLD A FINGER DOWN TO FIRE", W / 2, 138, "#cccccc", 1, "center");
     text("TAP A SECOND FINGER TO WARP", W / 2, 146, "#cccccc", 1, "center");
-    text("KEYS: ARROWS SPACE AND DOWN TO WARP", W / 2, 154, "#cccccc", 1, "center");
+    text("KEYS: ARROWS SPACE 1 2 AND DOWN TO WARP", W / 2, 154, "#cccccc", 1, "center");
     text("TOP SCORES", W / 2, 170, p.rockHi, 1, "center");
     for (let i = 0; i < 5; i++) {
       const v = scores[i] != null ? String(scores[i]).padStart(6, "0") : "------";
@@ -1087,12 +2166,19 @@ function draw() {
     panel(30, 80, 180, 96);
     text("GAME OVER", W / 2, 92, p.manta, 3, "center");
     text("SCORE " + score, W / 2, 118, "#ffffff", 2, "center");
-    if (isBest && Math.floor(time * 3) % 2 === 0) text("NEW HIGH SCORE!", W / 2, 138, p.hud, 1, "center");
-    if (beatWorld) text("BEATS THE WORLD RECORD!", W / 2, 146, p.manta, 1, "center");
-    if (goTimer <= 0) text("TOUCH TO PLAY AGAIN", W / 2, 156, "#cccccc", 1, "center");
+    text("REACHED WAVE " + wave, W / 2, 132, "#cccccc", 1, "center");
+    if (isBest && Math.floor(time * 3) % 2 === 0) text("NEW HIGH SCORE!", W / 2, 141, p.hud, 1, "center");
+    if (beatWorld) text("BEATS THE WORLD RECORD!", W / 2, 149, p.manta, 1, "center");
+    if (goTimer <= 0) text("TOUCH TO PLAY AGAIN", W / 2, 158, "#cccccc", 1, "center");
+  } else if (clearing && (state === "play" || state === "dying")) {
+    text("WAVE CLEAR!", W / 2, 104, "#ffffff", 2, "center");
+    if (bannerText2) text(bannerText2, W / 2, 120, p.hud, 1, "center");
+    if (curText) text(curText, W / 2, 128, PROG.curCol, 1, "center");
   } else if (bannerTimer > 0 && (state === "play" || state === "dying")) {
     text(bannerText, W / 2, 112, "#ffffff", 2, "center");
+    if (bannerText2) text(bannerText2, W / 2, 128, p.hud, 1, "center");
   }
+  prDraw(state === "title" || goTimer <= 0);         // shop, title buttons, boon cards, LV
   if (paused) {
     panel(50, 100, 140, 50);
     text("PAUSED", W / 2, 110, p.hud, 3, "center");
@@ -1103,7 +2189,8 @@ function draw() {
 // ---------- input ----------
 // Touch: the first finger is a thumb stick anchored where it lands. Drag a
 // little to point the ship that way, drag farther to thrust. Holding the
-// finger down fires. A second finger tapping the touchpad warps.
+// finger down fires. A second finger tapping the touchpad warps. The ability
+// slots on the touchpad (or keys 1 and 2) are read by the cabinet frame.
 function toggleMute() {
   muted = !muted;
   try { localStorage.setItem("arcade.muted", muted ? "1" : "0"); } catch (e) {}
@@ -1117,19 +2204,21 @@ function toLogical(cx, cy) {
   const r = cvs.getBoundingClientRect();
   return { x: (cx - r.left) * W / r.width, y: (cy - r.top) * H / r.height };
 }
+const ready = () => state === "title" || (state === "gameover" && goTimer <= 0);
 window.addEventListener("pointerdown", e => {
   unlockAudio();
   const lp = toLogical(e.clientX, e.clientY);
   if (lp.y >= -12 && lp.y < 18 && !ptr) {
     if (lp.x > W - 26) { toggleMute(); return; }
-    if (lp.x < 26 && inArcade && (state === "title" || (state === "gameover" && goTimer <= 0))) { goHome(); return; }
+    if (lp.x < 26 && inArcade && ready() && !prShopOpen) { goHome(); return; }
     if (lp.x < 26 && (state === "play" || state === "dying")) { togglePause(); return; }
   }
   if (paused) { paused = false; return; }
-  if (state === "title" || (state === "gameover" && goTimer <= 0)) { startGame(); }
+  if (prTap(lp, ready())) return;
+  if (ready()) startGame();
   const role = cabRole(e);                       // only touches on the touchpad play
   if (!role || role === "fire") return;          // a fire button is read by cabFireHeld()
-  if (ptr && e.pointerId !== ptr.id) { if (state === "play") warpRequest = true; return; }
+  if (ptr && e.pointerId !== ptr.id) { if (state === "play" && !prChoice) warpRequest = true; return; }
   ptr = { id: e.pointerId, ax: lp.x, ay: lp.y, x: lp.x, y: lp.y, fire: role === "both" };
 }, { passive: false });
 window.addEventListener("pointermove", e => {
@@ -1153,12 +2242,13 @@ document.addEventListener("contextmenu", e => e.preventDefault());
 
 window.addEventListener("keydown", e => {
   unlockAudio();
-  if (!e.repeat && (e.code === "ArrowDown" || e.code === "KeyS" || e.code === "ShiftLeft" || e.code === "ShiftRight") && state === "play" && !paused) warpRequest = true;
   keys[e.code] = true;
+  if (prKey(e, ready())) { if (e.code === "KeyP") togglePause(); return; }
+  if (!e.repeat && (e.code === "ArrowDown" || e.code === "KeyS" || e.code === "ShiftLeft" || e.code === "ShiftRight") && state === "play" && !paused) warpRequest = true;
   if (e.code === "KeyM") toggleMute();
-  if (e.code === "Escape" && inArcade && (state === "title" || (state === "gameover" && goTimer <= 0))) { goHome(); return; }
+  if (e.code === "Escape" && inArcade && ready()) { goHome(); return; }
   if (e.code === "KeyP" || e.code === "Escape") togglePause();
-  if ((e.code === "Enter" || e.code === "Space") && (state === "title" || (state === "gameover" && goTimer <= 0))) startGame();
+  if ((e.code === "Enter" || e.code === "Space") && ready()) startGame();
   if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
 });
 window.addEventListener("keyup", e => { keys[e.code] = false; });
@@ -1190,7 +2280,7 @@ document.addEventListener("visibilitychange", () => {
 makeStars();
 spawnWave();          // attract-mode meteors on the title screen
 bannerTimer = 0;
-let last = performance.now();
+let last = performance.now(), slotRedraw = 0;
 function frame(now) {
   let dt = (now - last) / 1000;
   last = now;
@@ -1198,6 +2288,8 @@ function frame(now) {
   if (dt > 0.05) dt = 0.05;
   if (!paused) { update(dt); statTick(dt); }
   if (!paused) updateAchToasts(dt);
+  slotRedraw -= dt;
+  if (slotRedraw <= 0) { slotRedraw = 0.1; cabDraw(); }   // the ability slots on the touchpad follow the game
   draw();
   drawAchToast();
   requestAnimationFrame(frame);
@@ -1238,7 +2330,9 @@ requestAnimationFrame(frame);
 const CAB_DECK_MIN = 0.30;       // portrait: keep at least this share of the height for thumbs
 const CAB = {
   title: "METEOR MAYHEM",
-  pad: { fire: "FIRE", layouts: ["pad", "movefire", "firemove"] },   // touchpad layouts for the CONTROLS page (PAD_LAYOUTS), the first is the default
+  pad: { fire: "FIRE", layouts: ["pad", "movefire", "firemove"], slots: 2 },   // touchpad layouts for the CONTROLS page (PAD_LAYOUTS), the first is the default; slots: ability slots
+  ability: i => slotInfo(i),      // 1 Nova Ring / Shard Rain, 2 Bump Field / Slow Field (see "abilities")
+  useAbility: i => useSlot(i),
   seed: 55,
   colors: () => { const p = pal(); return { a: p.hud, b: p.manta, c: p.plHi }; },
 };
@@ -1711,21 +2805,45 @@ resize();
 // MENU: this game's part of the menu (see the notes below)
 const MENU = {
   hud: () => pal().hud,
-  // saved: score, lives, wave and every meteor where it is; the ship comes back in the middle, blinking safe
+  // saved: score, lives, wave, every meteor where it is, rank, abilities, orbiters and the run's boons;
+  // the ship comes back in the middle, blinking safe
   save: () => {
-    const lv = state === "dying" ? lives - 1 : lives;
+    const lost = state === "dying";
+    const lv = lost ? lives - 1 : lives;
     if (lv <= 0) return null;
-    if (clearing || !rocks.length) return { score, lives: lv, wave: wave + 1, nextLife };
-    return { score, lives: lv, wave, nextLife, rocks: rocks.map(r => [r.size, Math.round(r.x), Math.round(r.y), +r.vx.toFixed(1), +r.vy.toFixed(1), r.seed]) };
+    const s = { score, lives: lv, wave, nextLife, rank: lost ? Math.max(0, rank - 1) : rank, run: lost ? 0 : cleanRun, lost: lost || waveLost,
+      s1: s1Charges, s1Kills, cd: Math.ceil(slot2Cd), orb: orbiters.length, last: lastUsed, iron: ironUsed, gems: gemsGot, pr: prSaveRun() };
+    if (clearing || !rocks.length) { s.wave = wave + 1; s.lost = false; s.iron = false; }
+    else s.rocks = rocks.map(r => [r.size, Math.round(r.x), Math.round(r.y), +r.vx.toFixed(1), +r.vy.toFixed(1), r.seed]);
+    return s;
   },
   load: s => {
+    prResuming = true;
     startGame();
+    prLoadRun(s.pr);
     score = s.score; lives = s.lives; wave = s.wave; nextLife = s.nextLife;
+    rank = clamp(s.rank | 0, 0, RANK_MAX); cleanRun = Math.max(0, s.run | 0); waveLost = !!s.lost;
+    s1Charges = clamp(s.s1 == null ? SLOT1_START : s.s1 | 0, 0, s1Max()); s1Kills = clamp(s.s1Kills | 0, 0, s1Need() - 1);
+    slot2Cd = clamp(+s.cd || 0, 0, ANCHOR_RECHARGE); lastUsed = !!s.last; ironUsed = !!s.iron; gemsGot = Math.max(0, s.gems | 0);
+    orbiters = []; for (let k = clamp(s.orb | 0, 0, MAX_ORBITERS); k > 0; k--) addOrbiter();
     spawnWave();
-    if (s.rocks) rocks = s.rocks.map(([size, x, y, vx, vy, seed]) => ({ size, x, y, vx, vy, seed, spin: rnd(0, SPIN_FRAMES), spinV: rnd(-6, 6) * (size + 1) * 0.6 }));
+    if (s.rocks) rocks = s.rocks.map(([size, x, y, vx, vy, seed]) => ({ size, x, y, vx, vy, seed, spin: rnd(0, SPIN_FRAMES), spinV: rnd(-6, 6) * (size + 1) * 0.6, nv: 0, bump: 0 }));
   },
   saveLine: s => "WAVE " + s.wave + "   SCORE " + String(s.score).padStart(6, "0"),
   howTo: [
+    { title: "SHOP AND RANK", text: [
+      "#STAR ORE",
+      "Everything you score earns Star Ore: 1 for every 200 points, plus extra for clean waves, Needles, Mantas, waves cleared without thrusting and 20 gems in a game. Nothing drops it: you earn it by playing.",
+      "It is saved at the end of every wave and at game over, so losing a ship never loses it.",
+      "#THE SALVAGE DOCK",
+      "Tap SHOP on the title or game-over screen. Tap an upgrade once to see it, again to buy it. Upgrades last forever.",
+      "CHARMS are items: buy one once, then equip it (tap it). One at a time, two from Hauler Rank 10.",
+      "#HAULER RANK",
+      "Every piece you break also fills your Hauler Rank, which never goes down. It unlocks charms (rank 2), warp starts (rank 4, 15, 20), new boon cards (6), Shard Rain for slot 1 (8) and Slow Field for slot 2 (12).",
+      "WARP START begins a game at wave 6, 11 or 16 with bonus points, rank 1, an orbiter and a free boon card. Each needs its rank and a best wave that high.",
+      "#BOON CARDS",
+      "Breaks fill your level (LV, bottom right). Each level gives a card to pick from 3, opened only between waves. Boons last the whole game, even when you lose a ship. You get one reroll per game.",
+    ] },
     { title: "HOW TO PLAY", text: [
       "#GOAL",
       "Meteors drift across a sky that wraps around at every edge. Shoot them all to clear the wave.",
@@ -1734,11 +2852,16 @@ const MENU = {
       "Put a finger down on the touchpad and drag a little: your ship turns to point the way you dragged.",
       "Drag farther to fire the engine. Lift your finger to coast.",
       "Holding a finger down keeps firing. Tap a second finger to warp to the safest spot nearby (every 4 seconds).",
-      "Keyboard: left and right turn, up thrusts, Space fires, down or Shift warps, P pauses, Esc opens this menu, M mutes.",
+      "The two small slots at the top of the touchpad are your abilities: 1 NOVA RING and 2 BUMP FIELD. Tap one to use it.",
+      "Keyboard: left and right turn, up thrusts, Space fires, 1 and 2 use the abilities, down or Shift warps, P pauses, Esc opens this menu, M mutes.",
+      "#EARN YOUR POWER",
+      "Clear a wave without losing a ship to raise your weapon RANK (up to 3, bottom left). Losing a ship drops one rank.",
+      "RANK 1: longer range and 6 shots at a time. RANK 2: twin shots. RANK 3: faster fire, and your shots go through small meteors.",
+      "Every 2nd clean wave in a row also brings an ORBITER, up to 2.",
       "#TIPS",
       "Your ship drifts after you let go. Short bursts of thrust are easier to control.",
       "After you lose a ship, the next one waits for a clear spot in the middle and blinks safe for 2 seconds.",
-      "Each wave has one more big meteor, up to 11. Extra ship every 10000 points.",
+      "Each wave has one more big meteor, up to 11. From wave 4 flocks of Flitters join in. Spare ships come from the shop and the Second Wind card, not from points.",
     ] },
     { title: "METEORS", cards: [
       { name: "BIG METEOR", pts: "25", fps: 10, scale: 2, art: () => menuSpin(0), lines: ["SLOW. SPLITS INTO TWO MEDIUM METEORS."] },
@@ -1749,13 +2872,36 @@ const MENU = {
     { title: "RAIDERS", cards: [
       { name: "MANTA", boss: true, pts: "250", art: () => [sprite("manta0", pal()), sprite("manta1", pal())], lines: ["A BIG ALIEN SHIP. CRUISES ACROSS AND SPRAYS SHOTS IN EVERY DIRECTION."] },
       { name: "NEEDLE", boss: true, pts: "1000", fps: 8, art: () => [sprite("needle0", pal()), sprite("needle1", pal())], lines: ["SMALL AND QUICK. AIMS STRAIGHT AT YOU, AND GETS SHARPER AS YOU SCORE."] },
+      { name: "FLITTER", pts: "60   FROM WAVE 4", fps: 6, scale: 3, art: () => [sprite("flit0", pal()), sprite("flit1", pal())], lines: ["TINY MOTHS OF LIGHT THAT FLUTTER AT YOU IN FLOCKS. ONE HIT EACH. A METEOR SWATS THEM TOO. THEY CHARGE YOUR NOVA RING."] },
     ] },
     { title: "YOUR SHIP", cards: [
       { name: "ARROWHEAD", fps: 8, art: () => Array.from({ length: 16 }, (_, i) => shipSprite(pal(), i / 16 * Math.PI * 2)), lines: ["TURNS, THRUSTS AND FIRES 4 SHOTS AT A TIME. SHOTS WRAP AROUND THE EDGES TOO."] },
       { name: "WARP", art: () => menuWarpArt(), lines: ["A SECOND FINGER TAP JUMPS YOU TO THE SAFEST SPOT NEARBY. THEN IT RECHARGES FOR 4 SECONDS."] },
+      { name: "ORBITER", fps: 8, scale: 3, art: () => menuOrbitArt(), lines: ["CIRCLES YOUR SHIP AND FIRES AT PIECES NEARBY. A METEOR, SHOT OR FLITTER THAT TOUCHES IT DESTROYS IT INSTEAD OF YOU. UP TO 2."] },
+    ] },
+    { title: "ABILITIES", cards: [
+      { name: "1  NOVA RING", pts: "1 CHARGE PER 40 BREAKS", art: () => slotArt("nova", ICON_NOVA), scale: 3,
+        lines: ["A RING OF LIGHT BURSTS OUT FROM YOUR SHIP AND BREAKS EVERY PIECE IT TOUCHES ONE SIZE DOWN. RAIDERS AND FLITTERS IN IT ARE GONE. YOU START WITH 1."] },
+      { name: "2  BUMP FIELD", pts: "6 SECONDS   RECHARGES IN 25", art: () => slotArt("bumper", ICON_BUMPER), scale: 3,
+        lines: ["A FIELD AROUND YOUR SHIP. METEORS THAT TOUCH IT BOUNCE OFF AND BREAK, AND RAIDER SHOTS FIZZLE. IT BLINKS WHEN IT IS ABOUT TO RUN OUT."] },
     ] },
   ],
 };
+function slotArt(key, rows) {       // a touchpad slot icon, for the How to Play page
+  const p = pal();
+  return menuCanvas("icon" + key + p.id, 7, 7, g => rows.forEach((row, y) => [...row].forEach((c, x) => {
+    if (c === ".") return;
+    g.fillStyle = c === "W" ? "#ffffff" : p.plHi; g.fillRect(x, y, 1, 1);
+  })));
+}
+function menuOrbitArt() {
+  const p = pal();
+  return Array.from({ length: 8 }, (_, k) => menuCanvas("orbit" + p.id + k, 21, 21, g => {
+    g.drawImage(shipSprite(p, 0), 4, 4);
+    const a = k / 8 * Math.PI * 2;
+    g.drawImage(sprite("orbiter", p, false), Math.round(9 + Math.cos(a) * 8), Math.round(9 + Math.sin(a) * 8));
+  }));
+}
 function menuSpin(size) { return Array.from({ length: SPIN_FRAMES }, (_, f) => rockSprite(ROCK_SIZES[size], 2, f, pal())); }
 function menuWarpArt() {
   const p = pal();
