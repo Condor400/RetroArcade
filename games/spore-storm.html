@@ -483,7 +483,7 @@ const PROG = {
     { id: "last",   name: "LAST LEAF",    cost: 1200, icon: "heart",  desc: "ONCE A GAME, LOSING YOUR LAST LIFE IS FORGIVEN" },
   ],
   slot1: [{ id: "seed", name: "SEEDSHOT", icon: "split", desc: "SHOTS BURST INTO 3 SEEDS ON MUSHROOMS" },
-          { id: "fire", name: "WILDFIRE", icon: "fire", desc: "4 S OF BURNING SHOTS THAT SPREAD FIRE" }],
+          { id: "fire", name: "WILDFIRE", icon: "fire", desc: "4 S OF BURNING SHOTS THAT SPLIT AND SPREAD" }],
   slot2: [{ id: "bark", name: "BARK SHELL", icon: "shield", desc: "AUTO SHELL TAKES ONE HIT EVERY 30 S" },
           { id: "hedge", name: "HEDGE", icon: "leaf", desc: "A WALL OF HARD MUSHROOMS FOR 10 S" }],
   boons: [
@@ -1204,6 +1204,11 @@ function hitTest(b) {
       sfx.seed();
       return true;
     }
+    if (b.fire && !b.seed && b.own === "p") {         // Wildfire: one burning seed splits off, up-left or up-right
+      bullets.push({ x: c * CELL + 4, y: r * CELL - 2, vx: Math.random() < 0.5 ? -0.55 : 0.55, seed: true, fire: true, own: "s", lastMush: m });
+      sfx.seed();
+      return true;
+    }
     if (b.thorn > 0) { b.thorn--; return false; }   // rank 3: chip through and keep going
     return true;
   }
@@ -1715,7 +1720,7 @@ function draw() {
   if (scorp) ctx.drawImage(sprite("scorp", p, scorp.vx < 0), Math.round(scorp.x), Math.round(scorp.y));
   for (const g of gnats) ctx.drawImage(sprite("gnat" + (Math.floor(g.t * 10 + g.ph) % 2), p, false), Math.round(g.x), Math.round(g.y));
   for (const b of bullets) {
-    if (b.seed) { ctx.fillStyle = p.cap; ctx.fillRect(Math.floor(b.x), Math.floor(b.y), 2, 2); continue; }
+    if (b.seed) { ctx.fillStyle = b.fire ? (Math.floor(time * 16) % 2 ? "#ff9a3c" : "#ffe14a") : p.cap; ctx.fillRect(Math.floor(b.x), Math.floor(b.y), 2, 2); continue; }
     if (b.fire) { ctx.fillStyle = Math.floor(time * 20) % 2 ? "#ff9a3c" : "#ffe14f"; ctx.fillRect(Math.floor(b.x) - 1, Math.floor(b.y), 3, 5); continue; }
     ctx.fillStyle = b.own === "p" ? (b.fire ? (Math.floor(time * 16) % 2 ? "#ff9a3c" : "#ffe14a") : seedTime > 0 ? p.cap : "#ffffff") : p.plHi;
     ctx.fillRect(Math.floor(b.x), Math.floor(b.y), 1, b.own === "p" ? 5 : 3);
@@ -2452,7 +2457,7 @@ const MENU = {
       { name: "1  SEEDSHOT", pts: "4 SECONDS", art: () => sprite("seedIcon", pal()), scale: 3,
         lines: ["EVERY SHOT OF YOURS THAT HITS A MUSHROOM BURSTS INTO THREE SEEDS, LEFT, UP AND RIGHT. HOLD UP TO 2 COPIES. EACH ONE CHARGES ON ITS OWN: 20 KILLS FILL IT, AND A SCORPION FILLS ONE. KILLS WHILE IT IS ON DON'T COUNT. BOTH START EMPTY."] },
       { name: "1  WILDFIRE", pts: "4 SECONDS   GROVE RANK 8", art: () => sprite("fireIcon", pal()), scale: 3,
-        lines: ["PICK IT FOR SLOT 1 IN THE ROOT CELLAR. YOUR SHOTS BURN: A MUSHROOM YOU HIT BURNS AWAY IN 3 TICKS AND MAY LIGHT ITS NEIGHBORS. BURNING SHOTS GO STRAIGHT THROUGH SHELLS. CHARGES LIKE SEEDSHOT."] },
+        lines: ["PICK IT FOR SLOT 1 IN THE ROOT CELLAR. YOUR SHOTS BURN: A MUSHROOM YOU HIT BURNS AWAY IN 3 TICKS AND MAY LIGHT ITS NEIGHBORS, AND ONE BURNING SEED SPLITS OFF IT. BURNING SHOTS GO STRAIGHT THROUGH SHELLS. CHARGES LIKE SEEDSHOT."] },
       { name: "2  BARK SHELL", pts: "AUTOMATIC   EVERY 30 S", art: () => sprite("barkIcon", pal()), scale: 3,
         lines: ["A WOODEN SHELL GROWS AROUND YOU AND YOUR SPORELING BY ITSELF. IT TAKES ONE HIT FOR EITHER OF YOU, THEN REGROWS 30 SECONDS LATER. THE FIRST ONE GROWS 30 SECONDS INTO THE GAME."] },
       { name: "SPORELING", pts: "SPORE WINGS", art: () => [sprite("sporeling0", pal()), sprite("sporeling1", pal())], scale: 4,
