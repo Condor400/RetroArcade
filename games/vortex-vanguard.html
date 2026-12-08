@@ -37,10 +37,10 @@
 // ---------- grid & tuning ----------
 const CELL = 8, W = 240, H = 256;            // 240 x 256 logical pixels
 const SENS = 1.0;                            // touch drag, × the shared scale (cabDrag)
-const MOVE_MAX_SPEED = 400;                  // top touch move speed, px per second
+const MOVE_MAX_SPEED = 150;                  // top touch move speed, px per second (was 400; Connor 2026-12-08)
 const SHIP_Y = 226;                          // top of the player's ship
 const SHIP_W = 13;
-const KEY_SPEED = 130;                       // keyboard move speed, px per second
+const KEY_SPEED = 120;                       // keyboard move speed, px per second (was 130)
 const BOLT_SPEED = 340;                      // player bolts, px per second (was 380; player nerf 2026-12-08)
 const FIRE_GAP = 0.19;                       // seconds between volleys (was 0.16)
 const MAX_VOLLEYS = 2;                       // volleys on screen at once
@@ -71,6 +71,13 @@ const EXTRA_LIFE_EVERY = 0;                    // points per extra life; 0 = non
 const ENTRY_SPEED = 140;                     // fly-in speed on wave 1
 const DIVE_SPEED = 105;                      // dive speed on wave 1
 const SPEED_PER_WAVE = 5;                    // added to both, up to wave 12
+// past wave 12 the swarm keeps getting harder, up to wave 12 + LATE_WAVES (Connor 2026-12-08)
+const LATE_WAVES = 28;                       // late steps stop at wave 40
+const LATE_SPEED = 2.5;                      // fly-in and dive speed added per wave past 12
+const LATE_SHOT_SPEED = 2;                   // enemy shot speed added per wave past 12
+const LATE_DIVERS_EVERY = 4;                 // one more diver allowed at once every 4 waves past 12 ...
+const LATE_MAX_DIVERS = 12;                  // ... up to this many
+const LATE_SHOTS_EVERY = 6;                  // divers may fire one more shot every 6 waves past 12
 const ENEMY_SHOT_SPEED = 115;
 const SNARE_Y = 132;                         // where a Warden hovers to cast its beam
 const SNARE_REACH = 15;                      // half width of the beam where it catches you
@@ -1280,8 +1287,9 @@ const snareReach = () => ch("snare") ? 12 : SNARE_REACH;
 
 const pal = () => PALETTES[(wave - 1) % PALETTES.length];
 const lvl = () => Math.min(wave, 12) - 1;
-const entrySpeed = () => ENTRY_SPEED + lvl() * SPEED_PER_WAVE;
-const diveSpeed = () => DIVE_SPEED + lvl() * SPEED_PER_WAVE;
+const late = () => clamp(wave - 12, 0, LATE_WAVES);   // waves past 12, for the late ramp
+const entrySpeed = () => ENTRY_SPEED + lvl() * SPEED_PER_WAVE + late() * LATE_SPEED;
+const diveSpeed = () => DIVE_SPEED + lvl() * SPEED_PER_WAVE + late() * LATE_SPEED;
 const shipCX = () => ship.x + SHIP_W / 2;
 const WING_SIDES = ["L", "R", "LL", "RR"];         // the order wingmates join in
 const wingCount = () => WING_SIDES.reduce((n, k) => n + (wing[k] ? 1 : 0), 0);
@@ -1428,7 +1436,7 @@ function enemyFire(e, aimJitter = 0) {
   const tx = shipCX() + (Math.random() - 0.5) * aimJitter, ty = SHIP_Y + 6;
   let a = Math.atan2(ty - e.y, tx - e.x);
   a = clamp(a, 35 * RAD, 145 * RAD);
-  const v = ENEMY_SHOT_SPEED + lvl() * 4;
+  const v = ENEMY_SHOT_SPEED + lvl() * 4 + late() * LATE_SHOT_SPEED;
   eShots.push({ x: e.x, y: e.y + 4, vx: Math.cos(a) * v, vy: Math.sin(a) * v });
   sfx.eshot();
 }
@@ -1445,7 +1453,7 @@ function startDive(e, snare) {
   e.phase = 0; e.h = 270; e.speed = diveSpeed();
   const dir = e.x < W / 2 ? -1 : 1;                          // loop away from the middle
   setScript(e, [[0.85, 210 * dir]], 1);
-  e.shotsLeft = Math.floor(Math.random() * (2 + Math.min(2, Math.floor(wave / 3))));
+  e.shotsLeft = Math.floor(Math.random() * (2 + Math.min(2, Math.floor(wave / 3)) + Math.floor(late() / LATE_SHOTS_EVERY)));
   e.fireT = 0.15 + Math.random() * 0.5;
   e.loopBack = e.kind === 1 && Math.random() < 0.5;
   e.tx = clamp(shipCX(), 24, W - 24);
@@ -1572,8 +1580,8 @@ function updateDives(dt) {
   const n = enemies.length;
   const inForm = enemies.filter(e => e.mode === "form");
   const divers = enemies.filter(isAttacking).length;
-  const maxD = n <= 6 ? n : Math.min(2 + Math.floor(wave / 2), MAX_DIVERS);
-  const gap = n <= 6 ? 0.4 : Math.max(0.45, 2.1 - wave * 0.13);
+  const maxD = n <= 6 ? n : Math.min(2 + Math.floor(wave / 2), Math.min(LATE_MAX_DIVERS, MAX_DIVERS + Math.floor(late() / LATE_DIVERS_EVERY)));
+  const gap = n <= 6 ? 0.4 : Math.max(0.45 - late() * 0.005, 2.1 - wave * 0.13);
   if (!inForm.length || divers >= maxD) { diveTimer = 0.2; return; }
   diveTimer = gap * (0.7 + Math.random() * 0.6);
   const wardens = inForm.filter(e => e.kind === 2);
@@ -2932,9 +2940,9 @@ const MENU = {
       "Win wingmates by rescuing a captured ship or catching a wing core.",
       "#BONUS RUN",
       "Waves 3, 7, 11 and so on: 40 flyers loop through without shooting. 100 each, 10000 for all 40.",
-      "The swarm gets faster up to wave 12.",
+      "The swarm gets faster every wave. Past wave 12 it keeps speeding up more slowly, fires more and sends more divers, up to wave 40.",
       "#TOUGHER WAVES",
-      "From wave 5 Splitters burst into two diving Mites. From wave 9 Lancers take two hits, and from wave 13 Wardens take three. Up to 8 enemies dive at once.",
+      "From wave 5 Splitters burst into two diving Mites. From wave 9 Lancers take two hits, and from wave 13 Wardens take three. Up to 8 enemies dive at once, rising to 12 by wave 40.",
     ] },
     { title: "THE SWARM", cards: [
       { name: "SWIRLET", pts: "30   FROM WAVE 2", art: () => [sprite("swirl0", pal(), ""), sprite("swirl1", pal(), "")], scale: 3, lines: ["TINY MINIONS THAT STREAM OUT OF A VORTEX AND CIRCLE DOWN AT YOU. ONE HIT EACH. THEY CHARGE YOUR FAN TOO."] },
