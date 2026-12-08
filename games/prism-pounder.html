@@ -2075,6 +2075,20 @@ const PAD_MOVE_SHARE = 2 / 3;
 const padHalves = () => PAD_LAYOUTS[padLayoutName()].halves;
 function padSensStep() { const i = padSet.sens; return Number.isInteger(i) && i >= 0 && i < PAD_SENS.length ? i : PAD_SENS_DEFAULT; }
 const cabSens = () => PAD_SENS[padSensStep()];
+// Finger drag is measured in css px (close to a fixed physical distance), never
+// against the size of the screen or the pad, so the same thumb travel moves the
+// same distance on iPhone and iPad. About 4 cm of thumb travel crosses the field.
+const PAD_GAIN = 0.87;                               // logical px per css px of drag at sensitivity 4
+const PAD_CARRY = 60;                                // drag over a game's top speed waits here (logical px)
+const cabDrag = cssPx => cssPx * PAD_GAIN * cabSens();
+// one frame of touch movement, capped at maxSpeed (logical px/s); the rest is
+// carried (up to PAD_CARRY) so the ship catches up instead of jumping
+function cabCapMove(dx, dy, maxSpeed, dt) {
+  const m = maxSpeed * dt, len = Math.hypot(dx, dy);
+  if (len <= m) return { x: dx, y: dy, rx: 0, ry: 0 };
+  const k = m / len, rx = dx - dx * k, ry = dy - dy * k, rl = Math.hypot(rx, ry), c = rl > PAD_CARRY ? PAD_CARRY / rl : 1;
+  return { x: dx * k, y: dy * k, rx: rx * c, ry: ry * c };
+}
 function padSetLayout(name) {
   if (!PAD_LAYOUTS[name]) return;
   padLayoutCur = name;
