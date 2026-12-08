@@ -30,7 +30,7 @@
    VORTEX VANGUARD — an original swarm shooter
    The swarm swirls out of the vortex into formation, then dives at you.
    Wardens snare your ship with a gravity beam; shoot them mid-flight to
-   win it back as a wingmate. Up to two wingmates fly at your sides.
+   win it back as a wingmate. Up to three wingmates fly at your sides.
    Single file: edit in Textastic, play in Safari.
    ========================================================= */
 
@@ -41,30 +41,31 @@ const MOVE_MAX_SPEED = 400;                  // top touch move speed, px per sec
 const SHIP_Y = 226;                          // top of the player's ship
 const SHIP_W = 13;
 const KEY_SPEED = 130;                       // keyboard move speed, px per second
-const BOLT_SPEED = 380;                      // player bolts, px per second
-const FIRE_GAP = 0.16;                       // seconds between volleys
+const BOLT_SPEED = 340;                      // player bolts, px per second (was 380; player nerf 2026-12-08)
+const FIRE_GAP = 0.19;                       // seconds between volleys (was 0.16)
 const MAX_VOLLEYS = 2;                       // volleys on screen at once
-const MAX_WINGMATES = 4;                     // two at each side
+const MAX_WINGMATES = 3;                     // two on the left, one on the right (was 4)
 // tougher waves for touch players
 const SPLITTER_WAVE = 5;                     // from this wave some Lancers are Splitters: they burst into 2 diving Mites
 const LANCER_HP_WAVE = 9;                    // from this wave Lancers take 2 hits
 const WARDEN_HP_WAVE = 13;                   // from this wave Wardens take 3 hits
 const MAX_DIVERS = 8;                        // most enemies diving at once (late waves)
-const NO_DIVE_BONUS = 2000;                  // clear the formation before anyone dives
+const NO_DIVE_BONUS = 1500;                  // clear the formation before anyone dives
 // slot 1: Fan formation, every volley spreads wide
-const FAN_SECS = 10;
-const FAN_KILLS = 30;                        // kills that charge one Fan formation
+const FAN_SECS = 7;                          // (was 10)
+const FAN_KILLS = 40;                        // kills that charge one Fan formation (was 30)
 const FAN_MAX = 2, FAN_START = 1;            // charges you can hold / start with
 const FAN_SPREAD = 0.27;                     // sideways drift of an angled bolt per px it climbs
 // slot 2: Mirror plate
-const MIRROR_SECS = 10;                      // lasts this long, or until it takes a hit
-const MIRROR_RECHARGE = 30;                  // seconds before it can be raised again
-const MIRROR_STUN = 3;                       // a snare beam bounced back stuns its Warden this long
+const MIRROR_SECS = 7;                       // lasts this long, or until it takes a hit (was 10)
+const MIRROR_RECHARGE = 40;                  // seconds before it can be raised again (was 30)
+const MIRROR_STUN = 2;                       // a snare beam bounced back stuns its Warden this long (was 3)
 // weapon rank: +1 for each wave cleared without losing a ship, -1 for each ship lost
 const RANK_MAX = 3;
-const RANK_FIRE_GAP = [FIRE_GAP, 0.13, 0.13, 0.13];
-const RANK_VOLLEYS = [MAX_VOLLEYS, MAX_VOLLEYS, 3, 3];
-// rank 3: your ship fires two bolts and wingmate bolts go through one enemy
+const RANK_FIRE_GAP = [FIRE_GAP, 0.17, 0.16, 0.15];   // was 0.16 / 0.13 / 0.13 / 0.13
+const RANK_VOLLEYS = [MAX_VOLLEYS, MAX_VOLLEYS, MAX_VOLLEYS, 3];   // 3 volleys only at rank 3 (was rank 2)
+// rank 3: three volleys, your ship fires two bolts and wingmate bolts go through one enemy
+const CLEAN_WAVE_WINGMATE = false;           // a clean wave no longer adds a wingmate (player nerf 2026-12-08)
 const START_LIVES = 3;
 const EXTRA_LIFE_EVERY = 0;                    // points per extra life; 0 = none (Connor, 2026-12-07: lives come from the shop and the Second Wind card; was 20000)
 const ENTRY_SPEED = 140;                     // fly-in speed on wave 1
@@ -73,7 +74,7 @@ const SPEED_PER_WAVE = 5;                    // added to both, up to wave 12
 const ENEMY_SHOT_SPEED = 115;
 const SNARE_Y = 132;                         // where a Warden hovers to cast its beam
 const SNARE_REACH = 15;                      // half width of the beam where it catches you
-const CORE_DROP_CHANCE = 0.5;                // a diving Warden may drop a wing core
+const CORE_DROP_CHANCE = 0.3;                // a diving Warden may drop a wing core (was 0.5)
 const BONUS_EVERY = 4;                       // waves 3, 7, 11... are bonus runs
 const RESCUE_POINTS = 1000;
 const GAME_ID = "vortex-vanguard";
@@ -600,47 +601,47 @@ function drawAchToast() {
 // Lists for the shared "RPG progress" block below. Shop costs and the rank ladder live in that block.
 const PROG = {
   cur: "FLUX", curIcon: "ring", curCol: "#c890ff", shop: "THE HANGAR", rankName: "PILOT RANK", unit: "WAVE",
-  div: 150,                               // 1 Flux per 150 points, plus feats (see FEAT_*)
+  div: 180,                               // 1 Flux per 180 points (was 150), plus feats (see FEAT_*)
   lvAt: { x: 60, y: 1 }, lvCol: "#9cf27a", goY: 182,
   ach: { first: "hangar", max: "acehangar" },
   tracks: [
     { id: "life",    name: "SPARE HULL",    desc: "A PERMANENT 3RD SPARE SHIP", max: 1, life: true, icon: "heart" },
-    { id: "barrels", name: "HOT BARRELS",   desc: "-4% TIME BETWEEN VOLLEYS", max: 5, icon: "gap" },
-    { id: "ion",     name: "ION BOLTS",     desc: "+5% BOLT SPEED",           max: 5, icon: "bolt" },
-    { id: "coils",   name: "FAN COILS",     desc: "SLOT 1: 3 FEWER KILLS",    max: 5, icon: "split" },
-    { id: "polish",  name: "MIRROR POLISH", desc: "SLOT 2: RECHARGE -3 S",    max: 5, icon: "shield" },
-    { id: "academy", name: "WING ACADEMY",  desc: "+CORES. 3+: START WINGMATE", max: 5, icon: "wing" },
+    { id: "barrels", name: "HOT BARRELS",   desc: "-3% TIME BETWEEN VOLLEYS", max: 5, icon: "gap" },
+    { id: "ion",     name: "ION BOLTS",     desc: "+4% BOLT SPEED",           max: 5, icon: "bolt" },
+    { id: "coils",   name: "FAN COILS",     desc: "SLOT 1: 2 FEWER KILLS",    max: 5, icon: "split" },
+    { id: "polish",  name: "MIRROR POLISH", desc: "SLOT 2: RECHARGE -2 S",    max: 5, icon: "shield" },
+    { id: "academy", name: "WING ACADEMY",  desc: "+CORES. 5: START WINGMATE", max: 5, icon: "wing" },
   ],
   charms: [
-    { id: "ladder", name: "RESCUE LADDER", cost: 300,  icon: "plus",  desc: "RESCUES PAY 1000, THEN 1500, THEN 2000" },
+    { id: "ladder", name: "RESCUE LADDER", cost: 300,  icon: "plus",  desc: "RESCUES PAY 1000, THEN 1250, THEN 1500" },
     { id: "magnet", name: "CORE MAGNET",   cost: 400,  icon: "ring",  desc: "WING CORES DRIFT TOWARD YOUR SHIP" },
-    { id: "early",  name: "EARLY BIRD",    cost: 500,  icon: "star",  desc: "ENEMIES SHOT WHILE FLYING IN PAY X1.5" },
-    { id: "snare",  name: "SNARE BREAKER", cost: 600,  icon: "eye",   desc: "SNARE BEAMS ARE NARROWER (10 PX, NOT 15)" },
+    { id: "early",  name: "EARLY BIRD",    cost: 500,  icon: "star",  desc: "ENEMIES SHOT WHILE FLYING IN PAY X1.25" },
+    { id: "snare",  name: "SNARE BREAKER", cost: 600,  icon: "eye",   desc: "SNARE BEAMS ARE NARROWER (12 PX, NOT 15)" },
     { id: "hard",   name: "HARD WING",     cost: 800,  icon: "wing",  desc: "EACH WINGMATE SURVIVES ONE HIT A WAVE" },
     { id: "last",   name: "LAST SHIP",     cost: 1200, icon: "heart", desc: "ONCE A GAME, THE HIT ON YOUR LAST SHIP MISSES" },
   ],
-  slot1: [{ id: "fan", name: "FAN", icon: "split", desc: "ANGLED BOLTS AND A FANNED WING FOR 10 S" },
+  slot1: [{ id: "fan", name: "FAN", icon: "split", desc: "ANGLED BOLTS AND A FANNED WING FOR 7 S" },
           { id: "lance", name: "STARBREAKER", icon: "beam", desc: "A WIDE LANCE BURNS STRAIGHT UP FOR 1 S" }],
   slot2: [{ id: "mirror", name: "MIRROR", icon: "shield", desc: "A PLATE BOUNCES ONE HIT BACK" },
-          { id: "recall", name: "RECALL", icon: "clock", desc: "DIVERS GO HOME, NO DIVES FOR 3 S" }],
+          { id: "recall", name: "RECALL", icon: "clock", desc: "DIVERS GO HOME, NO DIVES FOR 2 S" }],
   boons: [
-    { id: "over",    name: "OVERDRIVE",     lines: ["+1 VOLLEY", "ON SCREEN"],         max: 2, rar: 1, icon: "split" },
-    { id: "homing",  name: "HOMING SPARKS", lines: ["BOLTS BEND", "TOWARD DIVERS"],    max: 2, rar: 1, icon: "spark" },
-    { id: "call",    name: "WING CALL",     lines: ["+1 WINGMATE", "NOW"],             max: 3, rar: 0, icon: "wing", take: () => addWingmate(), ok: () => wingCount() < MAX_WINGMATES },
-    { id: "coil",    name: "FAN COIL",      lines: ["+1 SLOT 1 CHARGE", "HOLD 1 MORE"], max: 2, rar: 1, icon: "split", take: () => { fanCharges = Math.min(fanMax(), fanCharges + 1); } },
-    { id: "piercer", name: "PIERCER",       lines: ["WING BOLTS", "PIERCE 1 MORE"],    max: 2, rar: 0, icon: "pierce" },
-    { id: "bounty",  name: "BOUNTY",        lines: ["DIVING ENEMIES", "PAY X1.25"],    max: 2, rar: 0, icon: "coin" },
-    { id: "quick",   name: "QUICK TRIGGER", lines: ["FIRE 8%", "FASTER"],              max: 3, rar: 0, icon: "gap" },
-    { id: "wind",    name: "SECOND WIND",   lines: ["+1 SHIP"],                        max: 2, rar: 2, icon: "heart", take: () => { lives = Math.min(lives + 1, 6); }, ok: () => lives < 6 },
+    { id: "over",    name: "OVERDRIVE",     lines: ["+1 VOLLEY", "ON SCREEN"],         max: 1, rar: 1, icon: "split" },
+    { id: "homing",  name: "HOMING SPARKS", lines: ["BOLTS BEND", "TOWARD DIVERS"],    max: 1, rar: 1, icon: "spark" },
+    { id: "call",    name: "WING CALL",     lines: ["+1 WINGMATE", "NOW"],             max: 2, rar: 0, icon: "wing", take: () => addWingmate(), ok: () => wingCount() < MAX_WINGMATES },
+    { id: "coil",    name: "FAN COIL",      lines: ["+1 SLOT 1 CHARGE", "HOLD 1 MORE"], max: 1, rar: 1, icon: "split", take: () => { fanCharges = Math.min(fanMax(), fanCharges + 1); } },
+    { id: "piercer", name: "PIERCER",       lines: ["WING BOLTS", "PIERCE 1 MORE"],    max: 1, rar: 0, icon: "pierce" },
+    { id: "bounty",  name: "BOUNTY",        lines: ["DIVING ENEMIES", "PAY X1.15"],    max: 2, rar: 0, icon: "coin" },
+    { id: "quick",   name: "QUICK TRIGGER", lines: ["FIRE 6%", "FASTER"],              max: 2, rar: 0, icon: "gap" },
+    { id: "wind",    name: "SECOND WIND",   lines: ["+1 SHIP"],                        max: 1, rar: 2, icon: "heart", take: () => { lives = Math.min(lives + 1, 6); }, ok: () => lives < 6 },
     { id: "kamikaze", name: "BLAZE WING",   lines: ["A LOST WINGMATE", "BLOWS UP FOES"], max: 1, rar: 2, rank: 6, icon: "fire" },
     { id: "coreluck", name: "CORE LUCK",    lines: ["DIVING WARDENS", "ALWAYS DROP"],  max: 1, rar: 1, rank: 6, icon: "ring" },
   ],
-  warp: [{ wave: 6, rank: 4, best: 10, bonus: 8000 }, { wave: 10, rank: 15, best: 15, bonus: 18000 }, { wave: 16, rank: 20, best: 20, bonus: 45000 }],
+  warp: [{ wave: 6, rank: 4, best: 10, bonus: 6000 }, { wave: 10, rank: 15, best: 15, bonus: 14000 }, { wave: 16, rank: 20, best: 20, bonus: 35000 }],
 };
-const FEAT_CLEAN = 8, FEAT_RESCUE = 10, FEAT_NODIVE = 15, FEAT_PERFECT = 20;   // Flux for feats
-const LANCE_SECS = 1, LANCE_W = 24, LANCE_PER_WING = 8;   // Starbreaker
-const RECALL_HOLD = 3, RECALL_RECHARGE = 30;              // Recall
-const BLAZE_R = 26;                                       // Blaze Wing boon blast radius
+const FEAT_CLEAN = 6, FEAT_RESCUE = 8, FEAT_NODIVE = 12, FEAT_PERFECT = 15;   // Flux for feats
+const LANCE_SECS = 1, LANCE_W = 18, LANCE_PER_WING = 6;   // Starbreaker
+const RECALL_HOLD = 2, RECALL_RECHARGE = 40;              // Recall
+const BLAZE_R = 20;                                       // Blaze Wing boon blast radius
 // ----- Swirlets: tiny 6 px minions that stream out of a vortex -----
 const SWIRL_WAVE = 2;                         // first wave with Swirlets (never on bonus runs)
 const SWIRL_GAP = [9, 13];                    // seconds between streams (x0.97 per wave, down to half)
@@ -1270,12 +1271,12 @@ let rank = 0, fanCharges = FAN_START, fanKills = 0, fanTime = 0, mirrorTime = 0,
 const keys = {};
 let swirls = [], swirlTimer = 6, lance = null, recallT = 0, lastUsed = false, rescueN = 0, wingArmor = {};
 // what the shop, charms and boons add (see "RPG progress")
-const fireGap = () => Math.max(0.09, RANK_FIRE_GAP[rank] * Math.pow(0.96, tr("barrels")) * Math.pow(0.92, bl("quick")));
-const boltSpeed = () => BOLT_SPEED * (1 + 0.05 * tr("ion"));
-const fanNeed = () => FAN_KILLS - 3 * tr("coils");
+const fireGap = () => Math.max(0.12, RANK_FIRE_GAP[rank] * Math.pow(0.97, tr("barrels")) * Math.pow(0.94, bl("quick")));
+const boltSpeed = () => BOLT_SPEED * (1 + 0.04 * tr("ion"));
+const fanNeed = () => FAN_KILLS - 2 * tr("coils");
 const fanMax = () => FAN_MAX + bl("coil");
-const slot2Recharge = () => (prSlot(2) === "recall" ? RECALL_RECHARGE : MIRROR_RECHARGE) - 3 * tr("polish");
-const snareReach = () => ch("snare") ? 10 : SNARE_REACH;
+const slot2Recharge = () => (prSlot(2) === "recall" ? RECALL_RECHARGE : MIRROR_RECHARGE) - 2 * tr("polish");
+const snareReach = () => ch("snare") ? 12 : SNARE_REACH;
 
 const pal = () => PALETTES[(wave - 1) % PALETTES.length];
 const lvl = () => Math.min(wave, 12) - 1;
@@ -1672,8 +1673,8 @@ function hitEnemy(e) {
     const escorts = enemies.filter(o => o.alive && o.leader === e).length;
     if (escorts) pts = 400 + 400 * escorts;                 // 800 or 1200 with its escort still flying
   }
-  if (attacking && bl("bounty")) pts = Math.round(pts * (1 + 0.25 * bl("bounty")));
-  if (e.mode === "enter" && ch("early")) pts = Math.round(pts * 1.5);
+  if (attacking && bl("bounty")) pts = Math.round(pts * (1 + 0.15 * bl("bounty")));
+  if (e.mode === "enter" && ch("early")) pts = Math.round(pts * 1.25);
   addScore(pts);
   if (attacking && pts >= 400) popup(e.x, e.y - 6, pts);
   explode(e.x, e.y, col, e.kind === 2 ? 22 : 12, e.kind === 2 ? 60 : 50);
@@ -1683,14 +1684,14 @@ function hitEnemy(e) {
     const cy = e.y - 13;
     if (attacking) {
       rescues.push({ x: e.x, y: cy, a: 0 });
-      const rp = ch("ladder") ? [1000, 1500, 2000][Math.min(2, rescueN)] : RESCUE_POINTS; rescueN++;
+      const rp = ch("ladder") ? [1000, 1250, 1500][Math.min(2, rescueN)] : RESCUE_POINTS; rescueN++;
       addScore(rp); statPower("rescue"); popup(e.x, cy - 8, "RESCUE " + rp); chargeFan(fanNeed()); prFeat(FEAT_RESCUE);
       unlock("rescue");
       sfx.rescue();
     } else {
       explode(e.x, cy, "#ff5a5a", 16, 40); popup(e.x, cy - 8, "LOST"); sfx.lost();
     }
-  } else if (e.kind === 2 && attacking && (bl("coreluck") || Math.random() < CORE_DROP_CHANCE + 0.08 * tr("academy"))) {
+  } else if (e.kind === 2 && attacking && (bl("coreluck") || Math.random() < CORE_DROP_CHANCE + 0.05 * tr("academy"))) {
     cores.push({ x: e.x, y: e.y });
   }
 }
@@ -1733,7 +1734,7 @@ function updateRescues(dt) {
 function updateCores(dt) {
   for (const c of cores) {
     c.y += 48 * dt;
-    if (ch("magnet") && ship.alive) c.x += clamp(shipCX() - c.x, -60 * dt, 60 * dt);
+    if (ch("magnet") && ship.alive) c.x += clamp(shipCX() - c.x, -40 * dt, 40 * dt);
     if (ship.alive && overlap(c.x - 3, c.y - 3, 7, 7, ship.x - wingLeft(), SHIP_Y, SHIP_W + wingLeft() + wingRight(), 13)) {
       c.done = true; sfx.core(); statPower("core");
       if (addWingmate()) { bannerText = "WINGMATE JOINS"; bannerText2 = ""; bannerTimer = 1.2; }
@@ -1959,7 +1960,7 @@ function startGame() {
   swirls = []; swirlTimer = 6; lance = null; recallT = 0; lastUsed = false; rescueN = 0; wingArmor = {};
   const warp = prStart();                            // shop, charms and loadout for this run
   lives = START_LIVES + tr("life");
-  for (let i = tr("academy") >= 5 ? 2 : tr("academy") >= 3 ? 1 : 0; i > 0; i--) joinWingmate();
+  for (let i = tr("academy") >= 5 ? 1 : 0; i > 0; i--) joinWingmate();
   if (warp) {                                        // warp start: later wave, bonus points, rank 1, a wingmate
     wave = warp.wave; score = warp.bonus; hi = Math.max(hi, score); rank = 1; joinWingmate();
     if (EXTRA_LIFE_EVERY > 0) nextLife = (Math.floor(score / EXTRA_LIFE_EVERY) + 1) * EXTRA_LIFE_EVERY;
@@ -2072,7 +2073,7 @@ function update(dt) {
           if (cleanRun >= 3) unlock("streak3");
           if (cleanRun >= 5) unlock("streak5");
           if (rank < RANK_MAX) { rank++; notes.push("RANK " + rank); setTimeout(sfx.rankUp, 300); }
-          if (addWingmate()) notes.push("WINGMATE");
+          if (CLEAN_WAVE_WINGMATE && addWingmate()) notes.push("WINGMATE");
         }
         if (!dived) prFeat(FEAT_NODIVE);
         const got = prBank();
@@ -2892,7 +2893,7 @@ const MENU = {
     score = s.score; lives = s.lives; wave = s.wave; nextLife = s.nextLife;
     wing = { L: !!s.wingL, R: !!s.wingR, LL: !!s.wingLL, RR: !!s.wingRR };
     rank = clamp(s.rank | 0, 0, RANK_MAX); cleanRun = Math.max(0, s.run | 0); fanCharges = clamp(s.fan == null ? FAN_START : s.fan | 0, 0, fanMax());
-    fanKills = clamp(s.fanKills | 0, 0, fanNeed() - 1); mirrorCd = clamp(+s.mirrorCd || 0, 0, RECALL_RECHARGE);
+    fanKills = clamp(s.fanKills | 0, 0, fanNeed() - 1); mirrorCd = clamp(+s.mirrorCd || 0, 0, Math.max(RECALL_RECHARGE, MIRROR_RECHARGE));
     clampShip();
     spawnWave();
   },
@@ -2900,7 +2901,7 @@ const MENU = {
   howTo: [
     { title: "SHOP AND RANK", text: [
       "#FLUX",
-      "Everything you score earns Flux: 1 for every 150 points, plus extra for clean waves, rescues, no-dive clears and perfect bonus runs. Nothing drops it: you earn it by playing.",
+      "Everything you score earns Flux: 1 for every 180 points, plus extra for clean waves, rescues, no-dive clears and perfect bonus runs. Nothing drops it: you earn it by playing.",
       "It is saved at the end of every wave and at game over, so losing a ship never loses it.",
       "#THE HANGAR",
       "Tap SHOP on the title or game-over screen. Tap an upgrade once to see it, again to buy it. Upgrades last forever.",
@@ -2920,15 +2921,15 @@ const MENU = {
       "The two small slots above the button are your abilities: 1 FAN FORMATION and 2 MIRROR PLATE. Tap one to use it.",
       "Keyboard: arrows or A/D, Space fires, 1 and 2 use the abilities, P pauses, Esc opens this menu, M mutes.",
       "#EARN YOUR POWER",
-      "Clear a wave without losing a ship to raise your weapon RANK (up to 3, shown at the top) and gain a wingmate. Losing a ship drops one rank.",
-      "RANK 1: faster fire. RANK 2: three volleys at a time. RANK 3: your ship fires two bolts and wingmate bolts go through an enemy.",
-      "Clear the formation before anyone dives for a 2000 bonus.",
+      "Clear a wave without losing a ship to raise your weapon RANK (up to 3, shown at the top). Losing a ship drops one rank.",
+      "RANK 1 AND 2: faster fire. RANK 3: three volleys at a time, your ship fires two bolts and wingmate bolts go through an enemy.",
+      "Clear the formation before anyone dives for a 1500 bonus.",
       "#SNARE BEAM",
       "A Warden may hover low and cast a striped gravity beam. Get caught and it hauls your ship away.",
       "Shoot that Warden while it is flying, not in formation, to win your ship back as a wingmate.",
       "#WINGMATES",
-      "Up to four wingmates fly at your sides, two each side, and fire with you. A hit on a wingmate costs only the wingmate, and a beam takes your outermost wingmate before it takes you.",
-      "Win wingmates by rescuing a captured ship, catching a wing core, or clearing a wave without losing a ship.",
+      "Up to three wingmates fly at your sides and fire with you. A hit on a wingmate costs only the wingmate, and a beam takes your outermost wingmate before it takes you.",
+      "Win wingmates by rescuing a captured ship or catching a wing core.",
       "#BONUS RUN",
       "Waves 3, 7, 11 and so on: 40 flyers loop through without shooting. 100 each, 10000 for all 40.",
       "The swarm gets faster up to wave 12.",
@@ -2950,15 +2951,15 @@ const MENU = {
     ] },
     { title: "YOUR FLIGHT", cards: [
       { name: "VANGUARD", fps: 8, art: () => [sprite("ship", pal()), sprite("ship", pal(), "f1")], lines: ["YOUR SHIP. ONE HIT AND IT'S A SHIP GONE."] },
-      { name: "WINGMATE", fps: 8, art: () => [sprite("wing", pal()), sprite("wing", pal(), "f1")], lines: ["FLIES AT YOUR SIDE AND FIRES WITH YOU. UP TO FOUR, TWO EACH SIDE."] },
+      { name: "WINGMATE", fps: 8, art: () => [sprite("wing", pal()), sprite("wing", pal(), "f1")], lines: ["FLIES AT YOUR SIDE AND FIRES WITH YOU. UP TO THREE."] },
       { name: "WING CORE", art: () => menuCoreArt(), fps: 5, lines: ["A WARDEN SHOT DOWN IN FLIGHT MAY DROP ONE. CATCH IT FOR A NEW WINGMATE."] },
       { name: "CAPTURED SHIP", pts: "1000", art: () => sprite("ship", pal(), "cap"), lines: ["YOUR OLD SHIP, TURNED RED. RESCUE IT AND IT JOINS YOU, AND FAN FORMATION GETS A FULL CHARGE."] },
     ] },
     { title: "ABILITIES", cards: [
-      { name: "1  FAN FORMATION", pts: "10 SECONDS", art: () => slotArt("fan", ICON_FAN), scale: 3,
-        lines: ["YOUR SHIP ADDS TWO ANGLED BOLTS AND YOUR WINGMATES FAN THEIR SHOTS OUTWARD. 30 KILLS EARN A CHARGE. HOLD UP TO 2. YOU START WITH 1."] },
-      { name: "2  MIRROR PLATE", pts: "10 SECONDS", art: () => slotArt("mirror", ICON_MIRROR), scale: 3,
-        lines: ["TAKES ONE HIT AND SENDS THE SHOT BACK INTO THE SWARM. A SNARE BEAM BOUNCES BACK AND STUNS ITS WARDEN FOR 3 SECONDS. RECHARGES IN 30."] },
+      { name: "1  FAN FORMATION", pts: "7 SECONDS", art: () => slotArt("fan", ICON_FAN), scale: 3,
+        lines: ["YOUR SHIP ADDS TWO ANGLED BOLTS AND YOUR WINGMATES FAN THEIR SHOTS OUTWARD. 40 KILLS EARN A CHARGE. HOLD UP TO 2. YOU START WITH 1."] },
+      { name: "2  MIRROR PLATE", pts: "7 SECONDS", art: () => slotArt("mirror", ICON_MIRROR), scale: 3,
+        lines: ["TAKES ONE HIT AND SENDS THE SHOT BACK INTO THE SWARM. A SNARE BEAM BOUNCES BACK AND STUNS ITS WARDEN FOR 2 SECONDS. RECHARGES IN 40."] },
     ] },
   ],
 };

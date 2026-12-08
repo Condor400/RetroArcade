@@ -608,14 +608,14 @@ const GUIDES = {
           ".A........A|..A.BBBB.A|...BBBBBB|..BBCCCCBB|.BBCCDDCCBB|.BBCCDDCCBB|..BBCCCCBB|...BBBBBB|..A.BBBB.A|.A........A",
           ".A........A|..A.BBBB.A|...BBBBBB|..BBBBBBBB|.BBBBBBBBBB|.BBAAAAAABB|..BBBBBBBB|...BBBBBB|..A.BBBB.A|.A........A",
         ] } },
-      { name: "DUSKWING", pts: "400   14 HITS   WAVES 8, 16, 24", boss: true, lines: ["SWOOPS LOW ACROSS THE SKY. STAY CLEAR."],
+      { name: "DUSKWING", pts: "400   14 HITS   WAVES 8, 16, 24", boss: true, lines: ["FLASHES AND MARKS ITS DIVE SPOT, THEN SWOOPS LOW ACROSS THE SKY. STAY CLEAR."],
         art: { colors: {"A":"#b77dff","B":"#ffd24f","C":"#ffd0e6"}, frames: [
           "A............A|AA....BB....AA|AAA..BCCB..AAA|.AAAABBBBAAAA|..AAAAAAAAAA|....AAAAAA|.....A..A|....A....A",
           "......BB|.....BCCB|..AAABBBBAAA|.AAAAAAAAAAAA|AAA.AAAAAA.AAA|AA...AAAA...AA|A.....AA.....A|......AA",
         ] } },
     ] },
     { title: "THE BOSS", cards: [
-      { name: "GLOAM MOTHER", pts: "EYE 500   BOSS 2000", boss: true, fps: 2, lines: ["EVERY 5TH WAVE. SHOOT UP THROUGH HER THREE EYES TO BRING HER DOWN. SHE MOVES FASTER WITH EVERY EYE LOST."],
+      { name: "GLOAM MOTHER", pts: "EYE 500   BOSS 2000", boss: true, fps: 2, lines: ["EVERY 5TH WAVE. HER EYES STAY SHUT FOR A MOMENT AFTER SHE ARRIVES. THEN SHOOT UP THROUGH HER THREE EYES TO BRING HER DOWN. SHE MOVES FASTER WITH EVERY EYE LOST."],
         art: { colors: {"A":"#7a3cff","B":"#ff5fa2","C":"#ffd0e6","D":"#000000","E":"#a848df","F":"#ffa8ce","G":"#592139"}, frames: [
           "..........AAAAAAAAAAAA|.......AAAAAAAAAAAAAAAAAA|.....AAAAAAAABBBBBBAAAAAAAA|...AAABBBAAAABCCCCBAAAABBBAAA|..AAABCCDBAAABCDDCBAAABDCCBAAA|.AAAABCDDBAAABCCCCBAAABDDCBAAAA|AAAAAABBBAAAAABBBBAAAAABBBAAAAAA|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA|AABBAABBAABBAABBBBAABBAABBAABBAA|.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA|..A.AA..A.AA..A..A..AA.A..AA.A|..A..A..A..A..A..A..A..A..A..A|.A..A..A..A..A....A..A..A..A..A|.A...A..A...A......A...A..A...A|A....A.A....A......A....A.A....A|.....A......A......A......A",
           "..........EEEEEEEEEEEE|.......EEEEEEEEEEEEEEEEEE|.....EEEEEEEEBBBBBBEEEEEEEE|...EEEBBBEEEEBFFFFBEEEEBBBEEE|..EEEBFFGBEEEBFGGFBEEEBGFFBEEE|.EEEEBFGGBEEEBFFFFBEEEBGGFBEEEE|EEEEEEBBBEEEEEBBBBEEEEEBBBEEEEEE|EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE|EEBBEEBBEEBBEEBBBBEEBBEEBBEEBBEE|.EEEEEEEEEEEEEEEEEEEEEEEEEEEEEE|..E.EE..E.EE..E..E..EE.E..EE.E|..E..E..E..E..E..E..E..E..E..E|.E..E..E..E..E....E..E..E..E..E|.E...E..E...E......E...E..E...E|E....E.E....E......E....E.E....E|.....E......E......E......E",
@@ -770,7 +770,7 @@ const GUIDES = {
   "vortex-vanguard": [
     { title: "SHOP AND RANK", text: [
       "#FLUX",
-      "Everything you score earns Flux: 1 for every 150 points, plus extra for clean waves, rescues, no-dive clears and perfect bonus runs. Nothing drops it: you earn it by playing.",
+      "Everything you score earns Flux: 1 for every 180 points, plus extra for clean waves, rescues, no-dive clears and perfect bonus runs. Nothing drops it: you earn it by playing.",
       "It is saved at the end of every wave and at game over, so losing a ship never loses it.",
       "#THE HANGAR",
       "Tap SHOP on the title or game-over screen. Tap an upgrade once to see it, again to buy it. Upgrades last forever.",
@@ -790,15 +790,15 @@ const GUIDES = {
       "The two small slots above the button are your abilities: 1 FAN FORMATION and 2 MIRROR PLATE. Tap one to use it.",
       "Keyboard: arrows or A/D, Space fires, 1 and 2 use the abilities, P pauses, Esc opens this menu, M mutes.",
       "#EARN YOUR POWER",
-      "Clear a wave without losing a ship to raise your weapon RANK (up to 3, shown at the top) and gain a wingmate. Losing a ship drops one rank.",
-      "RANK 1: faster fire. RANK 2: three volleys at a time. RANK 3: your ship fires two bolts and wingmate bolts go through an enemy.",
-      "Clear the formation before anyone dives for a 2000 bonus.",
+      "Clear a wave without losing a ship to raise your weapon RANK (up to 3, shown at the top). Losing a ship drops one rank.",
+      "RANK 1 AND 2: faster fire. RANK 3: three volleys at a time, your ship fires two bolts and wingmate bolts go through an enemy.",
+      "Clear the formation before anyone dives for a 1500 bonus.",
       "#SNARE BEAM",
       "A Warden may hover low and cast a striped gravity beam. Get caught and it hauls your ship away.",
       "Shoot that Warden while it is flying, not in formation, to win your ship back as a wingmate.",
       "#WINGMATES",
-      "Up to four wingmates fly at your sides, two each side, and fire with you. A hit on a wingmate costs only the wingmate, and a beam takes your outermost wingmate before it takes you.",
-      "Win wingmates by rescuing a captured ship, catching a wing core, or clearing a wave without losing a ship.",
+      "Up to three wingmates fly at your sides and fire with you. A hit on a wingmate costs only the wingmate, and a beam takes your outermost wingmate before it takes you.",
+      "Win wingmates by rescuing a captured ship or catching a wing core.",
       "#BONUS RUN",
       "Waves 3, 7, 11 and so on: 40 flyers loop through without shooting. 100 each, 10000 for all 40.",
       "The swarm gets faster up to wave 12.",
@@ -851,7 +851,7 @@ const GUIDES = {
           "......A|......A|.....ABA|.....BBB|....BBABB|..C.BBBBB.C|..C.BDDDB.C|.CCBBDDDBBCC|CCBBBBBBBBBCC|CBB.BBBBB.BBC|C...EE.EE...C|....E...E",
           "......A|......A|.....ABA|.....BBB|....BBABB|..C.BBBBB.C|..C.BDDDB.C|.CCBBDDDBBCC|CCBBBBBBBBBCC|CBB.BBBBB.BBC|C...FF.FF...C|....F...F",
         ] } },
-      { name: "WINGMATE", fps: 8, lines: ["FLIES AT YOUR SIDE AND FIRES WITH YOU. UP TO FOUR, TWO EACH SIDE."],
+      { name: "WINGMATE", fps: 8, lines: ["FLIES AT YOUR SIDE AND FIRES WITH YOU. UP TO THREE."],
         art: { colors: {"A":"#ffffff","B":"#3fe0c0","C":"#ffcc33","D":"#1a3a8a","E":"#ff7a2a","F":"#ffe14f"}, frames: [
           "....A|....B|...BAB|...BBB|.C.BDB.C|CCBBBBBCC|C.BBBBB.C|...E.E",
           "....A|....B|...BAB|...BBB|.C.BDB.C|CCBBBBBCC|C.BBBBB.C|...F.F",
@@ -867,11 +867,11 @@ const GUIDES = {
         ] } },
     ] },
     { title: "ABILITIES", cards: [
-      { name: "1  FAN FORMATION", pts: "10 SECONDS", scale: 3, lines: ["YOUR SHIP ADDS TWO ANGLED BOLTS AND YOUR WINGMATES FAN THEIR SHOTS OUTWARD. 30 KILLS EARN A CHARGE. HOLD UP TO 2. YOU START WITH 1."],
+      { name: "1  FAN FORMATION", pts: "7 SECONDS", scale: 3, lines: ["YOUR SHIP ADDS TWO ANGLED BOLTS AND YOUR WINGMATES FAN THEIR SHOTS OUTWARD. 40 KILLS EARN A CHARGE. HOLD UP TO 2. YOU START WITH 1."],
         art: { colors: {"A":"#ffffff","B":"#ffe14f"}, frames: [
           "A..A..A|.A.A.A|..AAA|...B|..BBB|.BBBBB|.B...B",
         ] } },
-      { name: "2  MIRROR PLATE", pts: "10 SECONDS", scale: 3, lines: ["TAKES ONE HIT AND SENDS THE SHOT BACK INTO THE SWARM. A SNARE BEAM BOUNCES BACK AND STUNS ITS WARDEN FOR 3 SECONDS. RECHARGES IN 30."],
+      { name: "2  MIRROR PLATE", pts: "7 SECONDS", scale: 3, lines: ["TAKES ONE HIT AND SENDS THE SHOT BACK INTO THE SWARM. A SNARE BEAM BOUNCES BACK AND STUNS ITS WARDEN FOR 2 SECONDS. RECHARGES IN 40."],
         art: { colors: {"A":"#ffe14f","B":"#ffffff"}, frames: [
           "...A|..ABA|.ABBBA|ABBABBA|.ABBBA|..ABA|...A",
         ] } },
