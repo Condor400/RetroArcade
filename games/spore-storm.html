@@ -38,6 +38,12 @@ const W = COLS * CELL, H = ROWS * CELL;      // 240 x 256 logical pixels
 const ZONE_ROWS = 8;                         // player can roam the bottom 8 rows
 const ZONE_TOP = ROWS - ZONE_ROWS;
 const FLEA_ZONE_MUSH = 7;
+// mushroom field (Connor, 2026-12-07: more mushrooms, and they grow and spread during each wave)
+const MUSH_START = 64;                       // mushrooms in a new field (was 44); Groundskeeper -4 per rank
+const MUSH_CAP = 100;                        // growth stops at this many (Groundskeeper -4 per rank)
+const GROW_RATE = 1.2;                       // new mushrooms per second on an empty field; falls to 0 at MUSH_CAP
+const GROW_SPREAD = 0.8;                     // chance a new one sprouts next to an existing mushroom (else anywhere)
+const GROW_ZONE = 0.4;                       // a sprout picked inside your zone only takes root this often
 // the spider's fair entrance (Connor, 2026-12-07): a warning at the edge, then it walks in harmless and unhittable
 const SPIDER_WARN = 0.2;                      // seconds a blinking marker shows where it will come in
 const SPIDER_SAFE = 0.35;                     // after it is fully on screen it stays harmless this much longer
@@ -992,13 +998,30 @@ function addMush(c, r) {
 function genField() {
   mush.clear();
   let n = 0, tries = 0;
-  while (n < 44 - 4 * tr("ground") && tries < 3000) {
+  while (n < MUSH_START - 4 * tr("ground") && tries < 3000) {
     tries++;
     const c = (Math.random() * COLS) | 0, r = 2 + ((Math.random() * (ROWS - 4)) | 0);
     if (r >= ZONE_TOP && Math.random() < 0.6) continue;
     if (mush.has(key(c, r))) continue;
     mush.set(key(c, r), { c, r, hp: mushHp(), poison: false });
     n++;
+  }
+}
+// Growth: the fewer mushrooms on screen, the faster new ones sprout, mostly next to old ones
+function growChance(dt) { return GROW_RATE * Math.max(0, 1 - mush.size / (MUSH_CAP - 4 * tr("ground"))) * dt; }
+function updateGrowth(dt) {
+  if (Math.random() >= growChance(dt)) return;
+  for (let t = 0; t < 12; t++) {
+    let c, r;
+    const all = mush.size && Math.random() < GROW_SPREAD ? [...mush.values()].filter(m => !m.hedge) : [];
+    if (all.length) { const m = all[(Math.random() * all.length) | 0]; c = m.c + ((Math.random() * 3) | 0) - 1; r = m.r + ((Math.random() * 3) | 0) - 1; }
+    else { c = (Math.random() * COLS) | 0; r = 2 + ((Math.random() * (ROWS - 4)) | 0); }
+    if (c < 0 || c >= COLS || r < 2 || r >= ROWS - 1 || mush.has(key(c, r))) continue;
+    if (r >= ZONE_TOP && Math.random() >= GROW_ZONE) continue;
+    if (Math.abs(c * CELL - player.x) < 20 && Math.abs(r * CELL - player.y) < 20) continue;   // never right on top of you
+    if (chains.some(ch => ch.some(sg => Math.abs(segPos(sg).x - c * CELL) < 8 && Math.abs(segPos(sg).y - r * CELL) < 8))) continue;
+    mush.set(key(c, r), { c, r, hp: mushHp(), poison: false, born: time });
+    return;
   }
 }
 function zoneMushCount() {
@@ -1599,6 +1622,7 @@ function update(dt) {
   // --- play ---
   updatePlayer(dt);
   updateAbilities(dt);
+  if (!clearing) updateGrowth(dt);
   updateBullets(dt);
   for (const ch of chains) for (const sg of ch) if (sg.flash > 0) sg.flash -= dt;
   updateChains(dt);
@@ -1693,7 +1717,8 @@ function draw() {
   for (const m of mush.values()) {
     const img = sprite("mush", p, false, m.poison ? "poison" : "");
     if (m.hedge) { ctx.drawImage(sprite("mush", p, false, ""), m.c * CELL, m.r * CELL); ctx.fillStyle = p.stem; ctx.fillRect(m.c * CELL, m.r * CELL + 7, 8, 1); ctx.fillRect(m.c * CELL + (Math.floor(time * 4) % 2 ? 1 : 5), m.r * CELL, 2, 1); continue; }
-    const h = Math.max(2, Math.ceil(m.hp * 8 / mushHp() / 2) * 2);
+    let h = Math.max(2, Math.ceil(m.hp * 8 / mushHp() / 2) * 2);
+    if (m.born != null && time - m.born < 0.5) h = Math.max(2, Math.round(h * (time - m.born) / 0.5 / 2) * 2);   // freshly grown: rises up
     ctx.drawImage(img, 0, 0, 8, h, m.c * CELL, m.r * CELL, 8, h);
     if (m.burn) {                                    // burning: flickering flames on top
       const f = Math.floor(time * 10 + m.c * 3 + m.r) % 3;
@@ -2444,7 +2469,7 @@ const MENU = {
     ] },
     { title: "THE FIELD", cards: [
       { name: "YOU", art: () => sprite("player", pal()), lines: ["THE SPORE SHOOTER. ONE SHOT ON SCREEN AT A TIME UNTIL YOUR RANK GROWS."] },
-      { name: "MUSHROOM", pts: "1", art: () => sprite("mush", pal()), lines: ["TAKES 4 HITS. TURNS THE CRAWLER DOWN A ROW."] },
+      { name: "MUSHROOM", pts: "1", art: () => sprite("mush", pal()), lines: ["TAKES 4 HITS. TURNS THE CRAWLER DOWN A ROW. NEW ONES SPROUT DURING EVERY WAVE, MOSTLY NEXT TO OLD ONES, AND FASTER THE FEWER THERE ARE."] },
       { name: "POISON MUSHROOM", pts: "1", art: () => sprite("mush", pal(), false, "poison"), lines: ["LEFT BY THE SCORPION. A CRAWLER THAT TOUCHES IT DIVES STRAIGHT DOWN AT YOU."] },
     ] },
     { title: "CRITTERS", cards: [
