@@ -14,7 +14,7 @@ const MENU_ITEMS = ["RESUME", "BACK TO ARCADE", "ACHIEVEMENTS", "LEADERBOARDS", 
 for (const [k, v] of Object.entries({ ",": "000000000010100", "(": "001010010010001", ")": "100010010010100",
   "?": "111001010000010", "<": "001010100010001", ">": "100010001010100", "%": "101001010100101" })) if (!FONT[k]) FONT[k] = v;   // a few extra glyphs for menu text
 const mnuC = document.createElement("canvas");
-mnuC.width = W; mnuC.height = cvs.height;          // a game with CAB.grow has a taller screen than H
+mnuC.width = cvs.width; mnuC.height = cvs.height;  // a CAB.full game's screen is bigger than W x H
 mnuC.style.cssText = "position:fixed;z-index:3;pointer-events:none;image-rendering:pixelated;image-rendering:crisp-edges";
 document.body.appendChild(mnuC);
 const mg = mnuC.getContext("2d");
@@ -39,12 +39,12 @@ hapLayer.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;z-index:4
 document.body.appendChild(hapLayer);
 const hapPool = [];
 let hapRects = [], hapFingers = 0, hapHoldUntil = 0, hapLast = "";
-let menuOY = 0;                                    // menu pages sit this far down a taller (CAB.grow) screen
+let menuOX = 0, menuOY = 0;                        // where the W x H menu pages sit on a bigger (CAB.full) screen
 // the height the menu pages are drawn for (a CAB.grow game's H is its taller screen)
-const menuBaseH = () => (typeof CAB !== "undefined" && CAB.grow && CAB.grow.h) || H;
 // pages sit in the middle of a taller screen; the main menu stays under its button, How to Play fills it
-const menuPageOY = () => mnu.view === "howto" || mnu.view === "main" ? 0 : Math.max(0, Math.floor((cvs.height - menuBaseH()) / 2));
-const hapAdd = (x, y, w, h) => { hapRects.push([x, y + menuOY, w, h]); };      // logical px on the game screen
+const menuPageOX = () => mnu.view === "main" ? 0 : Math.max(0, Math.floor((cvs.width - W) / 2));
+const menuPageOY = () => mnu.view === "howto" || mnu.view === "main" ? 0 : Math.max(0, Math.floor((cvs.height - H) / 2));
+const hapAdd = (x, y, w, h) => { hapRects.push([x + menuOX, y + menuOY, w, h]); };      // logical px on the game screen
 function hapSwitch() {
   const sw = document.createElement("input");
   sw.type = "checkbox"; sw.setAttribute("switch", ""); sw.tabIndex = -1;
@@ -57,7 +57,7 @@ function hapSwitch() {
 }
 function hapSync() {
   if (!HAPTICS_ON || hapFingers > 0 || performance.now() < hapHoldUntil) return;
-  const r = cvs.getBoundingClientRect(), k = r.width / W;
+  const r = cvs.getBoundingClientRect(), k = r.width / cvs.width;
   const boxes = hapRects.map(([x, y, w, h]) => [r.left + x * k, r.top + y * k, w * k, h * k]);
   if (!mnu.open) for (const b of cabButtons) if (!b.off) boxes.push([b.x, b.y, b.w, b.h]);    // a game's own deck buttons
   if (!mnu.open) for (const b of cabHapRects) boxes.push([b.x, b.y, b.w, b.h]);         // fire buttons on the touchpad
@@ -208,18 +208,18 @@ let menuPageCache = null;
 let MH = H, menuExt = 0, menuExtKey = "";
 function menuTallExt() {
   const G = cabGeo;
-  if (!mnu.open || mnu.view !== "howto" || !G || G.land) return 0;
+  if (!mnu.open || mnu.view !== "howto" || !G || G.land || G.full) return 0;
   const css = G.vh - G.sB - 6 - G.bez - G.y - G.gh;
   const ext = Math.floor(css * cvs.height / G.gh);
   return ext >= 16 ? ext : 0;
 }
 function menuSetTall() {
-  const ext = menuTallExt(), key = ext + "/" + (cabGeo ? cabGeo.gh : 0) + "/" + cvs.height;
+  const ext = menuTallExt(), key = ext + "/" + (cabGeo ? cabGeo.gh : 0) + "/" + cvs.width + "x" + cvs.height;
   if (key === menuExtKey) return;
   menuExtKey = key;
   menuExt = ext; menuPageCache = null;
-  MH = cvs.height + ext; HT.h = HT_H + (cvs.height - menuBaseH()) + ext;
-  mnuC.height = MH; mg.imageSmoothingEnabled = false;
+  MH = cvs.height + ext; HT.h = HT_H + (cvs.height - H) + ext;
+  mnuC.width = cvs.width; mnuC.height = MH; mg.imageSmoothingEnabled = false;
   cabTall = ext && cabGeo ? Math.round(ext * cabGeo.gh / cvs.height) : 0;
   menuLastPos = "";
   cabDraw();
@@ -629,9 +629,9 @@ function menuFrameLoop(now) {
     mnuC.style.width = cvs.style.width; mnuC.style.height = (parseFloat(cvs.style.height) + cabTall) + "px";
   }
   mnu.t += 1 / 60;
-  mg.clearRect(0, 0, W, MH);
+  mg.clearRect(0, 0, mnuC.width, MH);
   hapRects = [];
-  if (!mnu.open) { hapAdd(0, -6, 22, 16); hapAdd(W - 20, -6, 20, 16); }          // menu button, speaker
+  if (!mnu.open) { hapAdd(0, -6, 22, 16); hapAdd(cvs.width - 20, -6, 20, 16); }          // menu button, speaker
   else if (mnu.view !== "howto") hapAdd(0, -6, 22, 16);
   if (!mnu.open && typeof gameHapRects === "function") for (const b of gameHapRects()) hapAdd(b.x, b.y, b.w, b.h);   // the game's own canvas buttons
   const col = menuHud();
@@ -639,10 +639,10 @@ function menuFrameLoop(now) {
     mg.fillStyle = "#000000"; mg.fillRect(0, 0, 10, 8);
     menuIcon(1, 1, col);
   } else {
-    if (mnu.view !== "howto") { mg.fillStyle = "rgba(0,0,0,0.6)"; mg.fillRect(0, 0, W, MH); }
+    mg.fillStyle = mnu.view === "howto" ? "#000000" : "rgba(0,0,0,0.6)"; mg.fillRect(0, 0, mnuC.width, MH);
     if (mnu.view !== "howto") { mg.fillStyle = "#000000"; mg.fillRect(0, 0, 10, 8); menuIcon(1, 1, "#ffffff"); }
-    menuOY = menuPageOY();
-    mg.save(); mg.translate(0, menuOY);
+    menuOX = menuPageOX(); menuOY = menuPageOY();
+    mg.save(); mg.translate(menuOX, menuOY);
     if (mnu.view === "main") drawMain(col);
     else if (mnu.view === "ach") drawAchPage(col);
     else if (mnu.view === "board") drawBoardPage(col);
@@ -650,14 +650,14 @@ function menuFrameLoop(now) {
     else if (mnu.view === "pad") drawPadPage(col);
     else if (mnu.view === "howto") drawHowTo(col);
     else if (mnu.view === "resume" && mnu.save) drawResume(col);
-    mg.restore(); menuOY = 0;
+    mg.restore(); menuOX = menuOY = 0;
   }
   hapSync();
   requestAnimationFrame(menuFrameLoop);
 }
 function menuXY(e) {
   const r = cvs.getBoundingClientRect();
-  return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * cvs.height / r.height };
+  return { x: (e.clientX - r.left) * cvs.width / r.width, y: (e.clientY - r.top) * cvs.height / r.height };
 }
 function menuTap(q) {
   const v = mnu.view;
@@ -697,12 +697,13 @@ window.addEventListener("pointerdown", e => {
     return;
   }
   e.stopImmediatePropagation();
-  mnu.swipe = mnu.view === "howto" ? { id: e.pointerId, x: e.clientX, y: e.clientY, q } : null;
-  if (mnu.view !== "howto") menuTap({ x: q.x, y: q.y - menuPageOY() });
+  const pq = { x: q.x - menuPageOX(), y: q.y - menuPageOY() };     // on the W x H page
+  mnu.swipe = mnu.view === "howto" ? { id: e.pointerId, x: e.clientX, y: e.clientY, q: pq } : null;
+  if (mnu.view !== "howto") menuTap(pq);
 }, { capture: true, passive: false });
 window.addEventListener("pointerup", e => {
   if (!mnu.open || !mnu.swipe || mnu.swipe.id !== e.pointerId) return;
-  const r = cvs.getBoundingClientRect(), dx = (e.clientX - mnu.swipe.x) * W / r.width;
+  const r = cvs.getBoundingClientRect(), dx = (e.clientX - mnu.swipe.x) * cvs.width / r.width;
   const q = mnu.swipe.q;
   mnu.swipe = null;
   const n = menuPages().length;

@@ -174,27 +174,25 @@ function cabLayout() {
   const land = vw > vh * 1.05;
   const bez = Math.round(clamp(Math.min(vw, vh) * 0.022, 6, 20));
   const pad = 6;
-  // CAB.grow = { h: base height, share, set(h) }: the pixels keep the size the base
-  // screen would get, and in portrait the screen grows taller to fill "share" of
-  // the height (the touchpad gets the rest). The game resizes its field in set(h).
-  const grow = CAB.grow && typeof CAB.grow.set === "function" ? CAB.grow : null;
-  const bh0 = grow ? grow.h : H;
+  // CAB.full = { set(w, h) }: the game screen covers the whole (safe) screen and
+  // the touchpad floats over it, see-through. The pixels keep the size the base
+  // W x H screen would get; the game resizes its field to w x h in set().
+  const full = CAB.full && typeof CAB.full.set === "function" ? CAB.full : null;
   let s;
-  if (land) s = Math.min(aw * 0.62 / W, (ah - 2 * bez - 2 * pad) / bh0);
-  else s = Math.min((aw - 2 * bez - 2 * pad) / W, (ah * (1 - CAB_DECK_MIN) - 2 * bez - pad) / bh0);
+  if (land) s = Math.min(aw * 0.62 / W, (ah - 2 * bez - 2 * pad) / H);
+  else s = Math.min((aw - 2 * bez - 2 * pad) / W, (ah * (1 - CAB_DECK_MIN) - 2 * bez - pad) / H);
   s = Math.max(s, 0.5);
   if (s >= 2) s = Math.floor(s * 4) / 4;
-  if (grow) {
-    let fh = land ? bh0 : Math.floor((ah * (grow.share || 0.75) - 2 * bez - pad) / s);
-    fh = clamp(fh, bh0, grow.max || bh0 * 2);
-    if (fh !== cvs.height) { try { grow.set(fh); } catch (e) {} }
+  if (full) {
+    const fw = Math.max(160, Math.floor(aw / s)), fh = Math.max(160, Math.floor(ah / s));
+    if (fw !== cvs.width || fh !== cvs.height) { try { full.set(fw, fh); } catch (e) {} }
   }
   const gw = Math.round(cvs.width * s), gh = Math.round(cvs.height * s);
   const x = Math.round(sL + (aw - gw) / 2);
-  const y = land ? Math.round(sT + (ah - gh) / 2) : Math.round(sT + pad + bez);
+  const y = full || land ? Math.round(sT + (ah - gh) / 2) : Math.round(sT + pad + bez);
   cvs.style.left = x + "px"; cvs.style.top = y + "px";
   cvs.style.width = gw + "px"; cvs.style.height = gh + "px";
-  cabGeo = { vw, vh, sT, sR, sB, sL, s, x, y, gw, gh, bez, land };
+  cabGeo = { vw, vh, sT, sR, sB, sL, s, x, y, gw, gh, bez: full ? 0 : bez, land, full: !!full };
   cabKey = "";
   cabDraw();
 }
@@ -276,6 +274,72 @@ function cabPadIcon(g, r, kind, col) {
   }));
 }
 
+// CAB.full: the touchpad floats over the game screen, see-through: a band along
+// the bottom (portrait) or the two bottom corners (landscape)
+let cabOv = null;
+const CAB_SEE = 0.22, CAB_SEE_ICON = 0.5;           // how much the pad panels and their icons show
+function cabDrawFull(G, col, halves, slots, dpr) {
+  const B = cabBg.getContext("2d");
+  B.setTransform(1, 0, 0, 1, 0, 0); B.fillStyle = "#000000"; B.fillRect(0, 0, cabBg.width, cabBg.height);
+  if (!cabOv) {
+    cabOv = document.createElement("canvas");
+    cabOv.style.cssText = "position:fixed;left:0;top:0;z-index:2;pointer-events:none";
+    document.body.appendChild(cabOv);
+  }
+  cabOv.style.display = "block";
+  cabOv.width = cabBg.width; cabOv.height = cabBg.height;
+  cabOv.style.width = G.vw + "px"; cabOv.style.height = G.vh + "px";
+  const u = Math.max(2, Math.round(G.s));
+  const lw = Math.ceil(G.vw / u), lh = Math.ceil(G.vh / u);
+  const L = document.createElement("canvas");
+  L.width = lw; L.height = lh;
+  const g = L.getContext("2d");
+  const left = Math.ceil(G.sL / u) + 3, right = Math.floor((G.vw - G.sR) / u) - 3, bottom = Math.floor((G.vh - G.sB) / u) - 3;
+  const ah = G.vh - G.sT - G.sB, aw = G.vw - G.sL - G.sR;
+  let rects;
+  if (!G.land) {
+    const ph = Math.round(Math.min(ah * 0.27, 260) / u), py = bottom - ph, w = right - left;
+    const hw = halves[0] === "fire" ? Math.round(w * (1 - PAD_MOVE_SHARE))
+      : halves[1] === "fire" ? Math.round(w * PAD_MOVE_SHARE) : Math.floor(w / 2);
+    rects = [{ x: left, y: py, w: hw, h: ph }, { x: left + hw, y: py, w: w - hw, h: ph }];
+  } else {
+    const ph = Math.round(ah * 0.62 / u), py = bottom - ph;
+    const pw = Math.round(aw * 0.22 / u), bw = Math.max(16, Math.round(pw * (1 - PAD_MOVE_SHARE) / PAD_MOVE_SHARE));
+    const wl = halves[0] === "fire" ? bw : pw, wr = halves[1] === "fire" ? bw : pw;
+    rects = [{ x: left, y: py, w: wl, h: ph }, { x: right - wr, y: py, w: wr, h: ph }];
+  }
+  cabJoined = !G.land && halves[0] !== "fire" && halves[1] !== "fire";
+  cabGlow.forEach(d => { d.style.display = "none"; d.style.zIndex = "2"; });
+  const fi = halves.indexOf("fire");
+  if (slots.length && fi >= 0) {                   // ability slots along the top of the fire half
+    const host = rects[fi], gap = 2, n = slots.length;
+    const sw = Math.floor((host.w - gap * (n - 1)) / n);
+    const sh = Math.max(10, Math.min(sw, Math.round(host.h * 0.3), 40));
+    if (sw >= 10 && host.h - sh - gap > 24) {
+      g.globalAlpha = 0.65;
+      slots.forEach((a, i) => cabSlotDraw(g, { x: host.x + i * (sw + gap), y: host.y, w: i === n - 1 ? host.w - i * (sw + gap) : sw, h: sh }, a, i, u, col));
+      g.globalAlpha = 1;
+      host.y += sh + gap; host.h -= sh + gap;
+    }
+  }
+  const whole = { x: rects[0].x, y: rects[0].y, w: rects[1].x + rects[1].w - rects[0].x, h: rects[0].h };
+  const shown = cabJoined ? [whole] : rects.map((r, i) => G.land ? r : { x: r.x + (i ? 2 : 0), y: r.y, w: r.w - 2, h: r.h });
+  shown.forEach((r, i) => {
+    g.globalAlpha = CAB_SEE; cabPadPanel(g, r, col);
+    g.globalAlpha = CAB_SEE_ICON; cabPadIcon(g, r, halves[i], col);
+    g.globalAlpha = 1;
+    Object.assign(cabGlow[i].style, { display: "block", left: r.x * u + "px", top: r.y * u + "px",
+      width: r.w * u + "px", height: r.h * u + "px", borderRadius: (2 * u) + "px",
+      boxShadow: "inset 0 0 " + (10 * u) + "px " + col.c + ", inset 0 0 " + (3 * u) + "px " + col.c });
+  });
+  cabHalfRects = rects.map(r => ({ x: r.x * u, y: r.y * u, w: r.w * u, h: r.h * u }));
+  cabHapRects = cabHalfRects.filter((r, i) => halves[i] === "fire");
+  cabLight();
+  const O = cabOv.getContext("2d");
+  O.setTransform(1, 0, 0, 1, 0, 0); O.clearRect(0, 0, cabOv.width, cabOv.height);
+  O.imageSmoothingEnabled = false;
+  O.drawImage(L, 0, 0, lw * u * dpr, lh * u * dpr);
+}
 function cabDraw() {
   const G = cabGeo;
   if (!G) return;
@@ -293,6 +357,8 @@ function cabDraw() {
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
   cabBg.width = Math.round(G.vw * dpr); cabBg.height = Math.round(G.vh * dpr);
   cabBg.style.width = G.vw + "px"; cabBg.style.height = G.vh + "px";
+  if (G.full) { cabDrawFull(G, col, halves, slots, dpr); return; }
+  if (cabOv) cabOv.style.display = "none";
 
   // everything chunky is drawn on a low-res canvas of "u"-sized pixels, then scaled up
   const u = Math.max(2, Math.round(G.s));
@@ -352,7 +418,7 @@ function cabDraw() {
   }
   const hasPad = !cabTall && rects.every(r => r.w > 16 && r.h > 16);   // How to Play covers the pad while it is open
   cabJoined = !G.land && halves[0] !== "fire" && halves[1] !== "fire";   // two touch halves read as one pad
-  cabGlow.forEach(d => { d.style.display = "none"; });
+  cabGlow.forEach(d => { d.style.display = "none"; d.style.zIndex = "0"; });
   if (hasPad && deck) cabDeckDraw(g, deck, whole, 0, u, col);
   else if (hasPad) {
     // ability slots take a row at the top of the fire half (or of the pad, with ONE PAD once one is filled)

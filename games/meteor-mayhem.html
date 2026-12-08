@@ -36,14 +36,14 @@
 
 // ---------- grid & tuning ----------
 const CELL = 8, COLS = 30, ROWS = 32;
-const W = COLS * CELL;                       // 240 logical pixels wide
-const BASE_H = ROWS * CELL;                  // 256: the screen's height without CAB.grow
-const GROW_SHARE = 0.75;                     // portrait: the screen fills this share of the height, the touchpad the rest
-const GROW_MAX = 480;                        // tallest screen (logical px)
-let H = BASE_H;                              // grows taller in portrait (setScreenHeight)
+const W = COLS * CELL, H = ROWS * CELL;      // 240 x 256: the base screen (title, shop, cards and menus are drawn for it)
+// The game screen covers the whole device screen (CAB.full): the field is FW x FH
+// logical px at the pixel size the base screen would get, and the 240 x 256
+// screens sit in its middle, OX, OY in.
+let FW = W, FH = H;
 const TOP = CELL;                            // play area starts under the HUD row
-let PH = H - TOP;                            // play area height (248 on the base screen)
-let OY = 0;                                  // title, shop, cards and banners sit this far down a taller screen
+let PH = FH - TOP;                           // play area height
+let OX = 0, OY = 0;
 const GAME_ID = "meteor-mayhem";
 const SCORE_KEY = "arcade." + GAME_ID + ".scores";
 
@@ -98,12 +98,12 @@ const FLITTER_FLOCK = 4;                      // per flock, +1 every 4 waves (up
 const FLITTER_SPEED = 30;                     // px/s, +1 per wave (up to +25)
 const FLITTER_POINTS = 60;
 const FLITTER_GAP = [6, 12];                  // seconds before each flock
-// slot 1: Nova Ring (or Shard Rain from Hauler Rank 8), charged by meteor breaks
+// the ability slot holds ONE ability, picked in the shop. Nova Ring and Shard Rain (rank 8) are charged by meteor breaks
 const NOVA_BREAKS = 50;                       // breaks that charge one use
 const SLOT1_MAX = 1, SLOT1_START = 1;         // charges you can hold / start with
 const NOVA_RADIUS = 64, NOVA_SECS = 0.35;     // the ring grows to this radius in this time
 const STORM_SHOTS = 8, STORM_SPEED = 200;    // Shard Rain: seeking shots and their speed
-// slot 2: Bump Field (or Slow Field from Hauler Rank 12)
+// Bump Field and Slow Field (rank 12) recharge over time
 const BUMPER_SECS = 6, BUMPER_RECHARGE = 25;  // meteors that touch the field bounce off and break
 const ANCHOR_SECS = 4, ANCHOR_RECHARGE = 30, ANCHOR_SLOW = 0.3;   // every meteor slows to 30%
 // weapon rank: +1 for each wave cleared without losing a ship, -1 for each ship lost
@@ -129,10 +129,10 @@ window.addEventListener("resize", resize);   // resize() is in the cabinet frame
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const rnd = (a, b) => a + Math.random() * (b - a);
-const wrapX = x => ((x % W) + W) % W;
+const wrapX = x => ((x % FW) + FW) % FW;
 const wrapY = y => ((y % PH) + PH) % PH;
 // shortest wrapped difference
-const wdx = d => d - W * Math.round(d / W);
+const wdx = d => d - FW * Math.round(d / FW);
 const wdy = d => d - PH * Math.round(d / PH);
 const wdist = (ax, ay, bx, by) => Math.hypot(wdx(bx - ax), wdy(by - ay));
 
@@ -644,7 +644,7 @@ function drawAchToast() {
   const slide = Math.min(1, a.t * 6, (ACH_TOAST_SECS - a.t) * 6);
   const label = "ACHIEVEMENT!";
   const w = Math.max(label.length, a.name.length) * 4 + 22, h = 17;
-  const x = Math.round((W - w) / 2), y = Math.round(9 - (1 - slide) * (h + 10));
+  const x = Math.round((FW - w) / 2), y = Math.round(9 - (1 - slide) * (h + 10));
   ctx.fillStyle = "#000000"; ctx.fillRect(x, y, w, h);
   ctx.fillStyle = "#ffd23f";
   ctx.fillRect(x, y, w, 1); ctx.fillRect(x, y + h - 1, w, 1); ctx.fillRect(x, y, 1, h); ctx.fillRect(x + w - 1, y, 1, h);
@@ -661,14 +661,14 @@ function drawAchToast() {
 const PROG = {
   cur: "STAR ORE", curIcon: "ore", curCol: "#ffc94a", shop: "THE SALVAGE DOCK", rankName: "HAULER RANK", unit: "WAVE",
   div: 120,                               // 1 Star Ore per 120 points, plus feats (see FEAT_*); was 200 before the meteor rework
-  lvAt: { x: 198, y: 249 }, lvCol: "#9cf27a", goY: 168,
+  lvAt: { x: 198, y: 10 }, lvCol: "#9cf27a", goY: 168,
   ach: { first: "salvage", max: "fullsalvage" },
   tracks: [
     { id: "life",  name: "SPARE HULL",    desc: "A PERMANENT 3RD SPARE SHIP",  max: 1, life: true, icon: "heart" },
     { id: "coil",  name: "HOT COILS",     desc: "-2% TIME BETWEEN SHOTS",      max: 5, icon: "gap" },
     { id: "thrust",name: "THRUSTERS",     desc: "+6% THRUST AND TOP SPEED",    max: 5, icon: "speed" },
-    { id: "core",  name: "NOVA CORE",     desc: "SLOT 1: 3 FEWER BREAKS",      max: 5, icon: "nova" },
-    { id: "batt",  name: "FIELD BATTERY", desc: "SLOT 2: RECHARGE -1 S",       max: 5, icon: "shield" },
+    { id: "core",  name: "NOVA CORE",     desc: "NOVA, RAIN: 3 FEWER BREAKS",      max: 5, icon: "nova" },
+    { id: "batt",  name: "FIELD BATTERY", desc: "FIELDS: RECHARGE -1 S",        max: 5, icon: "shield" },
     { id: "bay",   name: "ORBITER BAY",   desc: "ORBITERS +4% FIRE. 5: START", max: 5, icon: "orbit" },
   ],
   charms: [
@@ -679,14 +679,17 @@ const PROG = {
     { id: "iron",   name: "IRON NOSE",    cost: 800,  icon: "ship",   desc: "ONCE A WAVE, RAM A SMALL OR MEDIUM METEOR" },
     { id: "lucky",  name: "LUCKY STAR",   cost: 1200, icon: "star",   desc: "ONCE A GAME, THE HIT ON YOUR LAST SHIP MISSES" },
   ],
+  // one ability slot: pick any of these (the old second slot's list is kept only for saved shop data)
   slot1: [{ id: "nova", name: "NOVA RING", icon: "nova", desc: "A RING BREAKS EVERY PIECE NEAR YOU" },
-          { id: "storm", name: "SHARD RAIN", icon: "split", desc: "8 SEEKING SHOTS FLY AT THE NEAREST PIECES" }],
+          { id: "bumper", name: "BUMP FIELD", icon: "shield", desc: "METEORS BOUNCE OFF AND BREAK FOR 6 SECONDS" },
+          { id: "storm", name: "SHARD RAIN", icon: "split", rank: 8, desc: "8 SEEKING SHOTS FLY AT THE NEAREST PIECES" },
+          { id: "anchor", name: "SLOW FIELD", icon: "anchor", rank: 12, desc: "EVERY METEOR SLOWS DOWN FOR 4 SECONDS" }],
   slot2: [{ id: "bumper", name: "BUMP FIELD", icon: "shield", desc: "METEORS BOUNCE OFF AND BREAK FOR 6 SECONDS" },
           { id: "anchor", name: "SLOW FIELD", icon: "anchor", desc: "EVERY METEOR SLOWS DOWN FOR 4 SECONDS" }],
   boons: [
     { id: "rapid",  name: "RAPID COIL",   lines: ["FIRE 5%", "FASTER"],            max: 2, rar: 0, icon: "gap" },
     { id: "barrel", name: "EXTRA BARREL", lines: ["+1 SHOT", "ON SCREEN"],         max: 2, rar: 0, icon: "plus" },
-    { id: "novac",  name: "NOVA CHARGE",  lines: ["+1 SLOT 1 CHARGE", "HOLD 1 MORE"], max: 1, rar: 1, icon: "nova", take: () => { s1Charges = Math.min(s1Max(), s1Charges + 1); } },
+    { id: "novac",  name: "NOVA CHARGE",  lines: ["NOVA OR RAIN: +1", "CHARGE, HOLD 1 MORE"], max: 1, rar: 1, icon: "nova", take: () => { s1Charges = Math.min(s1Max(), s1Charges + 1); }, ok: () => slotCharged() },
     { id: "orbiter",name: "ORBITER",      lines: ["+1 ORBITER", "NOW"],            max: 2, rar: 0, icon: "orbit", take: () => addOrbiter(), ok: () => orbiters.length < MAX_ORBITERS },
     { id: "gyro",   name: "GYRO",         lines: ["TURN 15%", "FASTER"],           max: 2, rar: 0, icon: "orbit" },
     { id: "brake",  name: "AIR BRAKE",    lines: ["COAST TO A STOP", "30% SOONER"], max: 2, rar: 0, icon: "anchor" },
@@ -989,8 +992,8 @@ const prRank = () => prRankInfo().rank;
 function prUnlocks() {
   const u = [{ rank: PR_CHARM_RANK, text: "CHARMS FOR SALE" }];
   PROG.warp.forEach(w => u.push({ rank: w.rank, text: "WARP START: " + PROG.unit + " " + w.wave }));
-  u.push({ rank: PR_BOON_RANK, text: "2 NEW BOON CARDS" }, { rank: PR_ALT1_RANK, text: PROG.slot1[1].name + " (SLOT 1)" },
-    { rank: PR_SOCKET2_RANK, text: "SECOND CHARM SOCKET" }, { rank: PR_ALT2_RANK, text: PROG.slot2[1].name + " (SLOT 2)" });
+  u.push({ rank: PR_BOON_RANK, text: "2 NEW BOON CARDS" }, { rank: PR_ALT1_RANK, text: PROG.slot1[2].name + " ABILITY" },
+    { rank: PR_SOCKET2_RANK, text: "SECOND CHARM SOCKET" }, { rank: PR_ALT2_RANK, text: PROG.slot1[3].name + " ABILITY" });
   return u.sort((a, b) => a.rank - b.rank);
 }
 const prNextUnlock = () => prUnlocks().find(u => u.rank > prRank());
@@ -1009,7 +1012,7 @@ const prLvNeed = lv => 10 + 6 * lv + lv * lv;
 // call from startGame (after the game has reset itself). Returns the warp entry, or null.
 function prStart() {
   prRun = { boons: {}, charms: prShop.eq.slice(0, prSockets()), s1: prShop.s1, s2: prShop.s2, feat: 0, banked: 0, bonus: 0, xp: 0, level: 1, lvXP: 0, pending: 0, rerolls: 1, lvFlash: 0 };
-  if (prRank() < PR_ALT1_RANK) prRun.s1 = PROG.slot1[0].id;
+  if (!prLoadout().some(L => L.a.id === prRun.s1 && prRank() >= L.rank)) prRun.s1 = PROG.slot1[0].id;   // one slot: any unlocked ability
   if (prRank() < PR_ALT2_RANK) prRun.s2 = PROG.slot2[0].id;
   prChoice = null; prShopOpen = false; prLastGain = 0;
   if (prResuming) { prResuming = false; return null; }
@@ -1047,7 +1050,7 @@ function prGameOver(w) { prWaveReached(w); prBank(); prLastGain = prRun.banked; 
 // the shop loadout a run starts with, for run stats
 function prStatLoadout(warp) {
   const nm = (list, id) => ((list || []).find(a => a.id === id) || { name: id }).name;
-  return ["SLOT 1 " + nm(PROG.slot1, prRun.s1), "SLOT 2 " + nm(PROG.slot2, prRun.s2),
+  return ["ABILITY " + nm(PROG.slot1, prRun.s1),
     ...prRun.charms.map(id => "CHARM " + nm(PROG.charms, id)),
     ...PROG.tracks.filter(t => tr(t.id) > 0).map(t => t.name + " " + tr(t.id)),
     ...(warp ? ["WARP " + warp.wave] : []), "RANK " + prRank()];
@@ -1113,7 +1116,7 @@ const PR_CHARM = i => ({ x: 6 + i * 38, y: 162, w: 36, h: 20 });
 const PR_LOAD = i => ({ x: 6 + i * 58, y: 206, w: 54, h: 15 });
 const PR_BACK = { x: 6, y: 230, w: 64, h: 16 }, PR_GO = { x: 170, y: 230, w: 64, h: 16 }, PR_WARP = { x: 74, y: 230, w: 92, h: 16 };
 const PR_T_SHOP = { x: 6, y: 241, w: 112, h: 13 }, PR_T_WARP = { x: 122, y: 241, w: 112, h: 13 };
-const prLoadout = () => [PROG.slot1[0], PROG.slot1[1], PROG.slot2[0], PROG.slot2[1]].map((a, i) => ({ a, slot: i < 2 ? "s1" : "s2", rank: i % 2 ? (i < 2 ? PR_ALT1_RANK : PR_ALT2_RANK) : 1 }));
+const prLoadout = () => PROG.slot1.map(a => ({ a, slot: "s1", rank: a.rank || 1 }));   // one slot: 4 abilities to pick from
 const prWarpOpenCount = () => PROG.warp.filter(prWarpOpen).length;
 function prSay(a, b, t = 1.6) { prMsg = a; prMsg2 = b || ""; prMsgT = t; }
 function prCost(t) { const r = tr(t.id); return r >= t.max ? 0 : (t.life ? PR_LIFE_COST : PR_COST)[r]; }
@@ -1273,7 +1276,7 @@ function prDrawShop() {
     text(eq ? "ON" : own ? "OWN" : String(c.cost), b.x + 33, b.y + 8, eq ? PROG.curCol : own ? "#cccccc" : prBankN >= c.cost ? "#ffffff" : "#666666", 1, "right");
   });
   if (prMsgT > 0) { text(prMsg, W / 2, 186, "#ffd23f", 1, "center"); if (prMsg2) text(prMsg2, W / 2, 194, "#cccccc", 1, "center"); }
-  text("ABILITIES", 8, 199, "#c8c0d8");
+  text("ABILITY  PICK ONE", 8, 199, "#c8c0d8");
   prLoadout().forEach((L, i) => {
     const b = PR_LOAD(i), lock = prRank() < L.rank, on = prShop[L.slot] === L.a.id;
     prBox(b.x, b.y, b.w, b.h, lock ? "#0c0c10" : "#12121a", on && !lock ? "#ffd23f" : "#333344");
@@ -1355,7 +1358,8 @@ const fireGap = () => Math.max(0.11, RANK_FIRE_GAP[rank] * Math.pow(0.98, tr("co
 const shotMax = () => RANK_SHOT_MAX[rank] + bl("barrel");
 const s1Need = () => NOVA_BREAKS - 3 * tr("core");
 const s1Max = () => SLOT1_MAX + bl("novac");
-const slot2Recharge = () => (prSlot(2) === "anchor" ? ANCHOR_RECHARGE : BUMPER_RECHARGE) - tr("batt");
+const slot2Recharge = () => (prSlot(1) === "anchor" ? ANCHOR_RECHARGE : BUMPER_RECHARGE) - tr("batt");
+const slotCharged = () => prSlot(1) !== "bumper" && prSlot(1) !== "anchor";   // Nova Ring or Shard Rain: charged by breaks
 const gemChance = () => GEM_CHANCE * (1 + 0.5 * bl("gemluck"));
 const gemPoints = () => GEM_POINTS + 75 * bl("gemluck");
 const gemLife = () => ch("magnet") ? 10 : GEM_LIFE;
@@ -1370,12 +1374,12 @@ const canAct = () => state === "play" && ship && ship.alive && ship.warping <= 0
 
 function makeStars() {
   stars = [];
-  for (let i = 0, n = Math.round(60 * PH / 248); i < n; i++) stars.push({ x: (Math.random() * W) | 0, y: (Math.random() * PH) | 0, tw: Math.random() * 6, b: Math.random() < 0.2 });
+  for (let i = 0, n = Math.round(60 * FW * PH / 240 / 248); i < n; i++) stars.push({ x: (Math.random() * FW) | 0, y: (Math.random() * PH) | 0, tw: Math.random() * 6, b: Math.random() < 0.2 });
 }
 
 // ---------- ship ----------
 function newShip() {
-  return { x: W / 2, y: PH / 2, vx: 0, vy: 0, a: 0, thrust: 0, inv: INVULN_TIME, warping: 0, alive: true };
+  return { x: FW / 2, y: PH / 2, vx: 0, vy: 0, a: 0, thrust: 0, inv: INVULN_TIME, warping: 0, alive: true };
 }
 function steer(dt) {
   const s = ship;
@@ -1455,7 +1459,7 @@ function doWarp() {
   const s = ship;
   let best = null, bestD = -1;
   for (let i = 0; i < 12; i++) {
-    const x = rnd(16, W - 16), y = rnd(16, PH - 16);
+    const x = rnd(16, FW - 16), y = rnd(16, PH - 16);
     let d = 999;
     for (const r of rocks) d = Math.min(d, wdist(x, y, r.x, r.y) - ROCK_SIZES[r.size] / 2);
     for (const f of flitters) d = Math.min(d, wdist(x, y, f.x, f.y) - 4);
@@ -1504,8 +1508,8 @@ function spawnWave() {
   for (let i = 0; i < n; i++) {
     let x, y, tries = 0;
     do {                                            // start along the edges, away from the ship
-      if (Math.random() < 0.5) { x = Math.random() < 0.5 ? rnd(0, 20) : rnd(W - 20, W); y = rnd(0, PH); }
-      else { y = Math.random() < 0.5 ? rnd(0, 20) : rnd(PH - 20, PH); x = rnd(0, W); }
+      if (Math.random() < 0.5) { x = Math.random() < 0.5 ? rnd(0, 20) : rnd(FW - 20, FW); y = rnd(0, PH); }
+      else { y = Math.random() < 0.5 ? rnd(0, 20) : rnd(PH - 20, PH); x = rnd(0, FW); }
     } while (ship && wdist(x, y, ship.x, ship.y) < 70 && tries++ < 30);
     rocks.push(makeRock(0, wrapX(x), wrapY(y), null, i < nIron));
   }
@@ -1566,7 +1570,7 @@ function spawnEnemy() {
   const kind = Math.random() < needleOdds ? "needle" : "manta";
   const left = Math.random() < 0.5;
   const spd = kind === "needle" ? 62 : 40;
-  enemy = { kind, x: left ? -10 : W + 10, y: rnd(20, PH - 20), vx: (left ? 1 : -1) * spd, vy: 0,
+  enemy = { kind, x: left ? -10 : FW + 10, y: rnd(20, PH - 20), vx: (left ? 1 : -1) * spd, vy: 0,
     turn: rnd(0.8, 1.8), shoot: rnd(0.6, 1.2), age: 0 };
 }
 function enemyRadius() { return enemy.kind === "needle" ? 4 : 7; }
@@ -1604,9 +1608,9 @@ function updateEnemy(dt) {
     const hiNote = Math.floor(e.age * (e.kind === "needle" ? 8 : 5)) % 2;
     tone(e.kind === "needle" ? (hiNote ? 1320 : 990) : (hiNote ? 392 : 311), 0.1, "square", 0.018);
   }
-  if ((e.vx > 0 && e.x > W + 12) || (e.vx < 0 && e.x < -12)) { enemy = null; enemyTimer = enemyDelay(); }
+  if ((e.vx > 0 && e.x > FW + 12) || (e.vx < 0 && e.x < -12)) { enemy = null; enemyTimer = enemyDelay(); }
 }
-const enemyOnScreen = () => enemy && enemy.x > -8 && enemy.x < W + 8;
+const enemyOnScreen = () => enemy && enemy.x > -8 && enemy.x < FW + 8;
 function killEnemy(byPlayer) {
   const e = enemy, p = pal();
   explode(e.x, e.y, e.kind === "needle" ? p.needle : p.manta, 22, 60);
@@ -1629,7 +1633,7 @@ function spawnFlock() {
   let ex = 0, ey = 0;
   for (let t = 0; t < 12; t++) {                   // a spot on an edge, well away from the ship
     const side = (Math.random() * 4) | 0;
-    ex = side === 0 ? 0 : side === 1 ? W - 1 : rnd(0, W); ey = side === 2 ? 0 : side === 3 ? PH - 1 : rnd(0, PH);
+    ex = side === 0 ? 0 : side === 1 ? FW - 1 : rnd(0, FW); ey = side === 2 ? 0 : side === 3 ? PH - 1 : rnd(0, PH);
     if (!ship || wdist(ex, ey, ship.x, ship.y) > 90) break;
   }
   for (let k = 0; k < n; k++) flitters.push({ x: wrapX(ex + rnd(-10, 10)), y: wrapY(ey + rnd(-10, 10)), vx: 0, vy: 0, ph: rnd(0, 6.3), age: 0 });
@@ -1662,8 +1666,9 @@ function killFlitter(f, byPlayer) {
 }
 const flitHit = (f, x, y, r) => !f.dead && f.age > FLIT_SAFE && wdist(x, y, f.x, f.y) < r;
 
-// ---------- abilities (touchpad slots 1 and 2, keys 1 and 2) ----------
+// ---------- abilities (the one touchpad slot, key 1) ----------
 function chargeSlot1(n) {
+  if (!slotCharged()) return;
   if (state === "title" || s1Charges >= s1Max()) { s1Kills = 0; return; }
   s1Kills += n;
   while (s1Kills >= s1Need() && s1Charges < s1Max()) {
@@ -1751,18 +1756,20 @@ const ICON_STORM = ["W..C..W", ".W.C.W.", "..WCW..", "CCCWCCC", "..WCW..", ".W.C
 const ICON_BUMPER = ["..CCC..", ".C...C.", "C.....C", "C..W..C", "C.....C", ".C...C.", "..CCC.."];
 const ICON_ANCHOR = ["...W...", "..WCW..", "...W...", "CCCWCCC", "...W...", "C..W..C", ".CCCCC."];
 function slotInfo(i) {
-  if (i === 0) { const st = prSlot(1) === "storm"; return { label: st ? "RAIN" : "NOVA", icon: st ? ICON_STORM : ICON_NOVA, count: s1Charges,
+  if (i !== 0) return null;
+  if (slotCharged()) { const st = prSlot(1) === "storm"; return { label: st ? "RAIN" : "NOVA", icon: st ? ICON_STORM : ICON_NOVA, count: s1Charges,
     ready: canAct() && s1Charges > 0 && !nova && !seekers.length, charge: s1Charges >= s1Max() ? 1 : s1Kills / s1Need() }; }
-  if (i === 1) {
-    const an = prSlot(2) === "anchor", on = an ? anchorT : bumperT, secs = an ? ANCHOR_SECS : BUMPER_SECS;
+  {
+    const an = prSlot(1) === "anchor", on = an ? anchorT : bumperT, secs = an ? ANCHOR_SECS : BUMPER_SECS;
     return { label: an ? "SLOW" : "BUMP", icon: an ? ICON_ANCHOR : ICON_BUMPER,
       ready: canAct() && slot2Cd <= 0 && bumperT <= 0 && anchorT <= 0, charge: on > 0 ? on / secs : 1 - slot2Cd / slot2Recharge() };
   }
   return null;
 }
 function useSlot(i) {
-  if (i === 0) { if (prSlot(1) === "storm") useStorm(); else useNova(); }
-  else if (i === 1) { if (prSlot(2) === "anchor") useAnchor(); else useBumper(); }
+  if (i !== 0) return;
+  const a = prSlot(1);
+  if (a === "storm") useStorm(); else if (a === "anchor") useAnchor(); else if (a === "bumper") useBumper(); else useNova();
 }
 
 // ---------- orbiters (allies) ----------
@@ -1847,7 +1854,7 @@ function collide() {
   // raider vs meteor
   if (enemy) {
     const i = hitRock(enemy.x, wrapY(enemy.y), enemyRadius() - 2);
-    if (i >= 0 && enemy.x > 0 && enemy.x < W) { breakRock(i, enemy.vx, enemy.vy); killEnemy(false); }
+    if (i >= 0 && enemy.x > 0 && enemy.x < FW) { breakRock(i, enemy.vx, enemy.vy); killEnemy(false); }
   }
   // Flitters that fly into a meteor are gone (no points)
   for (const f of flitters) if (!f.dead && f.age > FLIT_SAFE && hitRock(f.x, f.y, 1) >= 0) killFlitter(f, false);
@@ -1970,8 +1977,8 @@ function killShip(cause) {
   sfx.death();
 }
 function centerClear() {
-  for (const r of rocks) if (wdist(W / 2, PH / 2, r.x, r.y) < 36 + ROCK_SIZES[r.size] / 2) return false;
-  if (enemy && wdist(W / 2, PH / 2, enemy.x, enemy.y) < 40) return false;
+  for (const r of rocks) if (wdist(FW / 2, PH / 2, r.x, r.y) < 36 + ROCK_SIZES[r.size] / 2) return false;
+  if (enemy && wdist(FW / 2, PH / 2, enemy.x, enemy.y) < 40) return false;
   return true;
 }
 function startGame() {
@@ -2096,8 +2103,8 @@ function drawWrapped(img, x, y) {
   const w = img.width, h = img.height;
   const left = Math.round(x - w / 2), top = Math.round(y - h / 2) + TOP;
   const xs = [left], ys = [top];
-  if (left < 0) xs.push(left + W); else if (left + w > W) xs.push(left - W);
-  if (top < TOP) ys.push(top + PH); else if (top + h > H) ys.push(top - PH);
+  if (left < 0) xs.push(left + FW); else if (left + w > FW) xs.push(left - FW);
+  if (top < TOP) ys.push(top + PH); else if (top + h > FH) ys.push(top - PH);
   for (const dx of xs) for (const dy of ys) ctx.drawImage(img, dx, dy);
 }
 // a ring of pixels in play space (wraps)
@@ -2110,29 +2117,31 @@ function pixRing(cx, cy, r, color, n) {
 }
 
 function drawHUD(p) {
-  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, CELL);
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, FW, CELL);
   const inGame = state === "play" || state === "dying";
   ctx.fillStyle = p.hud;
   if (inGame) { ctx.fillRect(2, 1, 2, 5); ctx.fillRect(5, 1, 2, 5); }      // pause button
   else if (inArcade) { ctx.fillRect(2, 4, 1, 1); ctx.fillRect(3, 3, 1, 3); ctx.fillRect(4, 2, 1, 5); ctx.fillRect(5, 4, 3, 1); }   // back to arcade
   text(String(score).padStart(6, "0"), 11, 1, p.hud);
-  text("HI " + String(hi).padStart(6, "0"), W / 2, 1, "#ffffff", 1, "center");
+  text("HI " + String(hi).padStart(6, "0"), FW / 2, 1, "#ffffff", 1, "center");
   if (state !== "title") {
     const spare = Math.max(0, lives - 1);
-    for (let i = 0; i < Math.min(spare, 5); i++) ctx.drawImage(sprite("mini", p, false), W - 24 - i * 7, 2);
+    for (let i = 0; i < Math.min(spare, 5); i++) ctx.drawImage(sprite("mini", p, false), FW - 24 - i * 7, 2);
   }
-  // speaker / mute button
+  // speaker / mute button (top right)
+  ctx.save(); ctx.translate(FW - W, 0);
   ctx.fillStyle = muted ? "#777777" : "#ffffff";
   ctx.fillRect(231, 3, 2, 3); ctx.fillRect(233, 2, 1, 5); ctx.fillRect(234, 1, 1, 7);
   if (muted) { ctx.fillRect(236, 2, 1, 1); ctx.fillRect(237, 3, 1, 1); ctx.fillRect(238, 4, 1, 1); ctx.fillRect(237, 5, 1, 1); ctx.fillRect(236, 6, 1, 1); ctx.fillRect(238, 2, 1, 1); ctx.fillRect(238, 6, 1, 1); }
   else { ctx.fillRect(236, 3, 1, 3); ctx.fillRect(238, 2, 1, 5); }
-  // weapon rank, bottom left: RANK and three pips
+  ctx.restore();
+  // second row, under the HUD (the touchpad covers the bottom): RANK and three pips at left
   if (inGame) {
-    const by = H - 6;                              // the bottom row
+    const by = TOP + 3;
     text("RANK", 3, by - 1, "#888888");
     for (let k = 0; k < RANK_MAX; k++) { ctx.fillStyle = k < rank ? p.hud : "#333333"; ctx.fillRect(21 + k * 5, by, 4, 3); }
     // speed meter, bottom middle: the bar fills with speed; the marks are the x1.5 and x2 bonus speeds
-    const mx = 96, mw = 40, top = MAX_SPEED * thrustMul(), mul = speedMul();
+    const mx = Math.round(FW / 2) - 24, mw = 40, top = MAX_SPEED * thrustMul(), mul = speedMul();
     ctx.fillStyle = "#333333"; ctx.fillRect(mx, by, mw, 3);
     ctx.fillStyle = mul >= 2 ? "#ffffff" : mul > 1 ? p.hud : "#777777"; ctx.fillRect(mx, by, Math.round(mw * clamp(shipSpeed() / top, 0, 1)), 3);
     ctx.fillStyle = "#000000"; for (const [v] of SPEED_BONUS) ctx.fillRect(mx + Math.round(mw * Math.min(1, v / top)), by, 1, 3);
@@ -2142,7 +2151,7 @@ function drawHUD(p) {
 
 function draw() {
   const p = pal();
-  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, FW, FH);
 
   for (const s of stars) {
     const on = Math.sin(time * 2 + s.tw) > -0.6;
@@ -2196,7 +2205,7 @@ function draw() {
   // warp cooldown bar under the HUD
   if (state === "play" && ship && warpTimer > 0) {
     ctx.fillStyle = p.hud;
-    ctx.fillRect(W / 2 - 15, TOP + 1, Math.round(30 * (1 - warpTimer / warpGap())), 1);
+    ctx.fillRect(FW / 2 - 15, TOP + 1, Math.round(30 * (1 - warpTimer / warpGap())), 1);
   }
 
   drawHUD(p);
@@ -2204,8 +2213,12 @@ function draw() {
   // the screens drawn for a 256 px screen sit in the middle of a taller one;
   // the shop and boon cards also dim the bands above and below them
   const shade = prChoice ? "rgba(0,0,0,0.72)" : state === "title" && prShopOpen ? "rgba(4,4,10,0.94)" : null;
-  if (shade && OY > 0) { ctx.fillStyle = shade; ctx.fillRect(0, TOP, W, OY); ctx.fillRect(0, OY + BASE_H, W, H - OY - BASE_H); }
-  ctx.save(); ctx.translate(0, OY);
+  if (shade) {                                     // dim the field around the 240 x 256 screen too
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, TOP, FW, OY); ctx.fillRect(0, OY + H, FW, FH - OY - H);
+    ctx.fillRect(0, OY + TOP, OX, H - TOP); ctx.fillRect(OX + W, OY + TOP, FW - OX - W, H - TOP);
+  }
+  ctx.save(); ctx.translate(OX, OY);
   if (state === "title" && !prShopOpen) {
     panel(14, 24, 212, 212);
     text("METEOR", W / 2, 34, p.rockHi, 4, "center");
@@ -2216,7 +2229,7 @@ function draw() {
     text("DRAG FARTHER TO THRUST", W / 2, 130, "#cccccc", 1, "center");
     text("HOLD THE BUTTON TO FIRE", W / 2, 138, "#cccccc", 1, "center");
     text("TAP A SECOND FINGER ON THE PAD TO WARP", W / 2, 146, "#cccccc", 1, "center");
-    text("KEYS: ARROWS SPACE 1 2 AND DOWN TO WARP", W / 2, 154, "#cccccc", 1, "center");
+    text("KEYS: ARROWS SPACE 1 AND DOWN TO WARP", W / 2, 154, "#cccccc", 1, "center");
     text("TOP SCORES", W / 2, 170, p.rockHi, 1, "center");
     for (let i = 0; i < 5; i++) {
       const v = scores[i] != null ? String(scores[i]).padStart(6, "0") : "------";
@@ -2264,19 +2277,19 @@ function togglePause() {
 }
 function toLogical(cx, cy) {
   const r = cvs.getBoundingClientRect();
-  return { x: (cx - r.left) * W / r.width, y: (cy - r.top) * H / r.height };
+  return { x: (cx - r.left) * FW / r.width, y: (cy - r.top) * FH / r.height };
 }
 const ready = () => state === "title" || (state === "gameover" && goTimer <= 0);
 window.addEventListener("pointerdown", e => {
   unlockAudio();
   const lp = toLogical(e.clientX, e.clientY);
   if (lp.y >= -12 && lp.y < 18 && !ptr) {
-    if (lp.x > W - 26) { toggleMute(); return; }
+    if (lp.x > FW - 26) { toggleMute(); return; }
     if (lp.x < 26 && inArcade && ready() && !prShopOpen) { goHome(); return; }
     if (lp.x < 26 && (state === "play" || state === "dying")) { togglePause(); return; }
   }
   if (paused) { paused = false; return; }
-  if (prTap({ x: lp.x, y: lp.y - OY }, ready())) return;
+  if (prTap({ x: lp.x - OX, y: lp.y - OY }, ready())) return;
   if (ready()) startGame();
   const role = cabRole(e);                       // only touches on the touchpad play
   if (!role || role === "fire") return;          // a fire button is read by cabFireHeld()
@@ -2390,20 +2403,20 @@ requestAnimationFrame(frame);
 // slot changes. With ONE PAD, the slot row sits along the top of the pad, and
 // only once a game has filled a slot.
 const CAB_DECK_MIN = 0.30;       // portrait: keep at least this share of the height for thumbs
-// a taller screen in portrait: the pixels stay the same size, the field gets taller
-function setScreenHeight(h) {
-  H = h; PH = H - TOP; OY = Math.floor((H - BASE_H) / 2);
-  cvs.height = H; ctx.imageSmoothingEnabled = false;
-  PROG.lvAt.y = H - 7 - OY;                     // the LV readout stays on the bottom row (it's drawn with the offset)
+// the whole device screen: the pixels stay the base screen's size, the field fills the rest
+function setScreenSize(w, h) {
+  FW = w; FH = h; PH = FH - TOP; OX = Math.floor((FW - W) / 2); OY = Math.floor((FH - H) / 2);
+  cvs.width = FW; cvs.height = FH; ctx.imageSmoothingEnabled = false;
+  PROG.lvAt.x = FW - 42 - OX; PROG.lvAt.y = TOP + 2 - OY;   // LV sits on the second row, top right (drawn with the offset)
   makeStars();
 }
-// canvas buttons (shop, cards, title) sit OY lower on a taller screen
-{ const prHaps = gameHapRects; gameHapRects = () => prHaps().map(r => ({ x: r.x, y: r.y + OY, w: r.w, h: r.h })); }
+// canvas buttons (shop, cards, title) sit OX, OY in on the bigger screen
+{ const prHaps = gameHapRects; gameHapRects = () => prHaps().map(r => ({ x: r.x + OX, y: r.y + OY, w: r.w, h: r.h })); }
 const CAB = {
-  grow: { h: BASE_H, share: GROW_SHARE, max: GROW_MAX, set: setScreenHeight },
+  full: { set: setScreenSize },
   title: "METEOR MAYHEM",
-  pad: { fire: "FIRE", layouts: ["movefire", "firemove"], slots: 2 },   // touchpad layouts for the CONTROLS page (PAD_LAYOUTS), the first is the default; slots: ability slots
-  ability: i => slotInfo(i),      // 1 Nova Ring / Shard Rain, 2 Bump Field / Slow Field (see "abilities")
+  pad: { fire: "FIRE", layouts: ["movefire", "firemove"], slots: 1 },   // touchpad layouts for the CONTROLS page (PAD_LAYOUTS), the first is the default; slots: ability slots
+  ability: i => slotInfo(i),      // the one ability picked in the shop (see "abilities")
   useAbility: i => useSlot(i),
   seed: 55,
   colors: () => { const p = pal(); return { a: p.hud, b: p.manta, c: p.plHi }; },
@@ -2585,27 +2598,25 @@ function cabLayout() {
   const land = vw > vh * 1.05;
   const bez = Math.round(clamp(Math.min(vw, vh) * 0.022, 6, 20));
   const pad = 6;
-  // CAB.grow = { h: base height, share, set(h) }: the pixels keep the size the base
-  // screen would get, and in portrait the screen grows taller to fill "share" of
-  // the height (the touchpad gets the rest). The game resizes its field in set(h).
-  const grow = CAB.grow && typeof CAB.grow.set === "function" ? CAB.grow : null;
-  const bh0 = grow ? grow.h : H;
+  // CAB.full = { set(w, h) }: the game screen covers the whole (safe) screen and
+  // the touchpad floats over it, see-through. The pixels keep the size the base
+  // W x H screen would get; the game resizes its field to w x h in set().
+  const full = CAB.full && typeof CAB.full.set === "function" ? CAB.full : null;
   let s;
-  if (land) s = Math.min(aw * 0.62 / W, (ah - 2 * bez - 2 * pad) / bh0);
-  else s = Math.min((aw - 2 * bez - 2 * pad) / W, (ah * (1 - CAB_DECK_MIN) - 2 * bez - pad) / bh0);
+  if (land) s = Math.min(aw * 0.62 / W, (ah - 2 * bez - 2 * pad) / H);
+  else s = Math.min((aw - 2 * bez - 2 * pad) / W, (ah * (1 - CAB_DECK_MIN) - 2 * bez - pad) / H);
   s = Math.max(s, 0.5);
   if (s >= 2) s = Math.floor(s * 4) / 4;
-  if (grow) {
-    let fh = land ? bh0 : Math.floor((ah * (grow.share || 0.75) - 2 * bez - pad) / s);
-    fh = clamp(fh, bh0, grow.max || bh0 * 2);
-    if (fh !== cvs.height) { try { grow.set(fh); } catch (e) {} }
+  if (full) {
+    const fw = Math.max(160, Math.floor(aw / s)), fh = Math.max(160, Math.floor(ah / s));
+    if (fw !== cvs.width || fh !== cvs.height) { try { full.set(fw, fh); } catch (e) {} }
   }
   const gw = Math.round(cvs.width * s), gh = Math.round(cvs.height * s);
   const x = Math.round(sL + (aw - gw) / 2);
-  const y = land ? Math.round(sT + (ah - gh) / 2) : Math.round(sT + pad + bez);
+  const y = full || land ? Math.round(sT + (ah - gh) / 2) : Math.round(sT + pad + bez);
   cvs.style.left = x + "px"; cvs.style.top = y + "px";
   cvs.style.width = gw + "px"; cvs.style.height = gh + "px";
-  cabGeo = { vw, vh, sT, sR, sB, sL, s, x, y, gw, gh, bez, land };
+  cabGeo = { vw, vh, sT, sR, sB, sL, s, x, y, gw, gh, bez: full ? 0 : bez, land, full: !!full };
   cabKey = "";
   cabDraw();
 }
@@ -2687,6 +2698,72 @@ function cabPadIcon(g, r, kind, col) {
   }));
 }
 
+// CAB.full: the touchpad floats over the game screen, see-through: a band along
+// the bottom (portrait) or the two bottom corners (landscape)
+let cabOv = null;
+const CAB_SEE = 0.22, CAB_SEE_ICON = 0.5;           // how much the pad panels and their icons show
+function cabDrawFull(G, col, halves, slots, dpr) {
+  const B = cabBg.getContext("2d");
+  B.setTransform(1, 0, 0, 1, 0, 0); B.fillStyle = "#000000"; B.fillRect(0, 0, cabBg.width, cabBg.height);
+  if (!cabOv) {
+    cabOv = document.createElement("canvas");
+    cabOv.style.cssText = "position:fixed;left:0;top:0;z-index:2;pointer-events:none";
+    document.body.appendChild(cabOv);
+  }
+  cabOv.style.display = "block";
+  cabOv.width = cabBg.width; cabOv.height = cabBg.height;
+  cabOv.style.width = G.vw + "px"; cabOv.style.height = G.vh + "px";
+  const u = Math.max(2, Math.round(G.s));
+  const lw = Math.ceil(G.vw / u), lh = Math.ceil(G.vh / u);
+  const L = document.createElement("canvas");
+  L.width = lw; L.height = lh;
+  const g = L.getContext("2d");
+  const left = Math.ceil(G.sL / u) + 3, right = Math.floor((G.vw - G.sR) / u) - 3, bottom = Math.floor((G.vh - G.sB) / u) - 3;
+  const ah = G.vh - G.sT - G.sB, aw = G.vw - G.sL - G.sR;
+  let rects;
+  if (!G.land) {
+    const ph = Math.round(Math.min(ah * 0.27, 260) / u), py = bottom - ph, w = right - left;
+    const hw = halves[0] === "fire" ? Math.round(w * (1 - PAD_MOVE_SHARE))
+      : halves[1] === "fire" ? Math.round(w * PAD_MOVE_SHARE) : Math.floor(w / 2);
+    rects = [{ x: left, y: py, w: hw, h: ph }, { x: left + hw, y: py, w: w - hw, h: ph }];
+  } else {
+    const ph = Math.round(ah * 0.62 / u), py = bottom - ph;
+    const pw = Math.round(aw * 0.22 / u), bw = Math.max(16, Math.round(pw * (1 - PAD_MOVE_SHARE) / PAD_MOVE_SHARE));
+    const wl = halves[0] === "fire" ? bw : pw, wr = halves[1] === "fire" ? bw : pw;
+    rects = [{ x: left, y: py, w: wl, h: ph }, { x: right - wr, y: py, w: wr, h: ph }];
+  }
+  cabJoined = !G.land && halves[0] !== "fire" && halves[1] !== "fire";
+  cabGlow.forEach(d => { d.style.display = "none"; d.style.zIndex = "2"; });
+  const fi = halves.indexOf("fire");
+  if (slots.length && fi >= 0) {                   // ability slots along the top of the fire half
+    const host = rects[fi], gap = 2, n = slots.length;
+    const sw = Math.floor((host.w - gap * (n - 1)) / n);
+    const sh = Math.max(10, Math.min(sw, Math.round(host.h * 0.3), 40));
+    if (sw >= 10 && host.h - sh - gap > 24) {
+      g.globalAlpha = 0.65;
+      slots.forEach((a, i) => cabSlotDraw(g, { x: host.x + i * (sw + gap), y: host.y, w: i === n - 1 ? host.w - i * (sw + gap) : sw, h: sh }, a, i, u, col));
+      g.globalAlpha = 1;
+      host.y += sh + gap; host.h -= sh + gap;
+    }
+  }
+  const whole = { x: rects[0].x, y: rects[0].y, w: rects[1].x + rects[1].w - rects[0].x, h: rects[0].h };
+  const shown = cabJoined ? [whole] : rects.map((r, i) => G.land ? r : { x: r.x + (i ? 2 : 0), y: r.y, w: r.w - 2, h: r.h });
+  shown.forEach((r, i) => {
+    g.globalAlpha = CAB_SEE; cabPadPanel(g, r, col);
+    g.globalAlpha = CAB_SEE_ICON; cabPadIcon(g, r, halves[i], col);
+    g.globalAlpha = 1;
+    Object.assign(cabGlow[i].style, { display: "block", left: r.x * u + "px", top: r.y * u + "px",
+      width: r.w * u + "px", height: r.h * u + "px", borderRadius: (2 * u) + "px",
+      boxShadow: "inset 0 0 " + (10 * u) + "px " + col.c + ", inset 0 0 " + (3 * u) + "px " + col.c });
+  });
+  cabHalfRects = rects.map(r => ({ x: r.x * u, y: r.y * u, w: r.w * u, h: r.h * u }));
+  cabHapRects = cabHalfRects.filter((r, i) => halves[i] === "fire");
+  cabLight();
+  const O = cabOv.getContext("2d");
+  O.setTransform(1, 0, 0, 1, 0, 0); O.clearRect(0, 0, cabOv.width, cabOv.height);
+  O.imageSmoothingEnabled = false;
+  O.drawImage(L, 0, 0, lw * u * dpr, lh * u * dpr);
+}
 function cabDraw() {
   const G = cabGeo;
   if (!G) return;
@@ -2704,6 +2781,8 @@ function cabDraw() {
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
   cabBg.width = Math.round(G.vw * dpr); cabBg.height = Math.round(G.vh * dpr);
   cabBg.style.width = G.vw + "px"; cabBg.style.height = G.vh + "px";
+  if (G.full) { cabDrawFull(G, col, halves, slots, dpr); return; }
+  if (cabOv) cabOv.style.display = "none";
 
   // everything chunky is drawn on a low-res canvas of "u"-sized pixels, then scaled up
   const u = Math.max(2, Math.round(G.s));
@@ -2763,7 +2842,7 @@ function cabDraw() {
   }
   const hasPad = !cabTall && rects.every(r => r.w > 16 && r.h > 16);   // How to Play covers the pad while it is open
   cabJoined = !G.land && halves[0] !== "fire" && halves[1] !== "fire";   // two touch halves read as one pad
-  cabGlow.forEach(d => { d.style.display = "none"; });
+  cabGlow.forEach(d => { d.style.display = "none"; d.style.zIndex = "0"; });
   if (hasPad && deck) cabDeckDraw(g, deck, whole, 0, u, col);
   else if (hasPad) {
     // ability slots take a row at the top of the fire half (or of the pad, with ONE PAD once one is filled)
@@ -2948,26 +3027,27 @@ const MENU = {
       "Everything you score earns Star Ore: 1 for every 120 points, plus extra for clean waves, Needles, Mantas, waves cleared without thrusting and 20 gems in a game. Nothing drops it: you earn it by playing.",
       "It is saved at the end of every wave and at game over, so losing a ship never loses it.",
       "#THE SALVAGE DOCK",
-      "Tap SHOP on the title or game-over screen. Tap an upgrade once to see it, again to buy it. Upgrades last forever.",
+      "Tap SHOP on the title or game-over screen. Tap an upgrade once to see it, again to buy it. Upgrades last forever. Under ABILITIES, pick the one ability your slot holds.",
       "CHARMS are items: buy one once, then equip it (tap it). One at a time, two from Hauler Rank 10.",
       "#HAULER RANK",
-      "Every piece you break also fills your Hauler Rank, which never goes down. It unlocks charms (rank 2), warp starts (rank 4, 15, 20), new boon cards (6), Shard Rain for slot 1 (8) and Slow Field for slot 2 (12).",
+      "Every piece you break also fills your Hauler Rank, which never goes down. It unlocks charms (rank 2), warp starts (rank 4, 15, 20), new boon cards (6), and the Shard Rain (8) and Slow Field (12) abilities.",
       "WARP START begins a game at wave 6, 11 or 16 with bonus points, rank 1, an orbiter and a free boon card. Each needs its rank and a best wave that high.",
       "#BOON CARDS",
-      "Breaks fill your level (LV, bottom right). Each level gives a card to pick from 3, opened only between waves. Boons last the whole game, even when you lose a ship. You get one reroll per game.",
+      "Breaks fill your level (LV, top right). Each level gives a card to pick from 3, opened only between waves. Boons last the whole game, even when you lose a ship. You get one reroll per game.",
     ] },
     { title: "HOW TO PLAY", text: [
       "#GOAL",
       "Meteors drift across a sky that wraps around at every edge. Shoot them all to clear the wave.",
       "Big meteors split into two medium ones, medium into two small ones, and small ones crumble away.",
       "#CONTROLS",
-      "Put a finger down on the touchpad and drag a little: your ship turns to point the way you dragged.",
+      "The game fills the whole screen. The see-through pad and FIRE button float over the bottom of it.",
+      "Put a finger down on the pad and drag a little: your ship turns to point the way you dragged.",
       "Drag farther to fire the engine. Lift your finger to coast.",
       "Hold the FIRE button beside the pad to keep firing. Tap a second finger on the pad to warp to the safest spot nearby (every 4 seconds).",
-      "The two small slots above the FIRE button are your abilities: 1 NOVA RING and 2 BUMP FIELD. Tap one to use it.",
-      "Keyboard: left and right turn, up thrusts, Space fires, 1 and 2 use the abilities, down or Shift warps, P pauses, Esc opens this menu, M mutes.",
+      "The small slot above the FIRE button holds your ability (Nova Ring at first; pick another in the shop). Tap it to use it.",
+      "Keyboard: left and right turn, up thrusts, Space fires, 1 uses the ability, down or Shift warps, P pauses, Esc opens this menu, M mutes.",
       "#EARN YOUR POWER",
-      "Clear a wave without losing a ship to raise your weapon RANK (up to 3, bottom left). Losing a ship drops one rank.",
+      "Clear a wave without losing a ship to raise your weapon RANK (up to 3, top left under the score). Losing a ship drops one rank.",
       "RANK 1: 5 shots at a time. RANK 2: faster fire. RANK 3: faster still, and your shots go through small meteors.",
       "Every 2nd clean wave in a row also brings an ORBITER, up to 2.",
       "#TIPS",
@@ -2975,7 +3055,7 @@ const MENU = {
       "After you lose a ship, the next one waits for a clear spot in the middle and blinks safe for 2 seconds.",
       "A new big meteor joins every 2 waves, up to 8. From wave 5 some are IRON and take more hits. From wave 4 flocks of Flitters join in. Spare ships come from the shop and the Second Wind card, not from points.",
       "#SPEED BONUS",
-      "Meteors and Flitters you break while flying fast pay more: x1.5 at half speed, x2 near top speed. The SPEED bar at the bottom shows it; the two marks are where each bonus starts.",
+      "Meteors and Flitters you break while flying fast pay more: x1.5 at half speed, x2 near top speed. The SPEED bar at the top shows it; the two marks are where each bonus starts.",
     ] },
     { title: "METEORS", cards: [
       { name: "BIG METEOR", pts: "25", fps: 10, scale: 2, art: () => menuSpin(0), lines: ["SLOW. SPLITS INTO TWO MEDIUM METEORS."] },
@@ -2995,9 +3075,9 @@ const MENU = {
       { name: "ORBITER", fps: 8, scale: 3, art: () => menuOrbitArt(), lines: ["CIRCLES YOUR SHIP AND FIRES AT PIECES NEARBY. A METEOR, SHOT OR FLITTER THAT TOUCHES IT DESTROYS IT INSTEAD OF YOU. UP TO 2."] },
     ] },
     { title: "ABILITIES", cards: [
-      { name: "1  NOVA RING", pts: "1 CHARGE PER 40 BREAKS", art: () => slotArt("nova", ICON_NOVA), scale: 3,
+      { name: "NOVA RING", pts: "1 CHARGE PER 50 BREAKS", art: () => slotArt("nova", ICON_NOVA), scale: 3,
         lines: ["A RING OF LIGHT BURSTS OUT FROM YOUR SHIP AND BREAKS EVERY PIECE IT TOUCHES ONE SIZE DOWN. RAIDERS AND FLITTERS IN IT ARE GONE. YOU START WITH 1."] },
-      { name: "2  BUMP FIELD", pts: "6 SECONDS   RECHARGES IN 25", art: () => slotArt("bumper", ICON_BUMPER), scale: 3,
+      { name: "BUMP FIELD", pts: "6 SECONDS   RECHARGES IN 25", art: () => slotArt("bumper", ICON_BUMPER), scale: 3,
         lines: ["A FIELD AROUND YOUR SHIP. METEORS THAT TOUCH IT BOUNCE OFF AND BREAK, AND RAIDER SHOTS FIZZLE. IT BLINKS WHEN IT IS ABOUT TO RUN OUT."] },
     ] },
   ],
@@ -3044,7 +3124,7 @@ const MENU_ITEMS = ["RESUME", "BACK TO ARCADE", "ACHIEVEMENTS", "LEADERBOARDS", 
 for (const [k, v] of Object.entries({ ",": "000000000010100", "(": "001010010010001", ")": "100010010010100",
   "?": "111001010000010", "<": "001010100010001", ">": "100010001010100", "%": "101001010100101" })) if (!FONT[k]) FONT[k] = v;   // a few extra glyphs for menu text
 const mnuC = document.createElement("canvas");
-mnuC.width = W; mnuC.height = cvs.height;          // a game with CAB.grow has a taller screen than H
+mnuC.width = cvs.width; mnuC.height = cvs.height;  // a CAB.full game's screen is bigger than W x H
 mnuC.style.cssText = "position:fixed;z-index:3;pointer-events:none;image-rendering:pixelated;image-rendering:crisp-edges";
 document.body.appendChild(mnuC);
 const mg = mnuC.getContext("2d");
@@ -3069,12 +3149,12 @@ hapLayer.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;z-index:4
 document.body.appendChild(hapLayer);
 const hapPool = [];
 let hapRects = [], hapFingers = 0, hapHoldUntil = 0, hapLast = "";
-let menuOY = 0;                                    // menu pages sit this far down a taller (CAB.grow) screen
+let menuOX = 0, menuOY = 0;                        // where the W x H menu pages sit on a bigger (CAB.full) screen
 // the height the menu pages are drawn for (a CAB.grow game's H is its taller screen)
-const menuBaseH = () => (typeof CAB !== "undefined" && CAB.grow && CAB.grow.h) || H;
 // pages sit in the middle of a taller screen; the main menu stays under its button, How to Play fills it
-const menuPageOY = () => mnu.view === "howto" || mnu.view === "main" ? 0 : Math.max(0, Math.floor((cvs.height - menuBaseH()) / 2));
-const hapAdd = (x, y, w, h) => { hapRects.push([x, y + menuOY, w, h]); };      // logical px on the game screen
+const menuPageOX = () => mnu.view === "main" ? 0 : Math.max(0, Math.floor((cvs.width - W) / 2));
+const menuPageOY = () => mnu.view === "howto" || mnu.view === "main" ? 0 : Math.max(0, Math.floor((cvs.height - H) / 2));
+const hapAdd = (x, y, w, h) => { hapRects.push([x + menuOX, y + menuOY, w, h]); };      // logical px on the game screen
 function hapSwitch() {
   const sw = document.createElement("input");
   sw.type = "checkbox"; sw.setAttribute("switch", ""); sw.tabIndex = -1;
@@ -3087,7 +3167,7 @@ function hapSwitch() {
 }
 function hapSync() {
   if (!HAPTICS_ON || hapFingers > 0 || performance.now() < hapHoldUntil) return;
-  const r = cvs.getBoundingClientRect(), k = r.width / W;
+  const r = cvs.getBoundingClientRect(), k = r.width / cvs.width;
   const boxes = hapRects.map(([x, y, w, h]) => [r.left + x * k, r.top + y * k, w * k, h * k]);
   if (!mnu.open) for (const b of cabButtons) if (!b.off) boxes.push([b.x, b.y, b.w, b.h]);    // a game's own deck buttons
   if (!mnu.open) for (const b of cabHapRects) boxes.push([b.x, b.y, b.w, b.h]);         // fire buttons on the touchpad
@@ -3238,18 +3318,18 @@ let menuPageCache = null;
 let MH = H, menuExt = 0, menuExtKey = "";
 function menuTallExt() {
   const G = cabGeo;
-  if (!mnu.open || mnu.view !== "howto" || !G || G.land) return 0;
+  if (!mnu.open || mnu.view !== "howto" || !G || G.land || G.full) return 0;
   const css = G.vh - G.sB - 6 - G.bez - G.y - G.gh;
   const ext = Math.floor(css * cvs.height / G.gh);
   return ext >= 16 ? ext : 0;
 }
 function menuSetTall() {
-  const ext = menuTallExt(), key = ext + "/" + (cabGeo ? cabGeo.gh : 0) + "/" + cvs.height;
+  const ext = menuTallExt(), key = ext + "/" + (cabGeo ? cabGeo.gh : 0) + "/" + cvs.width + "x" + cvs.height;
   if (key === menuExtKey) return;
   menuExtKey = key;
   menuExt = ext; menuPageCache = null;
-  MH = cvs.height + ext; HT.h = HT_H + (cvs.height - menuBaseH()) + ext;
-  mnuC.height = MH; mg.imageSmoothingEnabled = false;
+  MH = cvs.height + ext; HT.h = HT_H + (cvs.height - H) + ext;
+  mnuC.width = cvs.width; mnuC.height = MH; mg.imageSmoothingEnabled = false;
   cabTall = ext && cabGeo ? Math.round(ext * cabGeo.gh / cvs.height) : 0;
   menuLastPos = "";
   cabDraw();
@@ -3659,9 +3739,9 @@ function menuFrameLoop(now) {
     mnuC.style.width = cvs.style.width; mnuC.style.height = (parseFloat(cvs.style.height) + cabTall) + "px";
   }
   mnu.t += 1 / 60;
-  mg.clearRect(0, 0, W, MH);
+  mg.clearRect(0, 0, mnuC.width, MH);
   hapRects = [];
-  if (!mnu.open) { hapAdd(0, -6, 22, 16); hapAdd(W - 20, -6, 20, 16); }          // menu button, speaker
+  if (!mnu.open) { hapAdd(0, -6, 22, 16); hapAdd(cvs.width - 20, -6, 20, 16); }          // menu button, speaker
   else if (mnu.view !== "howto") hapAdd(0, -6, 22, 16);
   if (!mnu.open && typeof gameHapRects === "function") for (const b of gameHapRects()) hapAdd(b.x, b.y, b.w, b.h);   // the game's own canvas buttons
   const col = menuHud();
@@ -3669,10 +3749,10 @@ function menuFrameLoop(now) {
     mg.fillStyle = "#000000"; mg.fillRect(0, 0, 10, 8);
     menuIcon(1, 1, col);
   } else {
-    if (mnu.view !== "howto") { mg.fillStyle = "rgba(0,0,0,0.6)"; mg.fillRect(0, 0, W, MH); }
+    mg.fillStyle = mnu.view === "howto" ? "#000000" : "rgba(0,0,0,0.6)"; mg.fillRect(0, 0, mnuC.width, MH);
     if (mnu.view !== "howto") { mg.fillStyle = "#000000"; mg.fillRect(0, 0, 10, 8); menuIcon(1, 1, "#ffffff"); }
-    menuOY = menuPageOY();
-    mg.save(); mg.translate(0, menuOY);
+    menuOX = menuPageOX(); menuOY = menuPageOY();
+    mg.save(); mg.translate(menuOX, menuOY);
     if (mnu.view === "main") drawMain(col);
     else if (mnu.view === "ach") drawAchPage(col);
     else if (mnu.view === "board") drawBoardPage(col);
@@ -3680,14 +3760,14 @@ function menuFrameLoop(now) {
     else if (mnu.view === "pad") drawPadPage(col);
     else if (mnu.view === "howto") drawHowTo(col);
     else if (mnu.view === "resume" && mnu.save) drawResume(col);
-    mg.restore(); menuOY = 0;
+    mg.restore(); menuOX = menuOY = 0;
   }
   hapSync();
   requestAnimationFrame(menuFrameLoop);
 }
 function menuXY(e) {
   const r = cvs.getBoundingClientRect();
-  return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * cvs.height / r.height };
+  return { x: (e.clientX - r.left) * cvs.width / r.width, y: (e.clientY - r.top) * cvs.height / r.height };
 }
 function menuTap(q) {
   const v = mnu.view;
@@ -3727,12 +3807,13 @@ window.addEventListener("pointerdown", e => {
     return;
   }
   e.stopImmediatePropagation();
-  mnu.swipe = mnu.view === "howto" ? { id: e.pointerId, x: e.clientX, y: e.clientY, q } : null;
-  if (mnu.view !== "howto") menuTap({ x: q.x, y: q.y - menuPageOY() });
+  const pq = { x: q.x - menuPageOX(), y: q.y - menuPageOY() };     // on the W x H page
+  mnu.swipe = mnu.view === "howto" ? { id: e.pointerId, x: e.clientX, y: e.clientY, q: pq } : null;
+  if (mnu.view !== "howto") menuTap(pq);
 }, { capture: true, passive: false });
 window.addEventListener("pointerup", e => {
   if (!mnu.open || !mnu.swipe || mnu.swipe.id !== e.pointerId) return;
-  const r = cvs.getBoundingClientRect(), dx = (e.clientX - mnu.swipe.x) * W / r.width;
+  const r = cvs.getBoundingClientRect(), dx = (e.clientX - mnu.swipe.x) * cvs.width / r.width;
   const q = mnu.swipe.q;
   mnu.swipe = null;
   const n = menuPages().length;
