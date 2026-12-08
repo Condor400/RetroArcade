@@ -30,6 +30,13 @@ let padSet = (() => {
 })();
 let padLayoutCur = (() => { try { return localStorage.getItem(padLayoutKey()); } catch (e) { return null; } })();
 function padLayoutName() { const l = padLayoutList(); return l.includes(padLayoutCur) ? padLayoutCur : l[0]; }
+// a saved layout this game no longer offers (e.g. ONE PAD in a PAD + BUTTON game) becomes the default
+if (padLayoutCur && !padLayoutList().includes(padLayoutCur)) {
+  padLayoutCur = padLayoutList()[0];
+  try { localStorage.setItem(padLayoutKey(), padLayoutCur); } catch (e) {}
+}
+// a PAD + BUTTON layout gives the pad about 2/3 of the controller and the button side 1/3
+const PAD_MOVE_SHARE = 2 / 3;
 const padHalves = () => PAD_LAYOUTS[padLayoutName()].halves;
 function padSensStep() { const i = padSet.sens; return Number.isInteger(i) && i >= 0 && i < PAD_SENS.length ? i : PAD_SENS_DEFAULT; }
 const cabSens = () => PAD_SENS[padSensStep()];
@@ -303,13 +310,21 @@ function cabDraw() {
   if (!G.land) {
     const py = Math.ceil((G.y + G.gh + G.bez) / u) + 4;
     whole = { x: scrL, y: py, w: scrR - scrL, h: bottom - py };
-    const hw = Math.floor(whole.w / 2);
+    const hw = halves[0] === "fire" ? Math.round(whole.w * (1 - PAD_MOVE_SHARE))
+      : halves[1] === "fire" ? Math.round(whole.w * PAD_MOVE_SHARE) : Math.floor(whole.w / 2);
     rects = [{ x: whole.x, y: py, w: hw, h: whole.h }, { x: whole.x + hw, y: py, w: whole.w - hw, h: whole.h }];
   } else {
     const sw = scrR - scrL;
     const lx = Math.max(left, scrL - 4 - sw), rx = scrR + 4;
     rects = [{ x: lx, y: top, w: scrL - 4 - lx, h: bottom - top }, { x: rx, y: top, w: Math.min(right - rx, sw), h: bottom - top }];
     whole = rects[1];
+    // the button side is half as wide as the pad side (2/3 : 1/3), kept at the outer edge under the thumb
+    const fi = halves.indexOf("fire");
+    if (fi >= 0 && halves[1 - fi] !== "fire") {
+      const r = rects[fi], bw = Math.max(16, Math.min(r.w, Math.round(rects[1 - fi].w * (1 - PAD_MOVE_SHARE) / PAD_MOVE_SHARE)));
+      if (fi === 1) r.x += r.w - bw;
+      r.w = bw;
+    }
   }
   const hasPad = !cabTall && rects.every(r => r.w > 16 && r.h > 16);   // How to Play covers the pad while it is open
   cabJoined = !G.land && halves[0] !== "fire" && halves[1] !== "fire";   // two touch halves read as one pad

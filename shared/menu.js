@@ -514,7 +514,7 @@ function setTap(q) {
 // ----- CONTROLS: the touchpad's layout (this game) and drag sensitivity (every game) -----
 function padPageLayout() {      // every button, in logical px
   const out = [], list = padLayoutList();
-  const cols = 3, bw = Math.floor((SUB.w - 16 - (cols - 1) * 4) / cols), bh = 46;
+  const cols = Math.min(3, list.length), bw = Math.floor((SUB.w - 16 - (cols - 1) * 4) / cols), bh = 46;
   let y = SUB.y + 32;
   list.forEach((k, i) => out.push({ kind: "layout", o: k, x: SUB.x + 8 + (i % cols) * (bw + 4), y: y + Math.floor(i / cols) * (bh + 4), w: bw, h: bh }));
   y += Math.ceil(list.length / cols) * (bh + 4) + 20;
@@ -535,7 +535,7 @@ function drawPadPage(col) {
   const cur = padLayoutName(), step = padSensStep();
   let lastKind = null;
   for (const b of padPageLayout()) {
-    if (b.kind !== lastKind) { lastKind = b.kind; mText(b.kind === "layout" ? "TOUCHPAD LAYOUT" : "DRAG SENSITIVITY", SUB.x + 8, b.y - 10, col, 1); }
+    if (b.kind !== lastKind) { lastKind = b.kind; mText(b.kind === "layout" ? (padLayoutList().includes("pad") ? "TOUCHPAD LAYOUT" : "PAD AND BUTTON SIDES") : "DRAG SENSITIVITY", SUB.x + 8, b.y - 10, col, 1); }
     const on = b.kind === "layout" ? b.o === cur : b.o === step;
     hapAdd(b.x, b.y, b.w, b.h);
     mBox(b.x, b.y, b.w, b.h, on ? "#ffffff" : "#555555", "#000000");
@@ -553,15 +553,18 @@ function drawPadPage(col) {
       padMiniIcon(kind === "fire" ? CAB_FIRE_ICON : CAB_ICON, Math.round(x + (w - 13) / 2), py + (n ? 9 : 6), on ? col : "#888888");
     };
     if (halves[0] !== "fire" && halves[1] !== "fire") slab(px, pw, halves[0]);
-    else { const hw = Math.floor((pw - 2) / 2); slab(px, hw, halves[0]); slab(px + hw + 2, pw - hw - 2, halves[1]); }
+    else {
+      const hw = Math.round((pw - 2) * (halves[0] === "fire" ? 1 - PAD_MOVE_SHARE : PAD_MOVE_SHARE));
+      slab(px, hw, halves[0]); slab(px + hw + 2, pw - hw - 2, halves[1]);
+    }
     mText(PAD_LAYOUTS[b.o].name, b.x + b.w / 2, b.y + b.h - 10, on ? "#ffffff" : "#aaaaaa", 1, "center");
   }
   const sens = padPageLayout().filter(b => b.kind === "sens"), sy = sens[0].y + sens[0].h + 4;
   mText("SLOW", sens[0].x, sy, "#888888", 1);
   mText("FAST", sens[sens.length - 1].x + sens[sens.length - 1].w, sy, "#888888", 1, "right");
   const tips = { pad: CAB.pad && CAB.pad.fire ? "DRAG ON THE PAD TO MOVE. A HELD FINGER ALSO " + CAB.pad.fire + (/[SH]$/.test(CAB.pad.fire) ? "ES." : "S.") : "DRAG OR SWIPE ON THE PAD TO MOVE.",
-    movefire: "DRAG ON THE LEFT HALF. HOLD THE BUTTON ON THE RIGHT TO " + ((CAB.pad && CAB.pad.fire) || "FIRE") + ".",
-    firemove: "DRAG ON THE RIGHT HALF. HOLD THE BUTTON ON THE LEFT TO " + ((CAB.pad && CAB.pad.fire) || "FIRE") + "." };
+    movefire: "DRAG ON THE PAD ON THE LEFT. HOLD THE BUTTON ON THE RIGHT TO " + ((CAB.pad && CAB.pad.fire) || "FIRE") + ".",
+    firemove: "DRAG ON THE PAD ON THE RIGHT. HOLD THE BUTTON ON THE LEFT TO " + ((CAB.pad && CAB.pad.fire) || "FIRE") + "." };
   const slotTip = cabSlotCount() && padHalves().includes("fire") ? " THE SMALL SLOTS ABOVE IT HOLD SPECIALS (KEYS 1-" + cabSlotCount() + ")." : "";
   const tip = cabWrap([(tips[cur] || "") + slotTip], 52);
   tip.forEach((l, i) => mText(l, W / 2, sy + 18 + i * 8, "#ffffff", 1, "center"));
