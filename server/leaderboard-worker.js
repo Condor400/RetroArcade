@@ -21,6 +21,10 @@
    POST /gift/sent {"pid","key"}  /gift/cancel {"pid","key","id"} -> GIFT_SENDERS only: sent gifts, take one back
    POST /gifts   {"pid","key"}                 -> gifts waiting for the caller
    POST /gifts/claim {"pid","key","ids":[...]} -> the caller's hub added them to its saves
+   POST /progress {"pid","key","game","dev","ep","q","e","x","items":{item:cost},"set","setT","best"}
+                 -> syncs shop progress (currency, upgrades, charms, rank XP) across the
+                    caller's devices and returns the merged state; "peek":1 only reads,
+                    "reset":1 (save editor) replaces it all and starts a new epoch
    ========================================================= */
 
 // ---------- settings ----------
@@ -155,6 +159,18 @@ async function ensureSchema(db) {
       to_pid TEXT NOT NULL, from_pid TEXT NOT NULL, game TEXT NOT NULL,
       data TEXT NOT NULL, created INTEGER NOT NULL, claimed INTEGER)`),
     db.prepare("CREATE INDEX IF NOT EXISTS gifts_to ON gifts (to_pid, claimed)"),
+    // synced shop progress: each device's running totals, the shared list of bought items, loadout
+    db.prepare(`CREATE TABLE IF NOT EXISTS prog_dev (
+      pid TEXT NOT NULL, game TEXT NOT NULL, dev TEXT NOT NULL,
+      e INTEGER NOT NULL, x INTEGER NOT NULL, q INTEGER NOT NULL,
+      PRIMARY KEY (pid, game, dev))`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS prog_item (
+      pid TEXT NOT NULL, game TEXT NOT NULL, item TEXT NOT NULL, cost INTEGER NOT NULL,
+      PRIMARY KEY (pid, game, item))`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS prog_meta (
+      pid TEXT NOT NULL, game TEXT NOT NULL, ep INTEGER NOT NULL,
+      setj TEXT NOT NULL, sett INTEGER NOT NULL, best INTEGER NOT NULL,
+      PRIMARY KEY (pid, game))`),
     db.prepare(`CREATE TABLE IF NOT EXISTS relics (
       pid TEXT NOT NULL, game TEXT NOT NULL, first INTEGER NOT NULL,
       PRIMARY KEY (pid, game))`),
@@ -559,6 +575,79 @@ async function claimGifts(req, env) {
   return json(req, 200, { ok: true });
 }
 
+// ---------- synced shop progress ----------
+// Merge rule, so no device's progress is lost and nothing is paid for twice:
+// - every device (browser storage) sends its own running totals: e = currency it
+//   gained (play, gifts, edits) minus what it spent, plus the price of the items it
+//   added; x = rank XP it earned. Only that device writes its row (newest q wins).
+// - bought items ("L.<track>.<level>" or "C.<charm>") are one shared list: an item
+//   bought on two devices is on the list (and paid for) once.
+// - balance = sum of e - sum of item prices; upgrade level = highest level on the list.
+// - loadout (equipped charms, slots, warp) = the latest change; best wave = highest.
+// - reset (save editor) wipes the game's rows and starts a new epoch (ep); a device on
+//   an old epoch gets stale:1 and the new state, then sends only its newest changes.
+const PROG_INT = 1e9;
+async function progState(env, pid, game) {
+  const [m, d, it] = await env.DB.batch([
+    env.DB.prepare("SELECT ep, setj, sett, best FROM prog_meta WHERE pid = ? AND game = ?").bind(pid, game),
+    env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(e), 0) AS e, COALESCE(SUM(x), 0) AS x FROM prog_dev WHERE pid = ? AND game = ?").bind(pid, game),
+    env.DB.prepare("SELECT item, cost FROM prog_item WHERE pid = ? AND game = ?").bind(pid, game),
+  ]);
+  const meta = (m.results || [])[0] || null, sums = (d.results || [])[0] || { n: 0, e: 0, x: 0 };
+  const items = {};
+  for (const r of it.results || []) items[r.item] = r.cost;
+  let set = {};
+  try { set = meta ? JSON.parse(meta.setj) : {}; } catch (e) {}
+  return { ep: meta ? meta.ep : 0, devs: sums.n, E: sums.e, X: sums.x, items, set, setT: meta ? meta.sett : 0, best: meta ? meta.best : 0 };
+}
+async function progress(req, env) {
+  const body = await readBody(req);
+  if (!body) return json(req, 400, { error: "bad json" });
+  const me = await signedPlayer(env, body);
+  if (!me) return json(req, 403, { error: "profile key not accepted" });
+  const game = String(body.game || "");
+  if (!GAMES[game]) return json(req, 400, { error: "unknown game" });
+  const dev = String(body.dev || "");
+  if (!/^[a-z0-9]{8,24}$/.test(dev)) return json(req, 400, { error: "bad device" });
+  if (body.peek) return json(req, 200, { state: await progState(env, me.id, game) });
+  const int = (v, lo, hi) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : 0; };
+  const e = int(body.e, -PROG_INT, PROG_INT), x = int(body.x, -PROG_INT, PROG_INT), q = int(body.q, 0, 1e15);
+  const best = int(body.best, 0, 100000), setT = int(body.setT, 0, 1e15);
+  const items = [];
+  if (body.items && typeof body.items === "object")
+    for (const k of Object.keys(body.items).slice(0, 300))
+      if (/^(L\.[a-z0-9_]{1,24}\.\d{1,2}|C\.[a-z0-9_]{1,24})$/.test(k)) items.push([k, int(body.items[k], 0, 1000000)]);
+  let setj = "{}";
+  if (body.set && typeof body.set === "object" && !Array.isArray(body.set)) { setj = JSON.stringify(body.set); if (setj.length > 1000) setj = "{}"; }
+  const meta = await env.DB.prepare("SELECT ep FROM prog_meta WHERE pid = ? AND game = ?").bind(me.id, game).first();
+  const ep = meta ? meta.ep : 0;
+  const addItem = env.DB.prepare("INSERT OR IGNORE INTO prog_item (pid, game, item, cost) VALUES (?, ?, ?, ?)");
+  if (body.reset) {
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM prog_dev WHERE pid = ? AND game = ?").bind(me.id, game),
+      env.DB.prepare("DELETE FROM prog_item WHERE pid = ? AND game = ?").bind(me.id, game),
+      env.DB.prepare("INSERT OR REPLACE INTO prog_meta (pid, game, ep, setj, sett, best) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind(me.id, game, ep + 1, setj, Date.now(), best),
+      env.DB.prepare("INSERT INTO prog_dev (pid, game, dev, e, x, q) VALUES (?, ?, ?, ?, ?, ?)").bind(me.id, game, dev, e, x, q),
+      ...items.map(([k, c]) => addItem.bind(me.id, game, k, c)),
+    ]);
+    return json(req, 200, { state: await progState(env, me.id, game) });
+  }
+  if (int(body.ep, 0, PROG_INT) !== ep) return json(req, 200, { stale: 1, state: await progState(env, me.id, game) });
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO prog_meta (pid, game, ep, setj, sett, best) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (pid, game) DO UPDATE SET
+        setj = CASE WHEN excluded.sett > prog_meta.sett THEN excluded.setj ELSE prog_meta.setj END,
+        sett = MAX(excluded.sett, prog_meta.sett), best = MAX(excluded.best, prog_meta.best)`)
+      .bind(me.id, game, ep, setj, setT, best),
+    env.DB.prepare(`INSERT INTO prog_dev (pid, game, dev, e, x, q) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (pid, game, dev) DO UPDATE SET e = excluded.e, x = excluded.x, q = excluded.q WHERE excluded.q > prog_dev.q`)
+      .bind(me.id, game, dev, e, x, q),
+    ...items.map(([k, c]) => addItem.bind(me.id, game, k, c)),
+  ]);
+  return json(req, 200, { state: await progState(env, me.id, game) });
+}
+
 // arcade trophies, worked out here from what the board has accepted
 function trophies(unlocks, stats, dayCount, relicsHeld) {
   const games = Object.keys(GAMES).filter(g => !GAMES[g].shelved);   // live games only
@@ -639,6 +728,7 @@ export default {
       if (req.method === "POST" && url.pathname === "/gift/cancel") return await cancelGift(req, env);
       if (req.method === "POST" && url.pathname === "/gifts") return await myGifts(req, env);
       if (req.method === "POST" && url.pathname === "/gifts/claim") return await claimGifts(req, env);
+      if (req.method === "POST" && url.pathname === "/progress") return await progress(req, env);
       if (req.method === "GET" && url.pathname === "/") return json(req, 200, { ok: true, games: Object.keys(GAMES), profiles: true });
       return json(req, 404, { error: "not found" });
     } catch (e) {
