@@ -8,14 +8,18 @@
    Tables are created (and old ones upgraded) automatically.
 
    GET  /top?games=spore-storm,hive-heist     -> top scores per game
-   POST /submit  {"game","name","scores":[{"s","secs","t","z","a":[ids]}],"pid","key"}
+   POST /submit  {"game","name","scores":[{"s","secs","t","z","a":[ids],"st":{run stats}}],"pid","key"}
+   GET  /stattop?stat=kills|waves|multi|streak&games=a,b   -> top players per game by run stats;
+                 game "arcade" = all games together (kills/waves summed, multi/streak best)
    POST /player  {"name","avatar","color"}     -> new profile {id,key,code}
    POST /restore {"code"}                      -> {id,key,name,...} links one more device to a profile
    POST /profile {"pid","key","name"?,"avatar"?,"color"?}
    GET  /player?id=...  or  ?name=ABC          -> public profile
-   POST /mine    {"pid","key"}                 -> the caller's own scores, unlocks, stats, relics, hidden flag
+   POST /mine    {"pid","key","runs"?:1}       -> the caller's own scores, unlocks, stats, relics, hidden flag
+                 (runs: 1 adds the caller's saved run summaries, for the save editor's STATS tab)
    POST /mine/edit {"pid","key","hidden"?,"delScores"?:[ids],"delGames"?:[game],
-                 "delUnlocks"?:[{"game","ach"}],"resetStats"?:[game],"delRelics"?:[game]}
+                 "delUnlocks"?:[{"game","ach"}],"resetStats"?:[game],"delRelics"?:[game],
+                 "delRuns"?:[game]}   (resetStats also clears that game's run summaries)
                  -> changes ONLY the caller's own rows (save editor, tools/save-editor.html)
    POST /gift    {"pid","key","to":"ABC","game","gift":{...}}   -> GIFT_SENDERS only: queue a gift for a player
    POST /gift/sent {"pid","key"}  /gift/cancel {"pid","key","id"} -> GIFT_SENDERS only: sent gifts, take one back
@@ -114,6 +118,14 @@ const UNLOCKS_PER_DAY = 20;     // achievements one player may earn per day
 const NEW_PROFILES_PER_DAY = 5; // profiles one device may make per day
 const AVATARS = 16, COLORS = 12;
 const MAX_DEVICES = 10;         // devices one profile can be linked on; the oldest unused drops off
+// Run stats (balancing): each score may carry a small summary of its run ("st").
+// One row per run in "runs" (only the newest RUNS_KEEP per player and game are
+// kept) and running totals in "stats", which the stat boards read. The free D1
+// plan allows 100,000 row writes and 5 million row reads a day: a run costs a
+// handful of writes and the boards read only the small "stats" table.
+const RUNS_KEEP = 200;          // run summaries kept per player per game
+const RUNS_RETURNED = 1000;     // most run summaries /mine sends back
+const STAT_BOARDS = { kills: "SUM", waves: "SUM", multi: "MAX", streak: "MAX" };
 
 // ---------- helpers ----------
 let schemaReady = false;
@@ -171,6 +183,11 @@ async function ensureSchema(db) {
       pid TEXT NOT NULL, game TEXT NOT NULL, ep INTEGER NOT NULL,
       setj TEXT NOT NULL, sett INTEGER NOT NULL, best INTEGER NOT NULL,
       PRIMARY KEY (pid, game))`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS runs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      pid TEXT NOT NULL, game TEXT NOT NULL, created INTEGER NOT NULL,
+      score INTEGER NOT NULL, data TEXT NOT NULL)`),
+    db.prepare("CREATE INDEX IF NOT EXISTS runs_pid ON runs (pid, game, created)"),
     db.prepare(`CREATE TABLE IF NOT EXISTS relics (
       pid TEXT NOT NULL, game TEXT NOT NULL, first INTEGER NOT NULL,
       PRIMARY KEY (pid, game))`),
@@ -179,6 +196,9 @@ async function ensureSchema(db) {
   try { await db.prepare("ALTER TABLE scores ADD COLUMN pid TEXT").run(); } catch (e) {}
   // hidden = 1: the player's scores are kept but left off the boards and out of relics
   try { await db.prepare("ALTER TABLE players ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0").run(); } catch (e) {}
+  // run-stat totals for the stat boards
+  for (const c of Object.keys(STAT_BOARDS))
+    try { await db.prepare(`ALTER TABLE stats ADD COLUMN ${c} INTEGER NOT NULL DEFAULT 0`).run(); } catch (e) {}
   schemaReady = true;
 }
 
@@ -272,6 +292,59 @@ async function recordHolder(env, game) {
   return (r && r.pid) || null;
 }
 
+// ---------- run stats ----------
+// A run summary from a game, cut down to plain small numbers and short names.
+// Every field is optional: games that track less just send less.
+const statKey = k => String(k).toLowerCase().replace(/[^a-z0-9 -]/g, "").trim().slice(0, 20);
+const statName = n => String(n).toUpperCase().replace(/[^A-Z0-9 .!'+-]/g, "").slice(0, 24);
+const statInt = (v, hi) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n > 0 ? Math.min(n, hi) : 0; };
+function cleanCounts(o, maxKeys) {
+  const out = {};
+  if (!o || typeof o !== "object" || Array.isArray(o)) return out;
+  for (const k of Object.keys(o).slice(0, maxKeys)) { const key = statKey(k), n = statInt(o[k], 1e7); if (key && n) out[key] = (out[key] || 0) + n; }
+  return out;
+}
+function cleanRunStats(st) {
+  if (!st || typeof st !== "object" || Array.isArray(st)) return null;
+  const r = {
+    w: statInt(st.w, 10000),            // waves / levels / floors cleared
+    r: statInt(st.r, 10000),            // wave reached
+    r0: statInt(st.r0, 10000),          // wave the run started on (warp start)
+    d: statInt(st.d, 1e6),              // seconds actually played
+    k: statInt(st.k, 1e7),              // enemies defeated
+    kt: cleanCounts(st.kt, 24),         // ...by enemy type
+    mk: statInt(st.mk, 10000),          // best multi-kill
+    sk: statInt(st.sk, 1e6),            // best streak (kills without getting hit)
+    dc: cleanCounts(st.dc, 16),         // lives lost, by cause
+    pu: cleanCounts(st.pu, 24),         // power-ups picked up
+    c: statInt(st.c, 1e9),              // currency earned
+    wt: Array.isArray(st.wt) ? st.wt.slice(0, 80).map(v => statInt(v, 1e5)) : [],   // seconds spent on each wave
+    p: Array.isArray(st.p) ? st.p.slice(0, 40).filter(x => Array.isArray(x)).map(x => [statKey(x[0]), statName(x[1]), statInt(x[2], 10000)]).filter(x => x[0] && x[1]) : [],
+    lo: Array.isArray(st.lo) ? st.lo.slice(0, 40).map(statName).filter(Boolean) : [],   // loadout taken in
+  };
+  return r;
+}
+// GET /stattop: the best players per game on one run stat (hidden players left off)
+async function getStatTop(req, env, url) {
+  const stat = url.searchParams.get("stat") || "";
+  if (!STAT_BOARDS[stat]) return json(req, 400, { error: "unknown stat" });
+  const wanted = (url.searchParams.get("games") || Object.keys(GAMES).join(","))
+    .split(",").filter(g => GAMES[g] || g === "arcade").slice(0, 20);
+  const one = env.DB.prepare(
+    `SELECT p.id, p.name, p.avatar, p.color, s.${stat} AS v FROM stats s JOIN players p ON p.id = s.pid
+     WHERE s.game = ? AND s.${stat} > 0 AND p.hidden = 0 ORDER BY v DESC, s.last ASC LIMIT ?`);
+  const all = env.DB.prepare(
+    `SELECT p.id, p.name, p.avatar, p.color, ${STAT_BOARDS[stat]}(s.${stat}) AS v FROM stats s JOIN players p ON p.id = s.pid
+     WHERE p.hidden = 0 GROUP BY p.id HAVING v > 0 ORDER BY v DESC LIMIT ?`);
+  if (!wanted.length) return json(req, 200, { stat, games: {} });
+  const results = await env.DB.batch(wanted.map(g => g === "arcade" ? all.bind(TOP_N) : one.bind(g, TOP_N)));
+  const games = {};
+  wanted.forEach((g, i) => {
+    games[g] = (results[i].results || []).map(r => ({ n: r.name, s: r.v, p: r.id, av: r.avatar || 0, c: r.color || 0 }));
+  });
+  return json(req, 200, { stat, games });
+}
+
 async function submit(req, env) {
   const body = await readBody(req);
   if (!body) return json(req, 400, { error: "bad json" });
@@ -304,7 +377,7 @@ async function submit(req, env) {
     if (!Number.isFinite(t) || t > now + 60000 || t < now - 60 * 86400000) t = now;
     const z = clampInt(Number(e.z), -900, 900, 0);             // the phone's time zone, in minutes
     const a = Array.isArray(e.a) ? e.a.map(String).slice(0, 12) : [];
-    good.push({ s, secs: Math.round(secs), t, z, a });
+    good.push({ s, secs: Math.round(secs), t, z, a, st: cleanRunStats(e.st) });
   }
   if (!good.length) return json(req, 422, { error: "no believable scores", accepted: 0 });
 
@@ -338,8 +411,17 @@ async function submit(req, env) {
       .bind(me.id, now - 86400000).first();
     let unlockRoom = ANTI_CHEAT ? UNLOCKS_PER_DAY - ((today && today.n) || 0) : Infinity;
     const defs = ACHIEVEMENTS[body.game] || {};
+    const runOp = env.DB.prepare("INSERT INTO runs (pid, game, created, score, data) VALUES (?, ?, ?, ?, ?)");
+    const runStatOp = env.DB.prepare(
+      "UPDATE stats SET kills = kills + ?, waves = waves + ?, multi = MAX(multi, ?), streak = MAX(streak, ?) WHERE pid = ? AND game = ?");
+    let ran = false;
     for (const e of keep) {
       ops.push(statOp.bind(me.id, body.game, e.secs, e.s, now));
+      if (e.st) {
+        ops.push(runOp.bind(me.id, body.game, e.t, e.s, JSON.stringify(e.st)));
+        ops.push(runStatOp.bind(e.st.k, e.st.w, e.st.mk, e.st.sk, me.id, body.game));
+        ran = true;
+      }
       const local = e.t - e.z * 60000;                          // the player's own clock
       ops.push(dayOp.bind(me.id, Math.floor(local / 86400000)));
       const hour = Math.floor(local / 3600000) % 24;
@@ -355,6 +437,9 @@ async function submit(req, env) {
       }
       if (hour >= 0 && hour < 4) ops.push(unlockOp.bind(me.id, "arcade", "night-owl", now, e.s, e.secs));
     }
+    if (ran) ops.push(env.DB.prepare(   // keep only this player's newest RUNS_KEEP runs of this game
+      "DELETE FROM runs WHERE pid = ? AND game = ? AND id NOT IN (SELECT id FROM runs WHERE pid = ? AND game = ? ORDER BY created DESC LIMIT ?)"
+    ).bind(me.id, body.game, me.id, body.game, RUNS_KEEP));
   }
   await env.DB.batch(ops);
 
@@ -440,23 +525,30 @@ async function editProfile(req, env) {
 // profiles existed) carries no id and their initials: the same rule /top uses
 // to show whose score it is. Nothing here can reach another player's rows.
 const MINE = "(pid = ? OR (pid IS NULL AND name = ?))";
-async function mineReport(env, me) {
+async function mineReport(env, me, withRuns) {
   const [sc, u, st, r] = await env.DB.batch([
     env.DB.prepare(`SELECT id, game, score, secs, created FROM scores WHERE ${MINE} ORDER BY game, score DESC LIMIT 2000`).bind(me.id, me.name),
     env.DB.prepare("SELECT game, ach, created FROM unlocks WHERE pid = ?").bind(me.id),
-    env.DB.prepare("SELECT game, plays, secs, best, last FROM stats WHERE pid = ?").bind(me.id),
+    env.DB.prepare("SELECT game, plays, secs, best, last, kills, waves, multi, streak FROM stats WHERE pid = ?").bind(me.id),
     env.DB.prepare("SELECT game, first FROM relics WHERE pid = ?").bind(me.id),
   ]);
+  let runs;
+  if (withRuns) {
+    const rr = await env.DB.prepare("SELECT id, game, created, score, data FROM runs WHERE pid = ? ORDER BY created DESC LIMIT ?")
+      .bind(me.id, RUNS_RETURNED).all();
+    runs = (rr.results || []).map(x => { let d = {}; try { d = JSON.parse(x.data); } catch (e) {} return { id: x.id, game: x.game, t: x.created, s: x.score, st: d }; });
+  }
   const p = await env.DB.prepare("SELECT hidden FROM players WHERE id = ?").bind(me.id).first();
   return { id: me.id, name: me.name, hidden: !!(p && p.hidden), giver: GIFT_SENDERS.includes(me.id),
-    scores: sc.results || [], unlocks: u.results || [], stats: st.results || [], relics: r.results || [] };
+    scores: sc.results || [], unlocks: u.results || [], stats: st.results || [], relics: r.results || [],
+    ...(runs ? { runs } : {}) };
 }
 async function mine(req, env) {
   const body = await readBody(req);
   if (!body) return json(req, 400, { error: "bad json" });
   const me = await signedPlayer(env, body);
   if (!me) return json(req, 403, { error: "profile key not accepted" });
-  return json(req, 200, await mineReport(env, me));
+  return json(req, 200, await mineReport(env, me, !!body.runs));
 }
 async function mineEdit(req, env) {
   const body = await readBody(req);
@@ -483,7 +575,14 @@ async function mineEdit(req, env) {
   const delUnlock = env.DB.prepare("DELETE FROM unlocks WHERE pid = ? AND game = ? AND ach = ?");
   for (const u of list(body.delUnlocks, 200))
     if (u && typeof u === "object") ops.push(delUnlock.bind(me.id, String(u.game || ""), String(u.ach || "")));
-  for (const g of gameIds(body.resetStats)) ops.push(env.DB.prepare("DELETE FROM stats WHERE pid = ? AND game = ?").bind(me.id, g));
+  for (const g of gameIds(body.resetStats)) {
+    ops.push(env.DB.prepare("DELETE FROM stats WHERE pid = ? AND game = ?").bind(me.id, g));
+    ops.push(env.DB.prepare("DELETE FROM runs WHERE pid = ? AND game = ?").bind(me.id, g));
+  }
+  for (const g of gameIds(body.delRuns)) {           // forget run stats only: scores and plays stay
+    ops.push(env.DB.prepare("DELETE FROM runs WHERE pid = ? AND game = ?").bind(me.id, g));
+    ops.push(env.DB.prepare("UPDATE stats SET kills = 0, waves = 0, multi = 0, streak = 0 WHERE pid = ? AND game = ?").bind(me.id, g));
+  }
   for (const g of gameIds(body.delRelics)) ops.push(env.DB.prepare("DELETE FROM relics WHERE pid = ? AND game = ?").bind(me.id, g));
   if (ops.length) await env.DB.batch(ops);
   // hiding or deleting can change who holds a record: the new holder gets that relic
@@ -493,7 +592,7 @@ async function mineEdit(req, env) {
     const holder = await recordHolder(env, g);
     if (holder) await env.DB.prepare("INSERT OR IGNORE INTO relics (pid, game, first) VALUES (?, ?, ?)").bind(holder, g, now).run();
   }
-  return json(req, 200, await mineReport(env, me));
+  return json(req, 200, await mineReport(env, me, !!body.runs));
 }
 
 // ---------- gifts: GIFT_SENDERS give currency and shop items; the player's hub adds them ----------
@@ -716,6 +815,7 @@ export default {
     try {
       await ensureSchema(env.DB);
       if (req.method === "GET" && url.pathname === "/top") return await getTop(req, env, url);
+      if (req.method === "GET" && url.pathname === "/stattop") return await getStatTop(req, env, url);
       if (req.method === "POST" && url.pathname === "/submit") return await submit(req, env);
       if (req.method === "POST" && url.pathname === "/player") return await newPlayer(req, env);
       if (req.method === "POST" && url.pathname === "/restore") return await restore(req, env);

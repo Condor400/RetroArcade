@@ -340,12 +340,13 @@ const WORLD_KEY = "arcade." + GAME_ID + ".world";
 const OUTBOX_MAX = 20;
 let playStart = Date.now();
 function queueForWorld(s) {
+  const st = statsEnd(s);                           // this run's stats (kept here too, see run stats)
   if (!(s > 0)) return;
   try {
     let box = JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]");
     if (!Array.isArray(box)) box = [];
-    box.push({ s, secs: Math.max(1, Math.round((Date.now() - playStart) / 1000)), t: Date.now(),
-      z: new Date().getTimezoneOffset(), a: earnedThisGame.slice(0, 12) });
+    box.push({ s, secs: Math.max(1, Math.round((Date.now() - playStart) / 1000)), t: st ? runEndT : Date.now(),
+      z: new Date().getTimezoneOffset(), a: earnedThisGame.slice(0, 12), st: st || undefined });
     box.sort((a, b) => b.s - a.s);
     localStorage.setItem(OUTBOX_KEY, JSON.stringify(box.slice(0, OUTBOX_MAX)));
   } catch (e) {}
@@ -404,7 +405,7 @@ async function syncWorld() {
       // text/plain keeps this a "simple" request, so no CORS preflight is needed
       const r = await boardCall("/submit", { method: "POST", headers: { "Content-Type": "text/plain" },
         body: JSON.stringify(Object.assign({ game: GAME_ID, name, scores: send.map(e => ({ s: Math.round(e.s), secs: Math.round(e.secs || 0),
-          t: e.t, z: e.z, a: Array.isArray(e.a) ? e.a : [] })) }, profileFor(name))) });
+          t: e.t, z: e.z, a: Array.isArray(e.a) ? e.a : [], st: e.st && typeof e.st === "object" ? e.st : undefined })) }, profileFor(name))) });
       if (r.status > 0 && r.status < 500 && r.status !== 429 && r.status !== 403) {   // accepted, or turned down for good (403: the hub sorts out the profile)
         const sent = new Set(send.map(e => e.t));
         try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(readOutbox().filter(e => !sent.has(e.t)))); } catch (e) {}
@@ -421,6 +422,66 @@ async function syncWorld() {
   worldBusy = false;
 }
 syncWorld();
+
+// ---------- run stats (for balancing) ----------
+// The same block is in every game. The game reports what happens in a run:
+// statKill(type) for each enemy defeated, statHit(cause) when a life is lost,
+// statWave(n) when wave (level, floor) n starts, statPick(kind, name) for
+// boons and cards, statPower(name) for power-ups and abilities used, and
+// statCoins(n) for currency earned. At game over statsEnd() keeps the full
+// record on this device in arcade.<game-id>.runs (the save editor's STATS tab
+// reads it) and returns the short summary that rides with the score to the
+// world board, which keeps totals for the stat boards.
+const RUNS_KEY = "arcade." + GAME_ID + ".runs";
+const RUNS_KEEP = 60;               // runs kept on this device
+const MULTI_SECS = 0.5;             // kills this close together count as one multi-kill
+let runSt = null, runSummary = null, runEndT = 0;
+function statsStart(wave, loadout) {
+  runSt = { v: 1, t: Date.now(), r0: wave || 1, r: wave || 1, w: 0, d: 0, ws: 0, wk: 0, wh: 0, wt: [],
+    k: 0, kt: {}, mk: 0, mc: 0, mt: -9, sk: 0, sc: 0, hits: [], dc: {}, p: [], pu: {}, c: 0,
+    lo: Array.isArray(loadout) ? loadout.filter(Boolean).map(String).slice(0, 40) : [] };
+  runSummary = null;
+}
+function statTick(dt) { if (runSt && dt > 0 && dt < 1) runSt.d += dt; }
+function statKill(type, n = 1) {
+  if (!runSt || !(n > 0)) return;
+  type = String(type || "enemy").toLowerCase();
+  runSt.k += n; runSt.wk += n; runSt.kt[type] = (runSt.kt[type] || 0) + n;
+  runSt.sc += n; if (runSt.sc > runSt.sk) runSt.sk = runSt.sc;              // streak: kills without getting hit
+  runSt.mc = runSt.d - runSt.mt <= MULTI_SECS ? runSt.mc + n : n;          // multi-kill: kills close together
+  runSt.mt = runSt.d; if (runSt.mc > runSt.mk) runSt.mk = runSt.mc;
+}
+function statHit(cause) {
+  if (!runSt) return;
+  cause = String(cause || "unknown").toLowerCase();
+  runSt.dc[cause] = (runSt.dc[cause] || 0) + 1; runSt.wh++; runSt.sc = 0;
+  if (runSt.hits.length < 99) runSt.hits.push([cause, runSt.r, Math.round(runSt.d)]);
+}
+function statWave(n) {                // wave n starts: the one before it was cleared
+  if (!runSt || !(n > runSt.r)) return;
+  runSt.wt.push([runSt.r, Math.round(runSt.d - runSt.ws), runSt.wk, runSt.wh]);
+  runSt.w += n - runSt.r; runSt.r = n; runSt.ws = runSt.d; runSt.wk = 0; runSt.wh = 0;
+}
+function statPick(kind, name) { if (runSt && runSt.p.length < 60) runSt.p.push([String(kind), String(name).toUpperCase(), runSt.r]); }
+function statPower(name) { if (runSt) { name = String(name).toLowerCase(); runSt.pu[name] = (runSt.pu[name] || 0) + 1; } }
+function statCoins(n) { if (runSt && n > 0) runSt.c += n; }
+// game over: keep the full record here, return the summary for the world board
+function statsEnd(finalScore) {
+  if (!runSt) return runSummary;
+  const r = runSt; runSt = null; runEndT = Date.now();          // the score's upload carries the same time
+  r.wt.push([r.r, Math.round(r.d - r.ws), r.wk, r.wh, 0]);                  // the wave the run ended on (not cleared)
+  const rec = { t: r.t, te: runEndT, s: finalScore | 0, secs: Math.round(r.d), r0: r.r0, r: r.r, w: r.w, k: r.k, kt: r.kt, mk: r.mk, sk: r.sk,
+    dc: r.dc, hits: r.hits, waves: r.wt, p: r.p, pu: r.pu, c: r.c, lo: r.lo };
+  try {
+    let a = JSON.parse(localStorage.getItem(RUNS_KEY) || "[]");
+    if (!Array.isArray(a)) a = [];
+    a.unshift(rec);
+    localStorage.setItem(RUNS_KEY, JSON.stringify(a.slice(0, RUNS_KEEP)));
+  } catch (e) {}
+  runSummary = { w: r.w, r: r.r, r0: r.r0, d: Math.round(r.d), k: r.k, kt: r.kt, mk: r.mk, sk: r.sk, dc: r.dc, pu: r.pu, c: r.c,
+    wt: r.wt.map(x => x[1]).slice(0, 80), p: r.p.slice(0, 40), lo: r.lo };
+  return runSummary;
+}
 
 // ---------- achievements ----------
 // The same block is in every game; only ACHIEVEMENTS changes. Unlocks are kept in
@@ -888,7 +949,15 @@ function prBank() {
   return Math.max(0, d);
 }
 function prWaveReached(w) { if (w > prBest) { prBest = w; prSave(); } }
-function prGameOver(w) { prWaveReached(w); prBank(); prLastGain = prRun.banked; }
+function prGameOver(w) { prWaveReached(w); prBank(); prLastGain = prRun.banked; statCoins(prRun.banked); }
+// the shop loadout a run starts with, for run stats
+function prStatLoadout(warp) {
+  const nm = (list, id) => ((list || []).find(a => a.id === id) || { name: id }).name;
+  return ["SLOT 1 " + nm(PROG.slot1, prRun.s1), "SLOT 2 " + nm(PROG.slot2, prRun.s2),
+    ...prRun.charms.map(id => "CHARM " + nm(PROG.charms, id)),
+    ...PROG.tracks.filter(t => tr(t.id) > 0).map(t => t.name + " " + tr(t.id)),
+    ...(warp ? ["WARP " + warp.wave] : []), "RANK " + prRank()];
+}
 // between waves: true while boon cards are open (the game waits)
 function prCardsBlock() {
   if (prChoice) return true;
@@ -916,6 +985,7 @@ function prPick(i) {
   const b = prChoice.cards[i];
   prRun.boons[b.id] = bl(b.id) + 1;
   if (b.take) b.take();
+  statPick("boon", b.name);
   menuBeep(1180, 0.12);
   prRun.pending--; prChoice = null;
   if (prRun.pending > 0) prOpenCards();
@@ -1227,7 +1297,7 @@ function updateFormation(dt) {
   // landing
   let bottom = 0;
   for (const e of live) bottom = Math.max(bottom, invY(e) + 8);
-  if (bottom >= LAND_Y && ship.alive) { fy = startFy; killShip(true); bannerText = "THEY LANDED!"; bannerText2 = ""; bannerTimer = 1.4; }
+  if (bottom >= LAND_Y && ship.alive) { fy = startFy; killShip(true, "landed"); bannerText = "THEY LANDED!"; bannerText2 = ""; bannerTimer = 1.4; }
 }
 
 // ---------- rocks (destructible cover) ----------
@@ -1290,7 +1360,7 @@ function updateMini(dt) {
   const m = mini;
   if (!m) return;
   m.flash = Math.max(0, m.flash - dt);
-  if (ship.alive && overlap(m.x + 3, m.y + 2, m.w - 6, m.h - 4, ship.x + 2, SHIP_Y + 2, 11, 10)) killShip();
+  if (ship.alive && overlap(m.x + 3, m.y + 2, m.w - 6, m.h - 4, ship.x + 2, SHIP_Y + 2, 11, 10)) killShip(false, m.d.name);
   if (m.mode === "swoop") {
     m.modeT += dt;
     const u = Math.min(1, m.modeT / 2.2);
@@ -1327,7 +1397,7 @@ function hitMini(dmg) {
   m.hp -= dmg; m.flash = 0.1;
   if (m.hp > 0) { sfx.hurt(); return; }
   const cx = m.x + m.w / 2, cy = m.y + m.h / 2;
-  addScore(m.d.pts); popup(cx, m.y, m.d.pts); chargeSlot1(3); prFeat(FEAT_MINI); fillMoon(MOON_FEED.mini); prXP(3);
+  addScore(m.d.pts); statKill(m.d.name); popup(cx, m.y, m.d.pts); chargeSlot1(3); prFeat(FEAT_MINI); fillMoon(MOON_FEED.mini); prXP(3);
   if (twinTime > 0) unlock("twinboss");
   explode(cx, cy, colorOfMini(m.k), 30, 70); sfx.big();
   if (m.k === 1) {                                    // Prismite bursts into Shardlets
@@ -1392,7 +1462,7 @@ function hurtEye(i, dmg) {
 }
 function killBoss() {
   const b = boss;
-  addScore(2000); popup(b.x + 32, b.y + 10, 2000); unlock("mother");
+  addScore(2000); statKill("gloam mother"); popup(b.x + 32, b.y + 10, 2000); unlock("mother");
   chargeSlot1(s1Need());                            // a full slot 1 charge
   prFeat(FEAT_MOTHER); fillMoon(MOON_FEED.mother); prXP(10);
   for (let i = 0; i < 4; i++) explode(b.x + rand(8, 56), b.y + rand(4, 28), i % 2 ? pal().boss : pal().bossHi, 24, 80);
@@ -1439,7 +1509,7 @@ function updateShots(dt) {
     if (tu) { s.dead = true; if (tu.armor > 0) { tu.armor--; explode(s.x, s.y + 3, "#ffffff", 5, 25); sfx.rock(); } else loseTurret(tu); continue; }
     const r = rockAt(s.x, s.y + 3);
     if (r) { carve(r, s.x, s.y + 3, 2); s.dead = true; continue; }
-    if (ship.alive && overlap(s.x - 1, s.y, 3, 4, ship.x + 2, SHIP_Y + 2, 11, 10)) { s.dead = true; killShip(); }
+    if (ship.alive && overlap(s.x - 1, s.y, 3, 4, ship.x + 2, SHIP_Y + 2, 11, 10)) { s.dead = true; killShip(false, "shot-" + (s.kind || "bolt")); }
     if (s.y > H - 12 || s.x < -4 || s.x > W + 4) s.dead = true;
   }
   shots = shots.filter(s => !s.dead);
@@ -1452,7 +1522,7 @@ function updateShardlets(dt) {
     if (s.flip <= 0) { s.flip = rand(0.25, 0.5); s.vx = -s.vx; }
     s.x += s.vx * dt; s.y += s.vy * dt;
     s.x = clamp(s.x, 0, W - 5);
-    if (ship.alive && overlap(s.x, s.y, 5, 5, ship.x + 2, SHIP_Y + 2, 11, 10)) { s.dead = true; killShip(); }
+    if (ship.alive && overlap(s.x, s.y, 5, 5, ship.x + 2, SHIP_Y + 2, 11, 10)) { s.dead = true; killShip(false, "shardlet"); }
     if (s.y > H - 12) s.dead = true;
   }
   shardlets = shardlets.filter(s => !s.dead);
@@ -1471,7 +1541,7 @@ function spawnFlock() {
   sfx.split();
 }
 function killMote(m) {
-  m.dead = true; addScore(MOTE_POINTS); chargeSlot1(1); prXP(1);
+  m.dead = true; addScore(MOTE_POINTS); chargeSlot1(1); prXP(1); statKill("duskling");
   explode(m.x + 3, m.y + 2, pal().r2, 5, 30);
 }
 function updateMotes(dt) {
@@ -1487,7 +1557,7 @@ function updateMotes(dt) {
     m.x = clamp(m.x + (Math.sign(ship.x + 4 - m.x) * 16 + Math.sin(m.t * 5 + m.ph) * 34) * dt, 0, W - 6);
     const r = rockAt(m.x + 3, m.y + 4);
     if (r) { carve(r, m.x + 3, m.y + 4, 2); m.dead = true; explode(m.x + 3, m.y + 2, pal().r2, 4, 20); continue; }
-    if (ship.alive && state === "play" && overlap(m.x, m.y, 6, 5, ship.x + 2, SHIP_Y + 2, 11, 10)) { m.dead = true; killShip(); continue; }
+    if (ship.alive && state === "play" && overlap(m.x, m.y, 6, 5, ship.x + 2, SHIP_Y + 2, 11, 10)) { m.dead = true; killShip(false, "duskling"); continue; }
     if (m.y > H - 12) m.dead = true;
   }
   motes = motes.filter(m => !m.dead);
@@ -1524,7 +1594,7 @@ function updateCapsule(dt) {
   for (const c of capsules) {
     c.y += 42 * dt;
     if (ship.alive && overlap(c.x, c.y, 9, 9, ship.x, SHIP_Y, 15, 13)) {
-      c.dead = true; sfx.power(); raiseFreeOrb();
+      c.dead = true; sfx.power(); raiseFreeOrb(); statPower("shield capsule");
       bannerText = "SHIELD!"; bannerText2 = ""; bannerTimer = 1;
     } else if (c.y > H - 12) c.dead = true;
   }
@@ -1558,7 +1628,7 @@ function landed(b) { if (!b.turret && !b.scored) { b.scored = true; waveHits++; 
 function killInv(e) {
   e.alive = false;
   const ex = invX(e), ey = invY(e), pts = e.type === "horn" && e.maxHp > 1 ? POINTS.hornArmor : POINTS[e.type];
-  addScore(pts);
+  addScore(pts); statKill({ horn: "hornet", cyc: "oculoid", visor: "grinner" }[e.type] || e.type);
   booms.push({ x: ex, y: ey, t: 0.18 });
   explode(ex + 6, ey + 4, pal()[e.type === "horn" ? "r3" : e.type === "cyc" ? "r2" : "r1"], 8, 40);
   sfx.pop();
@@ -1595,7 +1665,7 @@ function boltHit(b) {
     return b.pierce <= 0;
   }
   // shardlets
-  for (const s of shardlets) if (overlap(x0, y, b.w, 4, s.x, s.y, 5, 5)) { landed(b); chargeSlot1(1); s.dead = true; addScore(POINTS.shardlet); popup(s.x + 2, s.y, POINTS.shardlet); explode(s.x + 2, s.y + 2, pal().shard, 6, 30); sfx.split(); return true; }
+  for (const s of shardlets) if (overlap(x0, y, b.w, 4, s.x, s.y, 5, 5)) { landed(b); chargeSlot1(1); s.dead = true; addScore(POINTS.shardlet); statKill("shardlet"); popup(s.x + 2, s.y, POINTS.shardlet); explode(s.x + 2, s.y + 2, pal().shard, 6, 30); sfx.split(); return true; }
   // mini-boss
   if (mini && overlap(x0, y, b.w, 4, mini.x + 2, mini.y, mini.w - 4, mini.h)) { landed(b); hitMini(1); return true; }
   // boss
@@ -1630,7 +1700,7 @@ function chargeSlot1(n) {
 const canAct = () => state === "play" && ship.alive && !paused && !clearing && !prChoice;
 function useTwin() {
   if (!canAct() || s1Charges <= 0 || twinTime > 0) return;
-  s1Charges--; twinTime = twinSecs(); twinKills = 0; sfx.power();
+  s1Charges--; twinTime = twinSecs(); twinKills = 0; sfx.power(); statPower("twin shot");
   bannerText = "TWIN SHOT!"; bannerText2 = ""; bannerTimer = 1;
 }
 function updateMoonBeam(dt) {
@@ -1644,7 +1714,7 @@ function updateMoonBeam(dt) {
   for (const e of inv) if (e.alive && invX(e) + 12 > x0 && invX(e) < x1) killInv(e);
   for (const s of shots) if (s.x > x0 && s.x < x1) { s.dead = true; explode(s.x, s.y, "#ffffff", 3, 20); }
   for (const mo of motes) if (!mo.dead && mo.x + 6 > x0 && mo.x < x1) killMote(mo);
-  for (const s of shardlets) if (s.x + 5 > x0 && s.x < x1) { s.dead = true; addScore(POINTS.shardlet); popup(s.x + 2, s.y, POINTS.shardlet); explode(s.x + 2, s.y + 2, pal().shard, 6, 30); }
+  for (const s of shardlets) if (s.x + 5 > x0 && s.x < x1) { s.dead = true; addScore(POINTS.shardlet); statKill("shardlet"); popup(s.x + 2, s.y, POINTS.shardlet); explode(s.x + 2, s.y + 2, pal().shard, 6, 30); }
   if (mini && !m.hitMini && mini.x + mini.w > x0 && mini.x < x1) { m.hitMini = true; hitMini(MOONFALL_BOSS_DMG); }
   if (boss) EYES.forEach((E, i) => {
     const ex = boss.x + (E.x + E.w / 2) * 2;
@@ -1659,13 +1729,13 @@ function fillMoon(n) {
 }
 function useMoonfall() {
   if (!canAct() || moonMeter < MOON_METER || moonBeam) return;
-  moonMeter = 0;
+  moonMeter = 0; statPower("moonfall");
   moonBeam = { x: ship.x + 7, t: MOONFALL_SECS, hitMini: false, hitEyes: [], spent: false };
   sfx.moonfall(); updateMoonBeam(0);
 }
 function useOrb() {
   if (!canAct() || orbCd > 0 || orbTime > 0) return;
-  orbTime = ORB_SECS; orbFree = false; orbLayers = 1; sfx.orbUp();
+  orbTime = ORB_SECS; orbFree = false; orbLayers = 1; sfx.orbUp(); statPower("orb");
 }
 // the capsule's shield: the same orb, but it never starts the slot 2 recharge
 // capsules stack: each one adds a layer (one more hit soaked) and 10 more seconds
@@ -1684,7 +1754,7 @@ function updateOrb(dt) {
 // Starfall (slot 1 from Watch Rank 8): stars drop onto the lowest invaders, or the bosses
 function useStarfall() {
   if (!canAct() || s1Charges <= 0 || starfall.length) return;
-  s1Charges--; launchStars();
+  s1Charges--; launchStars(); statPower("starfall");
 }
 function launchStars() {
   // the 10 lowest targets, invaders and Dusklings alike (the ones closest to landing)
@@ -1708,7 +1778,7 @@ function updateStarfall(dt) {
 // Dusk Clock (slot 2 from Watch Rank 12): the swarm stops stepping and firing
 function useClock() {
   if (!canAct() || orbCd > 0 || clockT > 0) return;
-  clockT = CLOCK_SECS; sfx.orbUp();
+  clockT = CLOCK_SECS; sfx.orbUp(); statPower("dusk clock");
 }
 // the touchpad's ability slots read these
 const ICON_MOON = ["..WWW..", ".WWC...", "WWC....", "WWC....", "WWC....", ".WWC...", "..WWW.."];
@@ -1815,7 +1885,7 @@ function spawnWave() {
   starfall = []; clockT = 0; moteTimer = rand(5, 8);
   if (ch("full")) s1Charges = Math.max(s1Charges, Math.min(2, s1Max()));
 }
-function killShip(force) {
+function killShip(force, cause) {
   if (!ship.alive) return;
   if (!force && shipSafe > 0) return;
   if (!force && ch("last") && lives === 1 && !lastUsed) {   // Last Light charm: once a game
@@ -1825,12 +1895,13 @@ function killShip(force) {
     return;
   }
   if (!force && orbTime > 0) {                     // the Orb shield soaks the hit (a stacked orb loses one layer)
+    statPower("orb block");
     if (orbLayers > 1) orbLayers--; else orbGone();
     shipSafe = 1;
     explode(ship.x + 7, SHIP_Y + 6, pal().plHi, 20, 50); sfx.orbPop();
     return;
   }
-  ship.alive = false; state = "dying"; dieTimer = 1.6; achStat.died = 1;
+  ship.alive = false; state = "dying"; dieTimer = 1.6; achStat.died = 1; statHit(cause);
   orbTime = 0; orbFree = false; orbLayers = 0; moonBeam = null; starfall = []; clockT = 0;
   if (rank > 0) { rank--; popup(ship.x + 7, SHIP_Y - 10, "RANK " + rank); }
   cleanRun = 0;
@@ -1853,6 +1924,7 @@ function startGame() {
     wave = warp.wave; score = warp.bonus; hi = Math.max(hi, score); rank = 1; addTurret();
     if (EXTRA_LIFE_EVERY > 0) nextLife = (Math.floor(score / EXTRA_LIFE_EVERY) + 1) * EXTRA_LIFE_EVERY;
   }
+  statsStart(wave, prStatLoadout(warp));
   spawnWave();
   state = "play";
   if (prRun.pending > 0) prOpenCards();
@@ -1939,7 +2011,7 @@ function update(dt) {
       const got = prBank();
       if (got > 0) curText = "+" + got + " " + PROG.cur;
     }
-    else { clearTimer -= dt; if (clearTimer <= 0) { if (prCardsBlock()) return; clearing = false; wave++; prWaveReached(wave); achStat.died = 0; if (wave >= 10) unlock("wave10"); if (wave >= 20) unlock("wave20"); spawnWave(); } }
+    else { clearTimer -= dt; if (clearTimer <= 0) { if (prCardsBlock()) return; clearing = false; wave++; prWaveReached(wave); statWave(wave); achStat.died = 0; if (wave >= 10) unlock("wave10"); if (wave >= 20) unlock("wave20"); spawnWave(); } }
   }
 }
 
@@ -2196,7 +2268,7 @@ function frame(now) {
   last = now;
   if (!(dt > 0)) dt = 0;
   if (dt > 0.05) dt = 0.05;
-  if (!paused) update(dt); else touchDX = 0;
+  if (!paused) { update(dt); statTick(dt); } else touchDX = 0;
   if (!paused) updateAchToasts(dt);
   slotRedraw -= dt;
   if (slotRedraw <= 0) { slotRedraw = 0.1; cabDraw(); }   // the ability slots on the touchpad follow the game
@@ -2920,7 +2992,7 @@ function menuSaveGame() {
   if (!data) return false;
   const rec = { v: 1, at: Date.now(), data, line: "",
     secs: Math.max(1, Math.round((Date.now() - playStart) / 1000)),
-    earned: earnedThisGame.slice(0, 12), stat: achStat };
+    earned: earnedThisGame.slice(0, 12), stat: achStat, run: runSt };
   try { rec.line = MENU.saveLine(data); } catch (e) {}
   try { localStorage.setItem(MENU_SAVE_KEY, JSON.stringify(rec)); return true; } catch (e) { return false; }
 }
@@ -2942,6 +3014,7 @@ function menuResume() {
     playStart = Date.now() - (r.secs || 0) * 1000;
     earnedThisGame = Array.isArray(r.earned) ? r.earned : [];
     achStat = r.stat && typeof r.stat === "object" ? r.stat : {};
+    runSt = r.run && typeof r.run === "object" && r.run.v === 1 ? r.run : null;
     if (score > hi) hi = score;
     paused = false;
   }

@@ -360,12 +360,13 @@ const WORLD_KEY = "arcade." + GAME_ID + ".world";
 const OUTBOX_MAX = 20;
 let playStart = Date.now();
 function queueForWorld(s) {
+  const st = statsEnd(s);                           // this run's stats (kept here too, see run stats)
   if (!(s > 0)) return;
   try {
     let box = JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]");
     if (!Array.isArray(box)) box = [];
-    box.push({ s, secs: Math.max(1, Math.round((Date.now() - playStart) / 1000)), t: Date.now(),
-      z: new Date().getTimezoneOffset(), a: earnedThisGame.slice(0, 12) });
+    box.push({ s, secs: Math.max(1, Math.round((Date.now() - playStart) / 1000)), t: st ? runEndT : Date.now(),
+      z: new Date().getTimezoneOffset(), a: earnedThisGame.slice(0, 12), st: st || undefined });
     box.sort((a, b) => b.s - a.s);
     localStorage.setItem(OUTBOX_KEY, JSON.stringify(box.slice(0, OUTBOX_MAX)));
   } catch (e) {}
@@ -424,7 +425,7 @@ async function syncWorld() {
       // text/plain keeps this a "simple" request, so no CORS preflight is needed
       const r = await boardCall("/submit", { method: "POST", headers: { "Content-Type": "text/plain" },
         body: JSON.stringify(Object.assign({ game: GAME_ID, name, scores: send.map(e => ({ s: Math.round(e.s), secs: Math.round(e.secs || 0),
-          t: e.t, z: e.z, a: Array.isArray(e.a) ? e.a : [] })) }, profileFor(name))) });
+          t: e.t, z: e.z, a: Array.isArray(e.a) ? e.a : [], st: e.st && typeof e.st === "object" ? e.st : undefined })) }, profileFor(name))) });
       if (r.status > 0 && r.status < 500 && r.status !== 429 && r.status !== 403) {   // accepted, or turned down for good (403: the hub sorts out the profile)
         const sent = new Set(send.map(e => e.t));
         try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(readOutbox().filter(e => !sent.has(e.t)))); } catch (e) {}
@@ -441,6 +442,66 @@ async function syncWorld() {
   worldBusy = false;
 }
 syncWorld();
+
+// ---------- run stats (for balancing) ----------
+// The same block is in every game. The game reports what happens in a run:
+// statKill(type) for each enemy defeated, statHit(cause) when a life is lost,
+// statWave(n) when wave (level, floor) n starts, statPick(kind, name) for
+// boons and cards, statPower(name) for power-ups and abilities used, and
+// statCoins(n) for currency earned. At game over statsEnd() keeps the full
+// record on this device in arcade.<game-id>.runs (the save editor's STATS tab
+// reads it) and returns the short summary that rides with the score to the
+// world board, which keeps totals for the stat boards.
+const RUNS_KEY = "arcade." + GAME_ID + ".runs";
+const RUNS_KEEP = 60;               // runs kept on this device
+const MULTI_SECS = 0.5;             // kills this close together count as one multi-kill
+let runSt = null, runSummary = null, runEndT = 0;
+function statsStart(wave, loadout) {
+  runSt = { v: 1, t: Date.now(), r0: wave || 1, r: wave || 1, w: 0, d: 0, ws: 0, wk: 0, wh: 0, wt: [],
+    k: 0, kt: {}, mk: 0, mc: 0, mt: -9, sk: 0, sc: 0, hits: [], dc: {}, p: [], pu: {}, c: 0,
+    lo: Array.isArray(loadout) ? loadout.filter(Boolean).map(String).slice(0, 40) : [] };
+  runSummary = null;
+}
+function statTick(dt) { if (runSt && dt > 0 && dt < 1) runSt.d += dt; }
+function statKill(type, n = 1) {
+  if (!runSt || !(n > 0)) return;
+  type = String(type || "enemy").toLowerCase();
+  runSt.k += n; runSt.wk += n; runSt.kt[type] = (runSt.kt[type] || 0) + n;
+  runSt.sc += n; if (runSt.sc > runSt.sk) runSt.sk = runSt.sc;              // streak: kills without getting hit
+  runSt.mc = runSt.d - runSt.mt <= MULTI_SECS ? runSt.mc + n : n;          // multi-kill: kills close together
+  runSt.mt = runSt.d; if (runSt.mc > runSt.mk) runSt.mk = runSt.mc;
+}
+function statHit(cause) {
+  if (!runSt) return;
+  cause = String(cause || "unknown").toLowerCase();
+  runSt.dc[cause] = (runSt.dc[cause] || 0) + 1; runSt.wh++; runSt.sc = 0;
+  if (runSt.hits.length < 99) runSt.hits.push([cause, runSt.r, Math.round(runSt.d)]);
+}
+function statWave(n) {                // wave n starts: the one before it was cleared
+  if (!runSt || !(n > runSt.r)) return;
+  runSt.wt.push([runSt.r, Math.round(runSt.d - runSt.ws), runSt.wk, runSt.wh]);
+  runSt.w += n - runSt.r; runSt.r = n; runSt.ws = runSt.d; runSt.wk = 0; runSt.wh = 0;
+}
+function statPick(kind, name) { if (runSt && runSt.p.length < 60) runSt.p.push([String(kind), String(name).toUpperCase(), runSt.r]); }
+function statPower(name) { if (runSt) { name = String(name).toLowerCase(); runSt.pu[name] = (runSt.pu[name] || 0) + 1; } }
+function statCoins(n) { if (runSt && n > 0) runSt.c += n; }
+// game over: keep the full record here, return the summary for the world board
+function statsEnd(finalScore) {
+  if (!runSt) return runSummary;
+  const r = runSt; runSt = null; runEndT = Date.now();          // the score's upload carries the same time
+  r.wt.push([r.r, Math.round(r.d - r.ws), r.wk, r.wh, 0]);                  // the wave the run ended on (not cleared)
+  const rec = { t: r.t, te: runEndT, s: finalScore | 0, secs: Math.round(r.d), r0: r.r0, r: r.r, w: r.w, k: r.k, kt: r.kt, mk: r.mk, sk: r.sk,
+    dc: r.dc, hits: r.hits, waves: r.wt, p: r.p, pu: r.pu, c: r.c, lo: r.lo };
+  try {
+    let a = JSON.parse(localStorage.getItem(RUNS_KEY) || "[]");
+    if (!Array.isArray(a)) a = [];
+    a.unshift(rec);
+    localStorage.setItem(RUNS_KEY, JSON.stringify(a.slice(0, RUNS_KEEP)));
+  } catch (e) {}
+  runSummary = { w: r.w, r: r.r, r0: r.r0, d: Math.round(r.d), k: r.k, kt: r.kt, mk: r.mk, sk: r.sk, dc: r.dc, pu: r.pu, c: r.c,
+    wt: r.wt.map(x => x[1]).slice(0, 80), p: r.p.slice(0, 40), lo: r.lo };
+  return runSummary;
+}
 
 // ---------- achievements ----------
 // The same block is in every game; only ACHIEVEMENTS changes. Unlocks are kept in
@@ -913,7 +974,15 @@ function prBank() {
   return Math.max(0, d);
 }
 function prWaveReached(w) { if (w > prBest) { prBest = w; prSave(); } }
-function prGameOver(w) { prWaveReached(w); prBank(); prLastGain = prRun.banked; }
+function prGameOver(w) { prWaveReached(w); prBank(); prLastGain = prRun.banked; statCoins(prRun.banked); }
+// the shop loadout a run starts with, for run stats
+function prStatLoadout(warp) {
+  const nm = (list, id) => ((list || []).find(a => a.id === id) || { name: id }).name;
+  return ["SLOT 1 " + nm(PROG.slot1, prRun.s1), "SLOT 2 " + nm(PROG.slot2, prRun.s2),
+    ...prRun.charms.map(id => "CHARM " + nm(PROG.charms, id)),
+    ...PROG.tracks.filter(t => tr(t.id) > 0).map(t => t.name + " " + tr(t.id)),
+    ...(warp ? ["WARP " + warp.wave] : []), "RANK " + prRank()];
+}
 // between waves: true while boon cards are open (the game waits)
 function prCardsBlock() {
   if (prChoice) return true;
@@ -941,6 +1010,7 @@ function prPick(i) {
   const b = prChoice.cards[i];
   prRun.boons[b.id] = bl(b.id) + 1;
   if (b.take) b.take();
+  statPick("boon", b.name);
   menuBeep(1180, 0.12);
   prRun.pending--; prChoice = null;
   if (prRun.pending > 0) prOpenCards();
@@ -1425,7 +1495,7 @@ function caught(w) {
     risers.push({ x: wingX(side) + 4.5, y: SHIP_Y + 8, w, type: "wing", a: 0 });
     bannerText = "WINGMATE TAKEN"; bannerText2 = ""; bannerTimer = 1.4;
   } else {
-    ship.alive = false; bolts = [];
+    ship.alive = false; bolts = []; statHit("captured");
     capture = { x: shipCX(), y: SHIP_Y + 6, w, a: 0, done: false, t: 0 };
     state = "captured";
   }
@@ -1574,6 +1644,7 @@ function hitEnemy(e) {
   }
   const col = [p.mite, p.lan, p.war][e.kind];
   prXP(e.kind === 2 ? 3 : 1);
+  statKill(e.mode === "flyby" ? "bonus " + (KIND_NAMES[e.kind] || "enemy") : (KIND_NAMES[e.kind] || "enemy"));
   if (e.mode === "flyby") {
     bonusHits++; addScore(100);
     explode(e.x, e.y, col, 12); sfx.hit();
@@ -1597,7 +1668,7 @@ function hitEnemy(e) {
     if (attacking) {
       rescues.push({ x: e.x, y: cy, a: 0 });
       const rp = ch("ladder") ? [1000, 1500, 2000][Math.min(2, rescueN)] : RESCUE_POINTS; rescueN++;
-      addScore(rp); popup(e.x, cy - 8, "RESCUE " + rp); chargeFan(fanNeed()); prFeat(FEAT_RESCUE);
+      addScore(rp); statPower("rescue"); popup(e.x, cy - 8, "RESCUE " + rp); chargeFan(fanNeed()); prFeat(FEAT_RESCUE);
       unlock("rescue");
       sfx.rescue();
     } else {
@@ -1648,7 +1719,7 @@ function updateCores(dt) {
     c.y += 48 * dt;
     if (ch("magnet") && ship.alive) c.x += clamp(shipCX() - c.x, -60 * dt, 60 * dt);
     if (ship.alive && overlap(c.x - 3, c.y - 3, 7, 7, ship.x - wingLeft(), SHIP_Y, SHIP_W + wingLeft() + wingRight(), 13)) {
-      c.done = true; sfx.core();
+      c.done = true; sfx.core(); statPower("core");
       if (addWingmate()) { bannerText = "WINGMATE JOINS"; bannerText2 = ""; bannerTimer = 1.2; }
       else { addScore(500); popup(c.x, c.y - 6, 500); }
     }
@@ -1667,7 +1738,7 @@ function updateEnemyShots(dt) {
     if (state !== "play" || !ship.alive || ship.inv > 0) continue;
     if (overlap(s.x - 1, s.y - 2, 2, 4, ship.x + 3, SHIP_Y + 3, 7, 9)) {
       if (mirrorTime > 0) { s.mirror = true; s.vx = -s.vx; s.vy = -Math.abs(s.vy) * 1.6; useUpMirror(); continue; }
-      s.dead = true; killShip(); continue;
+      s.dead = true; killShip("shot"); continue;
     }
     for (const side of WING_SIDES) {
       if (wing[side] && overlap(s.x - 1, s.y - 2, 2, 4, wingX(side) + 1, SHIP_Y + 4, 7, 7)) { s.dead = true; loseWing(side); break; }
@@ -1683,7 +1754,7 @@ function checkCollisions() {
     if (overlap(e.x - hb, e.y - hb, hb * 2, hb * 2, ship.x + 2, SHIP_Y + 3, 9, 9)) {
       e.hp = 1; hitEnemy(e);
       if (mirrorTime > 0) { useUpMirror(); return; }
-      killShip(); return;
+      killShip(KIND_NAMES[e.kind] || "enemy"); return;
     }
     for (const side of WING_SIDES) {
       if (wing[side] && overlap(e.x - hb, e.y - hb, hb * 2, hb * 2, wingX(side) + 1, SHIP_Y + 3, 7, 8)) { e.hp = 1; hitEnemy(e); loseWing(side); break; }
@@ -1707,14 +1778,14 @@ function loseWing(side) {
   explode(x, SHIP_Y + 6, "#3fe0c0", 18, 50); explode(x, SHIP_Y + 6, "#ffcc33", 8, 30);
   sfx.lost();
 }
-function killShip() {
+function killShip(cause) {
   if (ch("last") && lives === 1 && !lastUsed) {          // Last Ship charm: once a game
     lastUsed = true; ship.inv = 1.5;
     explode(shipCX(), SHIP_Y + 6, "#ffffff", 24, 60); sfx.mirrorHit();
     bannerText = "LAST SHIP!"; bannerText2 = ""; bannerTimer = 1;
     return;
   }
-  ship.alive = false; swirls = []; lance = null; state = "dying"; dieTimer = 1.8; bolts = [];
+  ship.alive = false; swirls = []; lance = null; state = "dying"; dieTimer = 1.8; bolts = []; statHit(cause);
   explode(shipCX(), SHIP_Y + 6, "#3fe0c0", 36, 60);
   explode(shipCX(), SHIP_Y + 6, "#ffffff", 16, 30);
   sfx.death();
@@ -1734,14 +1805,14 @@ function chargeFan(n) {
 const canAct = () => state === "play" && ship.alive && !paused && !clearing && !prChoice;
 function useFan() {
   if (!canAct() || fanCharges <= 0 || fanTime > 0) return;
-  fanCharges--; fanTime = FAN_SECS; fanRun = 0; sfx.fanUp();
+  fanCharges--; fanTime = FAN_SECS; fanRun = 0; sfx.fanUp(); statPower("fan");
 }
 function useMirror() {
   if (!canAct() || mirrorCd > 0 || mirrorTime > 0) return;
-  mirrorTime = MIRROR_SECS; sfx.mirrorUp();
+  mirrorTime = MIRROR_SECS; sfx.mirrorUp(); statPower("mirror");
 }
 function useUpMirror() {
-  mirrorTime = 0; mirrorCd = slot2Recharge(); ship.inv = Math.max(ship.inv, 1);
+  mirrorTime = 0; mirrorCd = slot2Recharge(); ship.inv = Math.max(ship.inv, 1); statPower("mirror block");
   explode(shipCX(), SHIP_Y + 6, "#ffffff", 16, 45); sfx.mirrorHit();
 }
 function updateAbilities(dt) {
@@ -1761,7 +1832,7 @@ function updateAbilities(dt) {
 // Starbreaker (slot 1 from Pilot Rank 8)
 function useLance() {
   if (!canAct() || fanCharges <= 0 || lance) return;
-  fanCharges--; fanRun = 0;
+  fanCharges--; fanRun = 0; statPower("starbreaker");
   lance = { t: LANCE_SECS, x: shipCX(), w: LANCE_W + LANCE_PER_WING * wingCount() };
   sfx.fanUp();
 }
@@ -1769,7 +1840,7 @@ function useLance() {
 function useRecall() {
   if (!canAct() || mirrorCd > 0 || recallT > 0) return;
   for (const e of enemies) if (e.alive && !e.pulling && !e.captive && !e.stray && (e.mode === "dive" || e.mode === "escort" || e.mode === "snareDive")) { e.mode = "return"; e.speed = diveSpeed() * 1.4; e.leader = null; }
-  recallT = RECALL_HOLD; diveTimer = RECALL_HOLD; sfx.mirrorUp();
+  recallT = RECALL_HOLD; diveTimer = RECALL_HOLD; sfx.mirrorUp(); statPower("recall");
 }
 const ICON_FAN = ["W..W..W", ".W.W.W.", "..WWW..", "...C...", "..CCC..", ".CCCCC.", ".C...C."];
 const ICON_MIRROR = ["...C...", "..CWC..", ".CWWWC.", "CWWCWWC", ".CWWWC.", "..CWC..", "...C..."];
@@ -1804,7 +1875,7 @@ function openStream() {
   sfx.split();
 }
 function killSwirl(m) {
-  m.dead = true; addScore(SWIRL_POINTS); chargeFan(1); prXP(1);
+  m.dead = true; addScore(SWIRL_POINTS); chargeFan(1); prXP(1); statKill("swirlet");
   if (fanTime > 0 && ++fanRun >= 10) unlock("fanfare");
   explode(m.x, m.y, pal().beam2, 6, 35);
 }
@@ -1825,7 +1896,7 @@ function updateSwirls(dt) {
     if (state !== "play" || !ship.alive) continue;
     if (ship.inv <= 0 && overlap(m.x - 2, m.y - 2, 4, 4, ship.x + 2, SHIP_Y + 3, 9, 9)) {
       m.dead = true; explode(m.x, m.y, pal().beam2, 6, 35);
-      if (mirrorTime > 0) useUpMirror(); else killShip();
+      if (mirrorTime > 0) useUpMirror(); else killShip("swirlet");
       continue;
     }
     for (const side of WING_SIDES) if (wing[side] && overlap(m.x - 2, m.y - 2, 4, 4, wingX(side) + 1, SHIP_Y + 3, 7, 8)) { killSwirl(m); loseWing(side); break; }
@@ -1877,6 +1948,7 @@ function startGame() {
     wave = warp.wave; score = warp.bonus; hi = Math.max(hi, score); rank = 1; joinWingmate();
     if (EXTRA_LIFE_EVERY > 0) nextLife = (Math.floor(score / EXTRA_LIFE_EVERY) + 1) * EXTRA_LIFE_EVERY;
   }
+  statsStart(wave, prStatLoadout(warp));
   state = "play";
   spawnWave();
   if (prRun.pending > 0) prOpenCards();
@@ -1996,7 +2068,7 @@ function update(dt) {
       if (isBonus) { const got = prBank(); if (got > 0) bannerText2 += "  +" + got + " FLUX"; }
     } else {
       clearTimer -= dt;
-      if (clearTimer <= 0) { if (prCardsBlock()) return; wave++; prWaveReached(wave); achStat.died = 0; if (wave >= 12) unlock("wave12"); if (wave >= 20) unlock("wave20"); spawnWave(); }
+      if (clearTimer <= 0) { if (prCardsBlock()) return; wave++; prWaveReached(wave); statWave(wave); achStat.died = 0; if (wave >= 12) unlock("wave12"); if (wave >= 20) unlock("wave20"); spawnWave(); }
     }
   }
 }
@@ -2232,7 +2304,7 @@ function frame(now) {
   last = now;
   if (!(dt > 0)) dt = 0;
   if (dt > 0.05) dt = 0.05;
-  if (!paused) update(dt); else touchDX = 0;
+  if (!paused) { update(dt); statTick(dt); } else touchDX = 0;
   if (!paused) updateAchToasts(dt);
   slotRedraw -= dt;
   if (slotRedraw <= 0) { slotRedraw = 0.1; cabDraw(); }   // the ability slots on the touchpad follow the game
@@ -2973,7 +3045,7 @@ function menuSaveGame() {
   if (!data) return false;
   const rec = { v: 1, at: Date.now(), data, line: "",
     secs: Math.max(1, Math.round((Date.now() - playStart) / 1000)),
-    earned: earnedThisGame.slice(0, 12), stat: achStat };
+    earned: earnedThisGame.slice(0, 12), stat: achStat, run: runSt };
   try { rec.line = MENU.saveLine(data); } catch (e) {}
   try { localStorage.setItem(MENU_SAVE_KEY, JSON.stringify(rec)); return true; } catch (e) { return false; }
 }
@@ -2995,6 +3067,7 @@ function menuResume() {
     playStart = Date.now() - (r.secs || 0) * 1000;
     earnedThisGame = Array.isArray(r.earned) ? r.earned : [];
     achStat = r.stat && typeof r.stat === "object" ? r.stat : {};
+    runSt = r.run && typeof r.run === "object" && r.run.v === 1 ? r.run : null;
     if (score > hi) hi = score;
     paused = false;
   }

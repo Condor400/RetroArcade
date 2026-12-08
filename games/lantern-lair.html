@@ -349,12 +349,13 @@ const WORLD_KEY = "arcade." + GAME_ID + ".world";
 const OUTBOX_MAX = 20;
 let playStart = Date.now();
 function queueForWorld(s) {
+  const st = statsEnd(s);                           // this run's stats (kept here too, see run stats)
   if (!(s > 0)) return;
   try {
     let box = JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]");
     if (!Array.isArray(box)) box = [];
-    box.push({ s, secs: Math.max(1, Math.round((Date.now() - playStart) / 1000)), t: Date.now(),
-      z: new Date().getTimezoneOffset(), a: earnedThisGame.slice(0, 12) });
+    box.push({ s, secs: Math.max(1, Math.round((Date.now() - playStart) / 1000)), t: st ? runEndT : Date.now(),
+      z: new Date().getTimezoneOffset(), a: earnedThisGame.slice(0, 12), st: st || undefined });
     box.sort((a, b) => b.s - a.s);
     localStorage.setItem(OUTBOX_KEY, JSON.stringify(box.slice(0, OUTBOX_MAX)));
   } catch (e) {}
@@ -413,7 +414,7 @@ async function syncWorld() {
       // text/plain keeps this a "simple" request, so no CORS preflight is needed
       const r = await boardCall("/submit", { method: "POST", headers: { "Content-Type": "text/plain" },
         body: JSON.stringify(Object.assign({ game: GAME_ID, name, scores: send.map(e => ({ s: Math.round(e.s), secs: Math.round(e.secs || 0),
-          t: e.t, z: e.z, a: Array.isArray(e.a) ? e.a : [] })) }, profileFor(name))) });
+          t: e.t, z: e.z, a: Array.isArray(e.a) ? e.a : [], st: e.st && typeof e.st === "object" ? e.st : undefined })) }, profileFor(name))) });
       if (r.status > 0 && r.status < 500 && r.status !== 429 && r.status !== 403) {   // accepted, or turned down for good (403: the hub sorts out the profile)
         const sent = new Set(send.map(e => e.t));
         try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(readOutbox().filter(e => !sent.has(e.t)))); } catch (e) {}
@@ -430,6 +431,66 @@ async function syncWorld() {
   worldBusy = false;
 }
 syncWorld();
+
+// ---------- run stats (for balancing) ----------
+// The same block is in every game. The game reports what happens in a run:
+// statKill(type) for each enemy defeated, statHit(cause) when a life is lost,
+// statWave(n) when wave (level, floor) n starts, statPick(kind, name) for
+// boons and cards, statPower(name) for power-ups and abilities used, and
+// statCoins(n) for currency earned. At game over statsEnd() keeps the full
+// record on this device in arcade.<game-id>.runs (the save editor's STATS tab
+// reads it) and returns the short summary that rides with the score to the
+// world board, which keeps totals for the stat boards.
+const RUNS_KEY = "arcade." + GAME_ID + ".runs";
+const RUNS_KEEP = 60;               // runs kept on this device
+const MULTI_SECS = 0.5;             // kills this close together count as one multi-kill
+let runSt = null, runSummary = null, runEndT = 0;
+function statsStart(wave, loadout) {
+  runSt = { v: 1, t: Date.now(), r0: wave || 1, r: wave || 1, w: 0, d: 0, ws: 0, wk: 0, wh: 0, wt: [],
+    k: 0, kt: {}, mk: 0, mc: 0, mt: -9, sk: 0, sc: 0, hits: [], dc: {}, p: [], pu: {}, c: 0,
+    lo: Array.isArray(loadout) ? loadout.filter(Boolean).map(String).slice(0, 40) : [] };
+  runSummary = null;
+}
+function statTick(dt) { if (runSt && dt > 0 && dt < 1) runSt.d += dt; }
+function statKill(type, n = 1) {
+  if (!runSt || !(n > 0)) return;
+  type = String(type || "enemy").toLowerCase();
+  runSt.k += n; runSt.wk += n; runSt.kt[type] = (runSt.kt[type] || 0) + n;
+  runSt.sc += n; if (runSt.sc > runSt.sk) runSt.sk = runSt.sc;              // streak: kills without getting hit
+  runSt.mc = runSt.d - runSt.mt <= MULTI_SECS ? runSt.mc + n : n;          // multi-kill: kills close together
+  runSt.mt = runSt.d; if (runSt.mc > runSt.mk) runSt.mk = runSt.mc;
+}
+function statHit(cause) {
+  if (!runSt) return;
+  cause = String(cause || "unknown").toLowerCase();
+  runSt.dc[cause] = (runSt.dc[cause] || 0) + 1; runSt.wh++; runSt.sc = 0;
+  if (runSt.hits.length < 99) runSt.hits.push([cause, runSt.r, Math.round(runSt.d)]);
+}
+function statWave(n) {                // wave n starts: the one before it was cleared
+  if (!runSt || !(n > runSt.r)) return;
+  runSt.wt.push([runSt.r, Math.round(runSt.d - runSt.ws), runSt.wk, runSt.wh]);
+  runSt.w += n - runSt.r; runSt.r = n; runSt.ws = runSt.d; runSt.wk = 0; runSt.wh = 0;
+}
+function statPick(kind, name) { if (runSt && runSt.p.length < 60) runSt.p.push([String(kind), String(name).toUpperCase(), runSt.r]); }
+function statPower(name) { if (runSt) { name = String(name).toLowerCase(); runSt.pu[name] = (runSt.pu[name] || 0) + 1; } }
+function statCoins(n) { if (runSt && n > 0) runSt.c += n; }
+// game over: keep the full record here, return the summary for the world board
+function statsEnd(finalScore) {
+  if (!runSt) return runSummary;
+  const r = runSt; runSt = null; runEndT = Date.now();          // the score's upload carries the same time
+  r.wt.push([r.r, Math.round(r.d - r.ws), r.wk, r.wh, 0]);                  // the wave the run ended on (not cleared)
+  const rec = { t: r.t, te: runEndT, s: finalScore | 0, secs: Math.round(r.d), r0: r.r0, r: r.r, w: r.w, k: r.k, kt: r.kt, mk: r.mk, sk: r.sk,
+    dc: r.dc, hits: r.hits, waves: r.wt, p: r.p, pu: r.pu, c: r.c, lo: r.lo };
+  try {
+    let a = JSON.parse(localStorage.getItem(RUNS_KEY) || "[]");
+    if (!Array.isArray(a)) a = [];
+    a.unshift(rec);
+    localStorage.setItem(RUNS_KEY, JSON.stringify(a.slice(0, RUNS_KEEP)));
+  } catch (e) {}
+  runSummary = { w: r.w, r: r.r, r0: r.r0, d: Math.round(r.d), k: r.k, kt: r.kt, mk: r.mk, sk: r.sk, dc: r.dc, pu: r.pu, c: r.c,
+    wt: r.wt.map(x => x[1]).slice(0, 80), p: r.p.slice(0, 40), lo: r.lo };
+  return runSummary;
+}
 
 // ---------- achievements ----------
 // The same block is in every game; only ACHIEVEMENTS changes. Unlocks are kept in
@@ -766,7 +827,7 @@ function rollBoons() {
   return out;
 }
 function takeBoon(b) {
-  boons[b.id] = bl(b.id) + 1;
+  boons[b.id] = bl(b.id) + 1; statPick("boon", b.name);
   if (b.id === "hearty") { maxHearts = Math.min(MAX_HEARTS, maxHearts + 1); hearts = Math.min(maxHearts, hearts + 1); }
   if (Object.keys(boons).length >= 5) unlock("hoarder");
 }
@@ -996,7 +1057,7 @@ function updateFoe(e, dt) {
     }
   }
   // touching Wick hurts
-  if (!(e.t === "root" && e.mode === "hid") && !(e.t === "wisp" && e.mode !== "drift") && dist(e.x, e.y, hero.x, hero.y - 4) < e.r + 4) hurtHero();
+  if (!(e.t === "root" && e.mode === "hid") && !(e.t === "wisp" && e.mode !== "drift") && dist(e.x, e.y, hero.x, hero.y - 4) < e.r + 4) hurtHero(e.t);
 }
 // the Shellback's front shell turns bolts that fly into its face
 function shellBlocks(e, b) {
@@ -1015,7 +1076,7 @@ function hurtFoe(e, dmg, from, silent) {
   if (e.hp <= 0) killFoe(e);
 }
 function killFoe(e) {
-  e.dead = true;
+  e.dead = true; statKill(e.t);
   const d = ET[e.t];
   addScore(d.pts * roomMul.score);
   gainXP(d.xp * roomMul.xp);
@@ -1057,14 +1118,14 @@ function updateBoss(dt) {
     if (alive().filter(e => e.t === "moth").length < 6) for (let k = 0; k < 3; k++) foes.push(makeFoe("moth", clamp(b.x + rand(-20, 20), RX0, RX1), clamp(b.y + 10, RY0, RY1)));
   }
   if (b.dust <= 0) { b.dust = 10; b.dustT = 3.5; sfx.dust(); for (let k = 0; k < 30; k++) particles.push({ x: b.x + rand(-20, 20), y: b.y + rand(-10, 10), vx: rand(-40, 40), vy: rand(-20, 40), t: rand(0.6, 1.4), c: "#8a7a9a" }); }
-  if (dist(b.x, b.y, hero.x, hero.y - 4) < 16) hurtHero();
+  if (dist(b.x, b.y, hero.x, hero.y - 4) < 16) hurtHero("moth matron");
 }
 function hurtBoss(dmg, silent) {
   const b = boss;
   b.hp -= dmg;
   if (!silent) { b.flash = 0.06; sfx.hit(); }
   if (b.hp <= 0) {
-    addScore(BOSS_POINTS * matrons * roomMul.score);
+    addScore(BOSS_POINTS * matrons * roomMul.score); statKill("moth matron");
     gainXP(40 * matrons);
     gainEmbers(BOSS_EMBERS, b.x, b.y);
     chargeFlare(FLARE_KILLS);
@@ -1170,7 +1231,7 @@ function updateShots(dt) {
   for (const s of shots) {
     s.x += s.vx * dt; s.y += s.vy * dt;
     if (s.x < 6 || s.x > W - 6 || s.y < 28 || s.y > 242) { s.dead = true; continue; }
-    if (dist(s.x, s.y, hero.x, hero.y - 6) < 5) { s.dead = true; hurtHero(); }
+    if (dist(s.x, s.y, hero.x, hero.y - 6) < 5) { s.dead = true; hurtHero("shot " + (s.k || "spit")); }
   }
   shots = shots.filter(s => !s.dead);
 }
@@ -1185,11 +1246,11 @@ function updateMotes() {
     for (const s of shots) if (!s.dead && dist(p.x, p.y, s.x, s.y) < 4) { s.dead = true; spark(s.x, s.y, "#ffd040", 3); }
   }
 }
-function hurtHero() {
+function hurtHero(cause) {
   const h = hero;
   if (h.safe > 0 || h.dashT > 0 || state !== "play") return;
-  if (wardT > 0) { wardT = 0; wardCd = WARD_RECHARGE; h.safe = 1; sfx.wardPop(); spark(h.x, h.y - 6, "#c8f4ff", 16); return; }
-  hearts--; hitThisRoom = true; streak = 0;
+  if (wardT > 0) { statPower("ward block"); wardT = 0; wardCd = WARD_RECHARGE; h.safe = 1; sfx.wardPop(); spark(h.x, h.y - 6, "#c8f4ff", 16); return; }
+  hearts--; hitThisRoom = true; streak = 0; statHit(cause);
   h.safe = HURT_SAFE; shake = 0.25;
   spark(h.x, h.y - 6, "#ff4a5a", 14);
   sfx.hurt();
@@ -1214,7 +1275,7 @@ function chargeFlare(n) {
 const canAct = () => state === "play" && !paused && !trans && hero && hero.dashT <= 0;
 function useSlot1() {
   if (!canAct() || flareCharges <= 0) return;
-  flareCharges--;
+  flareCharges--; statPower(forge.s1 === "rain" ? "ember rain" : "flare");
   if (forge.s1 === "rain") {               // Ember Rain: embers fall on the nearest creatures
     const targets = alive().filter(e => e.spawn <= 0).sort((a, b) => dist(a.x, a.y, hero.x, hero.y) - dist(b.x, b.y, hero.x, hero.y)).slice(0, RAIN_COUNT);
     targets.forEach((e, i) => drops.push({ e, x: e.x, y: e.y - 60 - i * 6, t: 0 }));
@@ -1230,13 +1291,13 @@ function useSlot2() {
   if (!canAct()) return;
   if (forge.s2 === "ward") {
     if (wardT > 0 || wardCd > 0) return;
-    wardT = WARD_SECS; sfx.ward();
+    wardT = WARD_SECS; sfx.ward(); statPower("ward");
   } else {
     if (dashCd > 0) return;
     const h = hero;
     h.dashT = DASH_SECS; h.safe = Math.max(h.safe, DASH_SECS + DASH_SAFE);
     h.dvx = h.fx * DASH_DIST / DASH_SECS; h.dvy = h.fy * DASH_DIST / DASH_SECS;
-    dashCd = DASH_RECHARGE; sfx.dash();
+    dashCd = DASH_RECHARGE; sfx.dash(); statPower("dash");
   }
 }
 function updateAbilities(dt) {
@@ -1369,6 +1430,7 @@ function spawnRoom(kind) {
 function roomDone() { return !boss && !bursts.length && !alive().length; }
 function goDoor(i) {
   const kind = nextKinds[i] || "normal";
+  statPick("door", kind);
   trans = 0.0001; transTo = kind; sfx.door();
 }
 function startGame() {
@@ -1382,13 +1444,15 @@ function startGame() {
   runEmbers = 0; runXP = 0; streak = 0; rankAtStart = rankNow();
   paused = false; trans = 0; ptr = null;
   spawnRoom("normal");
+  statsStart(room, ["SLOT 1 " + (forge.s1 === "rain" ? "EMBER RAIN" : "FLARE"), "SLOT 2 " + (forge.s2 === "ward" ? "WARD" : "DASH"),
+    ...FORGE.filter(f => (forge[f.id] | 0) > 0).map(f => f.name + " " + forge[f.id]), "RANK " + rankNow()]);
   state = "play";
 }
 function gameOver() {
   state = "gameover"; goT = 1.5;
   isBest = score > 0 && score >= (scores[0] || 0);
   saveScore(score);
-  saveProgress();
+  saveProgress(); statCoins(runEmbers);
   worldBest = loadWorldBest();
   beatWorld = !!(worldBest && score > worldBest.s);
   queueForWorld(score);
@@ -1450,7 +1514,7 @@ function update(dt) {
   if (state === "levelup") { if (choice) choice.t += dt; return; }
   if (trans) {                                   // fade out, next room, fade in
     trans += dt;
-    if (trans >= 0.45 && transTo !== null) { room++; spawnRoom(transTo); transTo = null; }
+    if (trans >= 0.45 && transTo !== null) { room++; statWave(room); spawnRoom(transTo); transTo = null; }
     if (trans >= 0.9) trans = 0;
     return;
   }
@@ -1862,7 +1926,7 @@ function frame(now) {
   last = now;
   if (!(dt > 0)) dt = 0;
   if (dt > 0.05) dt = 0.05;
-  if (!paused) update(dt); else if (ptr) { ptr.ax = ptr.x; ptr.ay = ptr.y; }
+  if (!paused) { update(dt); statTick(dt); } else if (ptr) { ptr.ax = ptr.x; ptr.ay = ptr.y; }
   if (!paused) updateAchToasts(dt);
   slotRedraw -= dt;
   if (slotRedraw <= 0) { slotRedraw = 0.1; cabDraw(); }   // the ability slots on the touchpad follow the game
@@ -2565,7 +2629,7 @@ function menuSaveGame() {
   if (!data) return false;
   const rec = { v: 1, at: Date.now(), data, line: "",
     secs: Math.max(1, Math.round((Date.now() - playStart) / 1000)),
-    earned: earnedThisGame.slice(0, 12), stat: achStat };
+    earned: earnedThisGame.slice(0, 12), stat: achStat, run: runSt };
   try { rec.line = MENU.saveLine(data); } catch (e) {}
   try { localStorage.setItem(MENU_SAVE_KEY, JSON.stringify(rec)); return true; } catch (e) { return false; }
 }
@@ -2587,6 +2651,7 @@ function menuResume() {
     playStart = Date.now() - (r.secs || 0) * 1000;
     earnedThisGame = Array.isArray(r.earned) ? r.earned : [];
     achStat = r.stat && typeof r.stat === "object" ? r.stat : {};
+    runSt = r.run && typeof r.run === "object" && r.run.v === 1 ? r.run : null;
     if (score > hi) hi = score;
     paused = false;
   }

@@ -288,12 +288,13 @@ const WORLD_KEY = "arcade." + GAME_ID + ".world";
 const OUTBOX_MAX = 20;
 let playStart = Date.now();
 function queueForWorld(s) {
+  const st = statsEnd(s);                           // this run's stats (kept here too, see run stats)
   if (!(s > 0)) return;
   try {
     let box = JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]");
     if (!Array.isArray(box)) box = [];
-    box.push({ s, secs: Math.max(1, Math.round((Date.now() - playStart) / 1000)), t: Date.now(),
-      z: new Date().getTimezoneOffset(), a: earnedThisGame.slice(0, 12) });
+    box.push({ s, secs: Math.max(1, Math.round((Date.now() - playStart) / 1000)), t: st ? runEndT : Date.now(),
+      z: new Date().getTimezoneOffset(), a: earnedThisGame.slice(0, 12), st: st || undefined });
     box.sort((a, b) => b.s - a.s);
     localStorage.setItem(OUTBOX_KEY, JSON.stringify(box.slice(0, OUTBOX_MAX)));
   } catch (e) {}
@@ -352,7 +353,7 @@ async function syncWorld() {
       // text/plain keeps this a "simple" request, so no CORS preflight is needed
       const r = await boardCall("/submit", { method: "POST", headers: { "Content-Type": "text/plain" },
         body: JSON.stringify(Object.assign({ game: GAME_ID, name, scores: send.map(e => ({ s: Math.round(e.s), secs: Math.round(e.secs || 0),
-          t: e.t, z: e.z, a: Array.isArray(e.a) ? e.a : [] })) }, profileFor(name))) });
+          t: e.t, z: e.z, a: Array.isArray(e.a) ? e.a : [], st: e.st && typeof e.st === "object" ? e.st : undefined })) }, profileFor(name))) });
       if (r.status > 0 && r.status < 500 && r.status !== 429 && r.status !== 403) {   // accepted, or turned down for good (403: the hub sorts out the profile)
         const sent = new Set(send.map(e => e.t));
         try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(readOutbox().filter(e => !sent.has(e.t)))); } catch (e) {}
@@ -369,6 +370,66 @@ async function syncWorld() {
   worldBusy = false;
 }
 syncWorld();
+
+// ---------- run stats (for balancing) ----------
+// The same block is in every game. The game reports what happens in a run:
+// statKill(type) for each enemy defeated, statHit(cause) when a life is lost,
+// statWave(n) when wave (level, floor) n starts, statPick(kind, name) for
+// boons and cards, statPower(name) for power-ups and abilities used, and
+// statCoins(n) for currency earned. At game over statsEnd() keeps the full
+// record on this device in arcade.<game-id>.runs (the save editor's STATS tab
+// reads it) and returns the short summary that rides with the score to the
+// world board, which keeps totals for the stat boards.
+const RUNS_KEY = "arcade." + GAME_ID + ".runs";
+const RUNS_KEEP = 60;               // runs kept on this device
+const MULTI_SECS = 0.5;             // kills this close together count as one multi-kill
+let runSt = null, runSummary = null, runEndT = 0;
+function statsStart(wave, loadout) {
+  runSt = { v: 1, t: Date.now(), r0: wave || 1, r: wave || 1, w: 0, d: 0, ws: 0, wk: 0, wh: 0, wt: [],
+    k: 0, kt: {}, mk: 0, mc: 0, mt: -9, sk: 0, sc: 0, hits: [], dc: {}, p: [], pu: {}, c: 0,
+    lo: Array.isArray(loadout) ? loadout.filter(Boolean).map(String).slice(0, 40) : [] };
+  runSummary = null;
+}
+function statTick(dt) { if (runSt && dt > 0 && dt < 1) runSt.d += dt; }
+function statKill(type, n = 1) {
+  if (!runSt || !(n > 0)) return;
+  type = String(type || "enemy").toLowerCase();
+  runSt.k += n; runSt.wk += n; runSt.kt[type] = (runSt.kt[type] || 0) + n;
+  runSt.sc += n; if (runSt.sc > runSt.sk) runSt.sk = runSt.sc;              // streak: kills without getting hit
+  runSt.mc = runSt.d - runSt.mt <= MULTI_SECS ? runSt.mc + n : n;          // multi-kill: kills close together
+  runSt.mt = runSt.d; if (runSt.mc > runSt.mk) runSt.mk = runSt.mc;
+}
+function statHit(cause) {
+  if (!runSt) return;
+  cause = String(cause || "unknown").toLowerCase();
+  runSt.dc[cause] = (runSt.dc[cause] || 0) + 1; runSt.wh++; runSt.sc = 0;
+  if (runSt.hits.length < 99) runSt.hits.push([cause, runSt.r, Math.round(runSt.d)]);
+}
+function statWave(n) {                // wave n starts: the one before it was cleared
+  if (!runSt || !(n > runSt.r)) return;
+  runSt.wt.push([runSt.r, Math.round(runSt.d - runSt.ws), runSt.wk, runSt.wh]);
+  runSt.w += n - runSt.r; runSt.r = n; runSt.ws = runSt.d; runSt.wk = 0; runSt.wh = 0;
+}
+function statPick(kind, name) { if (runSt && runSt.p.length < 60) runSt.p.push([String(kind), String(name).toUpperCase(), runSt.r]); }
+function statPower(name) { if (runSt) { name = String(name).toLowerCase(); runSt.pu[name] = (runSt.pu[name] || 0) + 1; } }
+function statCoins(n) { if (runSt && n > 0) runSt.c += n; }
+// game over: keep the full record here, return the summary for the world board
+function statsEnd(finalScore) {
+  if (!runSt) return runSummary;
+  const r = runSt; runSt = null; runEndT = Date.now();          // the score's upload carries the same time
+  r.wt.push([r.r, Math.round(r.d - r.ws), r.wk, r.wh, 0]);                  // the wave the run ended on (not cleared)
+  const rec = { t: r.t, te: runEndT, s: finalScore | 0, secs: Math.round(r.d), r0: r.r0, r: r.r, w: r.w, k: r.k, kt: r.kt, mk: r.mk, sk: r.sk,
+    dc: r.dc, hits: r.hits, waves: r.wt, p: r.p, pu: r.pu, c: r.c, lo: r.lo };
+  try {
+    let a = JSON.parse(localStorage.getItem(RUNS_KEY) || "[]");
+    if (!Array.isArray(a)) a = [];
+    a.unshift(rec);
+    localStorage.setItem(RUNS_KEY, JSON.stringify(a.slice(0, RUNS_KEEP)));
+  } catch (e) {}
+  runSummary = { w: r.w, r: r.r, r0: r.r0, d: Math.round(r.d), k: r.k, kt: r.kt, mk: r.mk, sk: r.sk, dc: r.dc, pu: r.pu, c: r.c,
+    wt: r.wt.map(x => x[1]).slice(0, 80), p: r.p.slice(0, 40), lo: r.lo };
+  return runSummary;
+}
 
 // ---------- achievements ----------
 // The same block is in every game; only ACHIEVEMENTS changes. Unlocks are kept in
@@ -567,7 +628,7 @@ function updatePlayer(dt) {
   if (c >= 0 && c < COLS && r >= 0 && r < MAZE_ROWS && dots[r][c]) {
     const v = dots[r][c];
     dots[r][c] = 0; dotsLeft--; dotsEaten++; dotsThisLife++;
-    if (v === 2) { addScore(JELLY_POINTS); startFright(); }
+    if (v === 2) { addScore(JELLY_POINTS); startFright(); statPower("royal jelly"); }
     else { addScore(DOT_POINTS); sipFlip = !sipFlip; sfx.sip(sipFlip); }
     if (flowersShown < FLOWER_AT.length && dotsEaten >= FLOWER_AT[flowersShown]) {
       flowersShown++;
@@ -580,7 +641,7 @@ function updatePlayer(dt) {
     addScore(pts); popup(FLOWER_TILE.x * CELL + 4, MAZE_Y + FLOWER_TILE.y * CELL, pts);
     if (pts >= 1000) unlock("flower");
     explode(FLOWER_TILE.x * CELL + 4, MAZE_Y + FLOWER_TILE.y * CELL + 4, pal().flower, 14, 40);
-    flower = null; sfx.flower();
+    flower = null; sfx.flower(); statPower("flower");
   }
 }
 function startFright() {
@@ -698,14 +759,14 @@ function checkCollisions() {
       const pts = HORNET_POINTS[Math.min(combo, HORNET_POINTS.length - 1)];
       combo++;
       if (combo >= 4) unlock("feast");
-      addScore(pts);
+      addScore(pts); statKill(HORNET_NAMES[hornets.indexOf(h)] || "hornet");
       h.fright = false; h.mode = "eaten";
       eatInfo = { h, pts, x: h.x, y: h.y };
       state = "eat"; stateTimer = 0.6;
       sfx.sting();
       return;
     }
-    state = "dying"; stateTimer = 0;
+    state = "dying"; stateTimer = 0; statHit(HORNET_NAMES[hornets.indexOf(h)] || "hornet");
     sfx.death();
     return;
   }
@@ -714,7 +775,7 @@ function startGame() {
   playStart = Date.now(); worldBest = loadWorldBest(); resetAchievements();
   score = 0; lives = START_LIVES; level = 1; nextLife = EXTRA_LIFE_EVERY; isBest = false;
   particles = []; popups = []; paused = false;
-  setupLevel(); resetActors();
+  setupLevel(); resetActors(); statsStart(level);
   state = "ready"; stateTimer = 3.2;
   sfx.tune();
 }
@@ -785,7 +846,7 @@ function update(dt) {
     case "clear":
       stateTimer += dt;
       if (stateTimer > 2.4) {
-        level++; achStat.died = 0;
+        level++; achStat.died = 0; statWave(level);
         if (level >= 5) unlock("mazes");
         if (level >= 10) unlock("level10");
         setupLevel(); resetActors();
@@ -1098,7 +1159,7 @@ function frame(now) {
   last = now;
   if (!(dt > 0)) dt = 0;
   if (dt > 0.05) dt = 0.05;
-  if (!paused) update(dt);
+  if (!paused) { update(dt); statTick(dt); }
   if (!paused) updateAchToasts(dt);
   draw();
   drawAchToast();
@@ -1772,7 +1833,7 @@ function menuSaveGame() {
   if (!data) return false;
   const rec = { v: 1, at: Date.now(), data, line: "",
     secs: Math.max(1, Math.round((Date.now() - playStart) / 1000)),
-    earned: earnedThisGame.slice(0, 12), stat: achStat };
+    earned: earnedThisGame.slice(0, 12), stat: achStat, run: runSt };
   try { rec.line = MENU.saveLine(data); } catch (e) {}
   try { localStorage.setItem(MENU_SAVE_KEY, JSON.stringify(rec)); return true; } catch (e) { return false; }
 }
@@ -1794,6 +1855,7 @@ function menuResume() {
     playStart = Date.now() - (r.secs || 0) * 1000;
     earnedThisGame = Array.isArray(r.earned) ? r.earned : [];
     achStat = r.stat && typeof r.stat === "object" ? r.stat : {};
+    runSt = r.run && typeof r.run === "object" && r.run.v === 1 ? r.run : null;
     if (score > hi) hi = score;
     paused = false;
   }
