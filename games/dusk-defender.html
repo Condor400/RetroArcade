@@ -2208,6 +2208,7 @@ window.addEventListener("pointerup", padLift, true);
 window.addEventListener("pointercancel", padLift, true);
 window.addEventListener("blur", () => { padDown.clear(); cabLight(); });
 let cabGeo = null, cabKey = "";
+let cabTall = 0;                                  // extra screen height (css px) while How to Play fills the cabinet
 
 function cabLayout() {
   const vw = window.innerWidth, vh = window.innerHeight;
@@ -2320,7 +2321,7 @@ function cabDraw() {
   col = { a: col.a, b: col.b, c: trim || col.c, rim: trim || col.a };
   const halves = padHalves(), slots = cabSlots();
   const slotKey = slots.map(a => a ? [a.label, a.ready, a.count, a.charge == null ? "" : Math.round(a.charge * 20)].join("/") : "-").join();
-  const key = col.a + col.b + col.c + G.vw + "x" + G.vh + (deck ? "|" + deck.key : "") + JSON.stringify(cset) + halves.join() + slotKey;
+  const key = col.a + col.b + col.c + G.vw + "x" + G.vh + (deck ? "|" + deck.key : "") + JSON.stringify(cset) + halves.join() + slotKey + "|" + cabTall;
   if (key === cabKey) return;
   cabKey = key;
   cabButtons = []; cabHalfRects = []; cabHapRects = [];
@@ -2376,7 +2377,7 @@ function cabDraw() {
     rects = [{ x: lx, y: top, w: scrL - 4 - lx, h: bottom - top }, { x: rx, y: top, w: Math.min(right - rx, sw), h: bottom - top }];
     whole = rects[1];
   }
-  const hasPad = rects.every(r => r.w > 16 && r.h > 16);
+  const hasPad = !cabTall && rects.every(r => r.w > 16 && r.h > 16);   // How to Play covers the pad while it is open
   cabJoined = !G.land && halves[0] !== "fire" && halves[1] !== "fire";   // two touch halves read as one pad
   cabGlow.forEach(d => { d.style.display = "none"; });
   if (hasPad && deck) cabDeckDraw(g, deck, whole, 0, u, col);
@@ -2420,7 +2421,7 @@ function cabDraw() {
   B.imageSmoothingEnabled = false;
   B.drawImage(L, 0, 0, lw * u * dpr, lh * u * dpr);
   B.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const bx = G.x - G.bez, by = G.y - G.bez, bw = G.gw + 2 * G.bez, bh = G.gh + 2 * G.bez;
+  const bx = G.x - G.bez, by = G.y - G.bez, bw = G.gw + 2 * G.bez, bh = G.gh + cabTall + 2 * G.bez;
   const rad = G.bez * 1.6;
   B.shadowColor = "rgba(0,0,0,0.7)"; B.shadowBlur = G.bez; B.shadowOffsetY = G.bez * 0.4;
   const grd = B.createLinearGradient(0, by, 0, by + bh);
@@ -2430,7 +2431,7 @@ function cabDraw() {
   B.shadowColor = "transparent";
   B.lineWidth = 2; B.strokeStyle = col.rim; cabRoundRect(B, bx + 1, by + 1, bw - 2, bh - 2, rad - 1); B.stroke();
   B.lineWidth = 1; B.strokeStyle = "rgba(255,255,255,0.18)"; cabRoundRect(B, bx + 4, by + 4, bw - 8, bh - 8, rad - 3); B.stroke();
-  B.fillStyle = "#000000"; B.fillRect(G.x - 2, G.y - 2, G.gw + 4, G.gh + 4);
+  B.fillStyle = "#000000"; B.fillRect(G.x - 2, G.y - 2, G.gw + 4, G.gh + cabTall + 4);
 }
 // one ability slot: a dim socket while empty, the game's icon once filled
 function cabSlotDraw(g, r, a, i, u, col) {
@@ -2823,12 +2824,63 @@ function menuFrame(title, col) {
 // pages as it needs), { title, cards: [card, ...] }, or { title, draw(g, t, x, y, w, h) }.
 // card: { name, art: () => canvas | [frames], pts, lines: [...], boss, fps, col }
 const HT = { x: 8, y: 22, w: 224, h: 206 };
+const HT_H = 206;                                 // page height on the game screen alone
 let menuPageCache = null;
+// In portrait, How to Play reaches down over the touchpad to the bottom of the
+// cabinet: the screen's bezel grows and the page gets taller by this many px.
+let MH = H, menuExt = 0, menuExtKey = "";
+function menuTallExt() {
+  const G = cabGeo;
+  if (!mnu.open || mnu.view !== "howto" || !G || G.land) return 0;
+  const css = G.vh - G.sB - 6 - G.bez - G.y - G.gh;
+  const ext = Math.floor(css * H / G.gh);
+  return ext >= 16 ? ext : 0;
+}
+function menuSetTall() {
+  const ext = menuTallExt(), key = ext + "/" + (cabGeo ? cabGeo.gh : 0);
+  if (key === menuExtKey) return;
+  menuExtKey = key;
+  if (ext !== menuExt) { menuExt = ext; menuPageCache = null; }
+  MH = H + ext; HT.h = HT_H + ext;
+  mnuC.height = MH; mg.imageSmoothingEnabled = false;
+  cabTall = ext && cabGeo ? Math.round(ext * cabGeo.gh / H) : 0;
+  menuLastPos = "";
+  cabDraw();
+}
+// how tall a boss picture may be: big when alone, and bosses that share a page
+// grow into the room the taller manual gives them
+function bossBig(bosses, rest) {
+  if (rest.length) return 56;
+  if (bosses.length < 2) return 110;
+  const text = bosses.reduce((s, c) => s + 30 + (c.pts ? 8 : 0) + cabWrap(c.lines || [], 52).length * 7, 0);
+  return Math.max(56, Math.min(110, Math.floor((HT.h - 8 - text) / bosses.length) - 6));
+}
+// height a set of cards needs (smallest gaps), to see if two pages fit on one
+function cardsNeed(cards) {
+  const bosses = cards.filter(c => c.boss), rest = cards.filter(c => !c.boss);
+  let h = 2;
+  for (const c of bosses) {
+    const img = menuArt(c);
+    if (img) {
+      const big = bossBig(bosses, rest);
+      h += img.height * Math.max(1, Math.min(8, Math.floor((HT.w - 20) / img.width), Math.floor(big / img.height))) + 12;
+    }
+    h += 12 + (c.pts ? 8 : 0) + cabWrap(c.lines || [], 52).length * 7 + 6;
+  }
+  if (rest.length) h += cardsLay(rest).total + 2 * rest.length;
+  return h;
+}
 function menuPages() {
   if (menuPageCache) return menuPageCache;
   const out = [];
   for (const pg of MENU.howTo || []) {
-    if (!pg.text) { out.push(pg); continue; }
+    if (!pg.text) {
+      // pages of cards with the same title share one page when they fit the taller manual
+      const prev = out[out.length - 1], lone = cs => cs.length === 1 && cs[0].boss;
+      if (pg.cards && prev && prev.cards && prev.title === pg.title && !lone(pg.cards) && !lone(prev.cards)
+        && cardsNeed(prev.cards.concat(pg.cards)) <= HT.h - 4) { out[out.length - 1] = Object.assign({}, prev, { cards: prev.cards.concat(pg.cards) }); continue; }
+      out.push(pg); continue;
+    }
     // lay the text out, then cut it into pages, before a heading where possible
     const rows = [];
     for (const line of pg.text) {
@@ -2869,13 +2921,25 @@ function menuCanvas(key, w, h, fn) {
   menuArtCache.set(key, c);
   return c;
 }
+// the card list's layout: one art column for the page, wide enough for the widest picture
+function cardsLay(rest) {
+  const imgs = rest.map(c => menuArt(c));
+  const kOf = (c, img) => c.scale || Math.max(1, Math.min(4, Math.floor(36 / img.width), Math.floor(30 / img.height)));
+  const artW = Math.max(40, ...rest.map((c, i) => imgs[i] ? imgs[i].width * kOf(c, imgs[i]) + 6 : 0));
+  const chars = Math.floor((HT.w - artW - 10) / 4);
+  const rowsOf = c => cabWrap(c.lines || [], chars);
+  const hOf = (c, i) => Math.max(28, 7 + rowsOf(c).length * 7 + 4, imgs[i] ? imgs[i].height * kOf(c, imgs[i]) + 6 : 0);
+  const total = rest.reduce((s, c, i) => s + hOf(c, i), 0);
+  return { imgs, kOf, artW, rowsOf, hOf, total };
+}
 const menuCol = (c, col) => typeof c.col === "function" ? c.col() : c.col || col;
 function drawCards(cards, col) {
   const bosses = cards.filter(c => c.boss), rest = cards.filter(c => !c.boss);
   let y = HT.y + 2;
+  if (!rest.length) y += Math.max(0, Math.floor((HT.h - 4 - cardsNeed(cards)) / 2));   // a page of bosses sits in the middle
   for (const c of bosses) {                       // bosses: big, animated, gently bobbing
     const img = menuArt(c);
-    const big = rest.length || bosses.length > 1 ? 56 : 110;
+    const big = bossBig(bosses, rest);
     if (img) {
       const k = Math.max(1, Math.min(8, Math.floor((HT.w - 20) / img.width), Math.floor(big / img.height)));
       const bw = img.width * k, bh = img.height * k, bx = Math.round(W / 2 - bw / 2);
@@ -2892,15 +2956,8 @@ function drawCards(cards, col) {
   }
   const n = rest.length;
   if (!n) return;
-  // one art column for the page, wide enough for the widest picture
-  const imgs = rest.map(c => menuArt(c));
-  const kOf = (c, img) => c.scale || Math.max(1, Math.min(4, Math.floor(36 / img.width), Math.floor(30 / img.height)));
-  const artW = Math.max(40, ...rest.map((c, i) => imgs[i] ? imgs[i].width * kOf(c, imgs[i]) + 6 : 0));
+  const { imgs, kOf, artW, rowsOf, hOf, total } = cardsLay(rest);
   const room = HT.y + HT.h - y;
-  const textW = HT.w - artW - 10, chars = Math.floor(textW / 4);
-  const rowsOf = c => cabWrap(c.lines || [], chars);
-  const hOf = (c, i) => Math.max(28, 7 + rowsOf(c).length * 7 + 4, imgs[i] ? imgs[i].height * kOf(c, imgs[i]) + 6 : 0);
-  const total = rest.reduce((s, c, i) => s + hOf(c, i), 0);
   const gap = Math.max(2, Math.min(10, Math.floor((room - total) / n)));
   rest.forEach((c, i) => {
     const h = hOf(c, i), img = imgs[i];
@@ -2920,7 +2977,7 @@ function drawHowTo(col) {
   const pages = menuPages(), n = pages.length;
   mnu.page = clamp(mnu.page, 0, Math.max(0, n - 1));
   const pg = pages[mnu.page] || { title: "HOW TO PLAY", rows: [] };
-  mg.fillStyle = "#000000"; mg.fillRect(0, 0, W, H);
+  mg.fillStyle = "#000000"; mg.fillRect(0, 0, W, MH);
   mg.fillStyle = cabMix(col, "#000000", 0.82); mg.fillRect(0, 0, W, 16);
   mg.fillStyle = col; mg.fillRect(0, 16, W, 1);
   mText("X", 6, 6, col, 1);                       // top left: X leaves the manual (nothing at the top right)
@@ -2936,7 +2993,7 @@ function drawHowTo(col) {
   } else if (pg.cards) drawCards(pg.cards, col);
   else if (pg.draw) { try { pg.draw(mg, mnu.t, HT.x, HT.y, HT.w, HT.h, col); } catch (e) {} }
   // footer: page arrows and dots
-  const fy = H - 24;
+  const fy = MH - 24;
   mg.fillStyle = col; mg.fillRect(0, fy - 2, W, 1);
   mButton(6, fy + 2, 52, 18, "< PREV", col, false);
   mButton(W - 58, fy + 2, 52, 18, "NEXT >", col, false);
@@ -2947,7 +3004,7 @@ function drawHowTo(col) {
   mText((mnu.page + 1) + "/" + n, W / 2, fy + 13, "#888888", 1, "center");
 }
 function howToTap(q) {
-  const n = menuPages().length, fy = H - 24;
+  const n = menuPages().length, fy = MH - 24;
   if (q.y < 18 && q.x < 40) { menuGo("main"); return; }
   if (inR(q, 0, fy, 80, 30)) { if (mnu.page > 0) { mnu.page--; menuBeep(700); } return; }
   if (inR(q, W - 80, fy, 80, 30)) { if (mnu.page < n - 1) { mnu.page++; menuBeep(900); } return; }
@@ -3184,14 +3241,15 @@ function resumeTap(q) {
 // ----- frame: follow the game canvas, draw the button or the open menu -----
 let menuLastPos = "";
 function menuFrameLoop(now) {
-  const pos = cvs.style.left + cvs.style.top + cvs.style.width + cvs.style.height;
+  menuSetTall();
+  const pos = cvs.style.left + cvs.style.top + cvs.style.width + cvs.style.height + "|" + cabTall;
   if (pos !== menuLastPos) {
     menuLastPos = pos;
     mnuC.style.left = cvs.style.left; mnuC.style.top = cvs.style.top;
-    mnuC.style.width = cvs.style.width; mnuC.style.height = cvs.style.height;
+    mnuC.style.width = cvs.style.width; mnuC.style.height = (parseFloat(cvs.style.height) + cabTall) + "px";
   }
   mnu.t += 1 / 60;
-  mg.clearRect(0, 0, W, H);
+  mg.clearRect(0, 0, W, MH);
   hapRects = [];
   if (!mnu.open) { hapAdd(0, -6, 22, 16); hapAdd(W - 20, -6, 20, 16); }          // menu button, speaker
   else if (mnu.view !== "howto") hapAdd(0, -6, 22, 16);
