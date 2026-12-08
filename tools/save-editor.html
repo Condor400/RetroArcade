@@ -63,7 +63,7 @@
 <body>
 <header><div class="wrap">
   <div class="bar">
-    <span style="min-width:66px"></span>
+    <a class="home" href="../index.html" style="min-width:66px;text-align:center">&lt; ARCADE</a>
     <h1>SAVE EDITOR</h1>
     <button id="undo" disabled>UNDO</button>
   </div>
@@ -441,6 +441,21 @@ async function loadMine() {
   if (p.status === 200 && p.body && p.body.id) { myBoard = p.body; lsQuiet("arcade.profile.board", myBoard); }
   render();
 }
+// link this editor to a profile with its recovery code (the same as USE CODE in the hub)
+async function linkProfile() {
+  const code = window.prompt("Type your recovery code (like ABCD-EFGH-JKMN):", "");
+  if (!code) return;
+  toast("CHECKING YOUR CODE...");
+  const r = await boardCall("/restore", { code });
+  if (r.status === 200 && r.body && r.body.id) {
+    const c = code.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    profile = { id: r.body.id, key: r.body.key, name: r.body.name, code: c.slice(0, 4) + "-" + c.slice(4, 8) + "-" + c.slice(8, 12), avatar: r.body.avatar, color: r.body.color };
+    lsQuiet("arcade.profile", profile);
+    if (!lsGet("arcade.player")) try { localStorage.setItem("arcade.player", profile.name); } catch (e) {}
+    toast("LINKED! THIS EDITOR IS " + profile.name);
+    await loadMine(); psPullShops();
+  } else toast(r.status === 404 || r.status === 400 ? "THAT CODE ISN'T RIGHT" : "COULDN'T REACH THE BOARD");
+}
 function lsQuiet(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 // change my rows on the board, then bring this device's copies up to date
 async function editWorld(changes, done) {
@@ -618,11 +633,27 @@ function statsSection(g, K) {
     if (open) list.append(runDetail(r, word));
   }
   sec.append(list);
-  sec.append(h("div", { cls: "btns" },
+  sec.append(h("div", { cls: "btns" }, btn("SHARE THESE RUNS", () => shareRuns([g]), "go"),
     sureBtn("CLEAR THIS DEVICE'S RUNS", () => { lsSet({ [K("runs")]: [] }, "CLEAR RUN STATS"); render(); }),
     profile && mine ? sureBtn("CLEAR MY RUNS ON THE BOARD", () => editWorld({ delRuns: [g.id] }, "BOARD RUN STATS CLEARED"), "warn", "SURE? CAN'T UNDO") : null));
   sec.append(h("div", { cls: "note", text: "Clearing the board's runs also zeroes your totals on the KILLS, WAVES, MULTI and STREAK boards for this game. Scores stay." }));
   return sec;
+}
+// share run stats only (no keys, scores lists or shop data): a small .json file
+// for the share sheet (Save to Files, AirDrop, Messages...), or a download
+async function shareRuns(list) {
+  const out = { arcadeRuns: 1, made: new Date().toISOString(), player: profile ? profile.name : lsGet("arcade.player") || "", games: {} };
+  for (const g of list) { const runs = runsFor(g); if (runs.length) out.games[g.id] = { title: g.title, runs }; }
+  const n = Object.values(out.games).reduce((a, x) => a + x.runs.length, 0);
+  if (!n) { toast("NO RUNS TO SHARE YET"); return; }
+  const name = "arcade-runs-" + (list.length === 1 ? list[0].id + "-" : "") + new Date().toISOString().slice(0, 10) + ".json";
+  const file = new File([JSON.stringify(out)], name, { type: "application/json" });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: "Arcade run stats" }); return; }
+  } catch (e) { if (e && e.name === "AbortError") return; }
+  const a = h("a", { href: URL.createObjectURL(file), download: name });
+  document.body.append(a); a.click(); a.remove();
+  toast(n + " RUNS SAVED TO DOWNLOADS");
 }
 function runDetail(r, word) {
   const box = h("div", { style: "border-left:3px solid #ffd23f;padding:4px 0 8px 10px;margin:2px 0 8px" });
@@ -706,10 +737,13 @@ function renderMe(main) {
   const player = lsGet("arcade.player") || "";
   // profile and world board switch
   const prof = section(["PROFILE", profile ? btn(boardBusy ? "LOADING" : "REFRESH", loadMine) : null]);
-  if (!profile) prof.append(h("div", { cls: "note", text: "This device has no profile yet" + (player ? " (initials " + player + ")" : "") + ". Make one in the arcade hub, then come back to manage your world board entries." }));
+  if (!profile) {
+    prof.append(h("div", { cls: "note", text: "This editor has no profile yet" + (player ? " (initials " + player + ")" : "") + ". Link it with your recovery code (in the hub: tap your avatar, then RECOVERY CODE) to see your runs, shop and world board entries from every device." }));
+    prof.append(h("div", { cls: "btns" }, btn("LINK WITH MY CODE", linkProfile, "go")));
+  }
   else {
     prof.append(h("div", { cls: "row" }, h("div", { cls: "grow" }, h("b", { text: profile.name }), h("div", { cls: "sub", text: myBoard && myBoard.id === profile.id ? "PLAYED ON " + (myBoard.days || 0) + " DAYS · STREAK " + (myBoard.streak || 0) : "" }))));
-    if (mineErr === "key") prof.append(h("div", { cls: "note", text: "The board doesn't accept this device's key. Link it again with your recovery code in the hub." }));
+    if (mineErr === "key") prof.append(h("div", { cls: "note", text: "The board doesn't accept this device's key. Link it again with your recovery code." }), h("div", { cls: "btns" }, btn("LINK WITH MY CODE", linkProfile, "go")));
     else if (mineErr === "offline") prof.append(h("div", { cls: "note", text: "Can't reach the world board right now. Local data below still works." }));
     else if (mineErr === "old") prof.append(h("div", { cls: "note", text: "The world board hasn't picked up the editor yet. Try again in a few minutes." }));
     if (mine) {
@@ -724,6 +758,10 @@ function renderMe(main) {
     }
   }
   main.append(prof);
+  const sh = section("SHARE RUN STATS");
+  sh.append(h("div", { cls: "note", text: "One small file with every game's run stats (this device's runs plus your other devices' from the board). No profile key, shop or scores. Send it to Claude to look at your balancing." }));
+  sh.append(h("div", { cls: "btns" }, btn("SHARE ALL GAMES' RUNS", () => shareRuns(games.filter(g => !g.unknown)), "go")));
+  main.append(sh);
   if (profile) main.append(statTotalsSection());
   if (mine && mine.giver) main.append(giftSection());
 

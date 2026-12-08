@@ -1746,6 +1746,13 @@ async function fetchMyBoard() {
   if (r.status !== 200 || !r.body || !r.body.id) return;
   myBoard = r.body; writeJSON("arcade.profile.board", myBoard);
   if (myBoard.name && myBoard.name !== profile.name) { profile.name = myBoard.name; saveProfile(); setPlayer(myBoard.name); }
+  // avatar and color: a change made here that hasn't reached the board goes up now; otherwise take the board's (set on another device)
+  if (profile.lookPend) {
+    const p2 = await pushProfile({ avatar: profile.avatar, color: profile.color });
+    if (p2.status === 200) { delete profile.lookPend; saveProfile(); myBoard.avatar = profile.avatar; myBoard.color = profile.color; }
+  } else if (Number.isInteger(myBoard.avatar) && Number.isInteger(myBoard.color) && (myBoard.avatar !== profile.avatar || myBoard.color !== profile.color)) {
+    profile.avatar = myBoard.avatar; profile.color = myBoard.color; saveProfile();
+  }
   // bring back unlocks earned on other devices (or before Safari cleared this one)
   for (const g of GAMES) {
     const remote = (myBoard.unlocks || {})[g.id];
@@ -1772,9 +1779,11 @@ async function renameProfile(name) {
 }
 function setLook(avatar, color) {
   if (!profile) return;
-  profile.avatar = avatar; profile.color = color; saveProfile();
+  profile.avatar = avatar; profile.color = color; profile.lookPend = 1; saveProfile();
   if (myBoard) { myBoard.avatar = avatar; myBoard.color = color; }
-  pushProfile({ avatar, color });          // offline: sent again with the next change
+  pushProfile({ avatar, color }).then(r => {   // offline: sent again at the next sync
+    if (r.status === 200 && profile && profile.avatar === avatar && profile.color === color) { delete profile.lookPend; saveProfile(); }
+  });
 }
 async function restoreProfile() {
   if (!LEADERBOARD_URL) return;
@@ -1915,6 +1924,7 @@ function drawProfile(p) {
 
   button(12, 230 + DH, 72, 18, "< BACK", "#cccccc", false);
   if (!viewing && ptab !== 2) button(92, 230 + DH, 136, 18, profile ? "PROFILE SETTINGS" : "MAKE PROFILE", accent, false);
+  if (!viewing && ptab === 2) button(92, 230 + DH, 136, 18, "SAVE EDITOR", "#cccccc", false);
 }
 
 // relic pedestals and the trophy shelf
@@ -2058,6 +2068,8 @@ function profileTap(q) {
     return;
   }
   if (!viewing && ptab !== 2 && inBox(q, 88, 226 + DH, 152, 30)) { openSettings(); return; }
+  // the editor opens inside this app, so it sees this device's saves (a separate Home Screen icon has its own empty storage)
+  if (!viewing && ptab === 2 && inBox(q, 88, 226 + DH, 152, 30)) { sfx.open(); location.href = "tools/save-editor.html"; return; }
   if (!viewing && inBox(q, 10, 11, 40, 38)) { openSettings(); return; }
   const tabs = pTabs(), tw = Math.floor((W - 24 - (tabs.length - 1) * 4) / tabs.length);
   if (q.y >= 50 && q.y < 64) { const i = Math.floor((q.x - 12) / (tw + 4)); if (i >= 0 && i < tabs.length) setPTab(i); return; }
