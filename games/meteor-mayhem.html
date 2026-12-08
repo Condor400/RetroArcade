@@ -2153,8 +2153,8 @@ function draw() {
     if (Math.floor(time * 2) % 2 === 0) text("TOUCH TO PLAY", W / 2, 100, p.hud, 2, "center");
     text("DRAG A FINGER TO POINT THE SHIP", W / 2, 122, "#cccccc", 1, "center");
     text("DRAG FARTHER TO THRUST", W / 2, 130, "#cccccc", 1, "center");
-    text("HOLD A FINGER DOWN TO FIRE", W / 2, 138, "#cccccc", 1, "center");
-    text("TAP A SECOND FINGER TO WARP", W / 2, 146, "#cccccc", 1, "center");
+    text("HOLD THE BUTTON TO FIRE", W / 2, 138, "#cccccc", 1, "center");
+    text("TAP A SECOND FINGER ON THE PAD TO WARP", W / 2, 146, "#cccccc", 1, "center");
     text("KEYS: ARROWS SPACE 1 2 AND DOWN TO WARP", W / 2, 154, "#cccccc", 1, "center");
     text("TOP SCORES", W / 2, 170, p.rockHi, 1, "center");
     for (let i = 0; i < 5; i++) {
@@ -2188,8 +2188,8 @@ function draw() {
 
 // ---------- input ----------
 // Touch: the first finger is a thumb stick anchored where it lands. Drag a
-// little to point the ship that way, drag farther to thrust. Holding the
-// finger down fires. A second finger tapping the touchpad warps. The ability
+// little to point the ship that way, drag farther to thrust. The
+// FIRE button fires. A second finger tapping the pad warps. The ability
 // slots on the touchpad (or keys 1 and 2) are read by the cabinet frame.
 function toggleMute() {
   muted = !muted;
@@ -2330,7 +2330,7 @@ requestAnimationFrame(frame);
 const CAB_DECK_MIN = 0.30;       // portrait: keep at least this share of the height for thumbs
 const CAB = {
   title: "METEOR MAYHEM",
-  pad: { fire: "FIRE", layouts: ["pad", "movefire", "firemove"], slots: 2 },   // touchpad layouts for the CONTROLS page (PAD_LAYOUTS), the first is the default; slots: ability slots
+  pad: { fire: "FIRE", layouts: ["movefire", "firemove"], slots: 2 },   // touchpad layouts for the CONTROLS page (PAD_LAYOUTS), the first is the default; slots: ability slots
   ability: i => slotInfo(i),      // 1 Nova Ring / Shard Rain, 2 Bump Field / Slow Field (see "abilities")
   useAbility: i => useSlot(i),
   seed: 55,
@@ -2369,6 +2369,13 @@ let padSet = (() => {
 })();
 let padLayoutCur = (() => { try { return localStorage.getItem(padLayoutKey()); } catch (e) { return null; } })();
 function padLayoutName() { const l = padLayoutList(); return l.includes(padLayoutCur) ? padLayoutCur : l[0]; }
+// a saved layout this game no longer offers (e.g. ONE PAD in a PAD + BUTTON game) becomes the default
+if (padLayoutCur && !padLayoutList().includes(padLayoutCur)) {
+  padLayoutCur = padLayoutList()[0];
+  try { localStorage.setItem(padLayoutKey(), padLayoutCur); } catch (e) {}
+}
+// a PAD + BUTTON layout gives the pad about 2/3 of the controller and the button side 1/3
+const PAD_MOVE_SHARE = 2 / 3;
 const padHalves = () => PAD_LAYOUTS[padLayoutName()].halves;
 function padSensStep() { const i = padSet.sens; return Number.isInteger(i) && i >= 0 && i < PAD_SENS.length ? i : PAD_SENS_DEFAULT; }
 const cabSens = () => PAD_SENS[padSensStep()];
@@ -2642,13 +2649,21 @@ function cabDraw() {
   if (!G.land) {
     const py = Math.ceil((G.y + G.gh + G.bez) / u) + 4;
     whole = { x: scrL, y: py, w: scrR - scrL, h: bottom - py };
-    const hw = Math.floor(whole.w / 2);
+    const hw = halves[0] === "fire" ? Math.round(whole.w * (1 - PAD_MOVE_SHARE))
+      : halves[1] === "fire" ? Math.round(whole.w * PAD_MOVE_SHARE) : Math.floor(whole.w / 2);
     rects = [{ x: whole.x, y: py, w: hw, h: whole.h }, { x: whole.x + hw, y: py, w: whole.w - hw, h: whole.h }];
   } else {
     const sw = scrR - scrL;
     const lx = Math.max(left, scrL - 4 - sw), rx = scrR + 4;
     rects = [{ x: lx, y: top, w: scrL - 4 - lx, h: bottom - top }, { x: rx, y: top, w: Math.min(right - rx, sw), h: bottom - top }];
     whole = rects[1];
+    // the button side is half as wide as the pad side (2/3 : 1/3), kept at the outer edge under the thumb
+    const fi = halves.indexOf("fire");
+    if (fi >= 0 && halves[1 - fi] !== "fire") {
+      const r = rects[fi], bw = Math.max(16, Math.min(r.w, Math.round(rects[1 - fi].w * (1 - PAD_MOVE_SHARE) / PAD_MOVE_SHARE)));
+      if (fi === 1) r.x += r.w - bw;
+      r.w = bw;
+    }
   }
   const hasPad = !cabTall && rects.every(r => r.w > 16 && r.h > 16);   // How to Play covers the pad while it is open
   cabJoined = !G.land && halves[0] !== "fire" && halves[1] !== "fire";   // two touch halves read as one pad
@@ -2851,8 +2866,8 @@ const MENU = {
       "#CONTROLS",
       "Put a finger down on the touchpad and drag a little: your ship turns to point the way you dragged.",
       "Drag farther to fire the engine. Lift your finger to coast.",
-      "Holding a finger down keeps firing. Tap a second finger to warp to the safest spot nearby (every 4 seconds).",
-      "The two small slots at the top of the touchpad are your abilities: 1 NOVA RING and 2 BUMP FIELD. Tap one to use it.",
+      "Hold the FIRE button beside the pad to keep firing. Tap a second finger on the pad to warp to the safest spot nearby (every 4 seconds).",
+      "The two small slots above the FIRE button are your abilities: 1 NOVA RING and 2 BUMP FIELD. Tap one to use it.",
       "Keyboard: left and right turn, up thrusts, Space fires, 1 and 2 use the abilities, down or Shift warps, P pauses, Esc opens this menu, M mutes.",
       "#EARN YOUR POWER",
       "Clear a wave without losing a ship to raise your weapon RANK (up to 3, bottom left). Losing a ship drops one rank.",
@@ -3429,7 +3444,7 @@ function setTap(q) {
 // ----- CONTROLS: the touchpad's layout (this game) and drag sensitivity (every game) -----
 function padPageLayout() {      // every button, in logical px
   const out = [], list = padLayoutList();
-  const cols = 3, bw = Math.floor((SUB.w - 16 - (cols - 1) * 4) / cols), bh = 46;
+  const cols = Math.min(3, list.length), bw = Math.floor((SUB.w - 16 - (cols - 1) * 4) / cols), bh = 46;
   let y = SUB.y + 32;
   list.forEach((k, i) => out.push({ kind: "layout", o: k, x: SUB.x + 8 + (i % cols) * (bw + 4), y: y + Math.floor(i / cols) * (bh + 4), w: bw, h: bh }));
   y += Math.ceil(list.length / cols) * (bh + 4) + 20;
@@ -3450,7 +3465,7 @@ function drawPadPage(col) {
   const cur = padLayoutName(), step = padSensStep();
   let lastKind = null;
   for (const b of padPageLayout()) {
-    if (b.kind !== lastKind) { lastKind = b.kind; mText(b.kind === "layout" ? "TOUCHPAD LAYOUT" : "DRAG SENSITIVITY", SUB.x + 8, b.y - 10, col, 1); }
+    if (b.kind !== lastKind) { lastKind = b.kind; mText(b.kind === "layout" ? (padLayoutList().includes("pad") ? "TOUCHPAD LAYOUT" : "PAD AND BUTTON SIDES") : "DRAG SENSITIVITY", SUB.x + 8, b.y - 10, col, 1); }
     const on = b.kind === "layout" ? b.o === cur : b.o === step;
     hapAdd(b.x, b.y, b.w, b.h);
     mBox(b.x, b.y, b.w, b.h, on ? "#ffffff" : "#555555", "#000000");
@@ -3468,15 +3483,18 @@ function drawPadPage(col) {
       padMiniIcon(kind === "fire" ? CAB_FIRE_ICON : CAB_ICON, Math.round(x + (w - 13) / 2), py + (n ? 9 : 6), on ? col : "#888888");
     };
     if (halves[0] !== "fire" && halves[1] !== "fire") slab(px, pw, halves[0]);
-    else { const hw = Math.floor((pw - 2) / 2); slab(px, hw, halves[0]); slab(px + hw + 2, pw - hw - 2, halves[1]); }
+    else {
+      const hw = Math.round((pw - 2) * (halves[0] === "fire" ? 1 - PAD_MOVE_SHARE : PAD_MOVE_SHARE));
+      slab(px, hw, halves[0]); slab(px + hw + 2, pw - hw - 2, halves[1]);
+    }
     mText(PAD_LAYOUTS[b.o].name, b.x + b.w / 2, b.y + b.h - 10, on ? "#ffffff" : "#aaaaaa", 1, "center");
   }
   const sens = padPageLayout().filter(b => b.kind === "sens"), sy = sens[0].y + sens[0].h + 4;
   mText("SLOW", sens[0].x, sy, "#888888", 1);
   mText("FAST", sens[sens.length - 1].x + sens[sens.length - 1].w, sy, "#888888", 1, "right");
   const tips = { pad: CAB.pad && CAB.pad.fire ? "DRAG ON THE PAD TO MOVE. A HELD FINGER ALSO " + CAB.pad.fire + (/[SH]$/.test(CAB.pad.fire) ? "ES." : "S.") : "DRAG OR SWIPE ON THE PAD TO MOVE.",
-    movefire: "DRAG ON THE LEFT HALF. HOLD THE BUTTON ON THE RIGHT TO " + ((CAB.pad && CAB.pad.fire) || "FIRE") + ".",
-    firemove: "DRAG ON THE RIGHT HALF. HOLD THE BUTTON ON THE LEFT TO " + ((CAB.pad && CAB.pad.fire) || "FIRE") + "." };
+    movefire: "DRAG ON THE PAD ON THE LEFT. HOLD THE BUTTON ON THE RIGHT TO " + ((CAB.pad && CAB.pad.fire) || "FIRE") + ".",
+    firemove: "DRAG ON THE PAD ON THE RIGHT. HOLD THE BUTTON ON THE LEFT TO " + ((CAB.pad && CAB.pad.fire) || "FIRE") + "." };
   const slotTip = cabSlotCount() && padHalves().includes("fire") ? " THE SMALL SLOTS ABOVE IT HOLD SPECIALS (KEYS 1-" + cabSlotCount() + ")." : "";
   const tip = cabWrap([(tips[cur] || "") + slotTip], 52);
   tip.forEach((l, i) => mText(l, W / 2, sy + 18 + i * 8, "#ffffff", 1, "center"));
