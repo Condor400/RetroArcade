@@ -97,9 +97,9 @@ const ANCHOR_SECS = 4, ANCHOR_RECHARGE = 30, ANCHOR_SLOW = 0.3;   // every meteo
 // weapon rank: +1 for each wave cleared without losing a ship, -1 for each ship lost
 const RANK_MAX = 3;
 const RANK_SHOT_MAX = [SHOT_MAX, 6, 6, 6];    // shots (volleys) on screen at rank 0-3
-const RANK_RANGE = [1, 1.25, 1.25, 1.25];     // shot range multiplier
-const RANK_FIRE_GAP = [FIRE_GAP, FIRE_GAP, FIRE_GAP, 0.11];
-const TWIN_RANK = 2, PIERCE_RANK = 3;         // twin shots from rank 2; shots go through small meteors at rank 3
+const RANK_FIRE_GAP = [FIRE_GAP, FIRE_GAP, 0.12, 0.11];   // seconds between shots at rank 0-3
+const PIERCE_RANK = 3;                        // from rank 3 your shots go through small meteors
+// (Connor, 2026-12-08: no range upgrades and no twin shots; shot range is always SHOT_LIFE)
 // orbiters: drones that circle your ship, fire at nearby pieces and take one hit for you
 const MAX_ORBITERS = 2;                       // one is earned on every 2nd clean wave in a row
 const ORBIT_R = 14, ORBIT_SPIN = 2.2;         // circle radius (px) and turn speed (rad/s)
@@ -654,7 +654,6 @@ const PROG = {
   tracks: [
     { id: "life",  name: "SPARE HULL",    desc: "A PERMANENT 3RD SPARE SHIP",  max: 1, life: true, icon: "heart" },
     { id: "coil",  name: "HOT COILS",     desc: "-4% TIME BETWEEN SHOTS",      max: 5, icon: "gap" },
-    { id: "barrel",name: "LONG BARREL",   desc: "+6% SHOT RANGE",              max: 5, icon: "bolt" },
     { id: "core",  name: "NOVA CORE",     desc: "SLOT 1: 5 FEWER BREAKS",      max: 5, icon: "nova" },
     { id: "batt",  name: "FIELD BATTERY", desc: "SLOT 2: RECHARGE -2 S",       max: 5, icon: "shield" },
     { id: "bay",   name: "ORBITER BAY",   desc: "ORBITERS +8% FIRE. 3+: START", max: 5, icon: "orbit" },
@@ -675,7 +674,6 @@ const PROG = {
     { id: "rapid",  name: "RAPID COIL",   lines: ["FIRE 8%", "FASTER"],            max: 3, rar: 0, icon: "gap" },
     { id: "barrel", name: "EXTRA BARREL", lines: ["+2 SHOTS", "ON SCREEN"],        max: 2, rar: 0, icon: "plus" },
     { id: "spread", name: "SPREAD SHOT",  lines: ["+2 ANGLED", "SIDE SHOTS"],      max: 2, rar: 1, icon: "split" },
-    { id: "long",   name: "LONG SHOT",    lines: ["+15% SHOT", "RANGE"],           max: 2, rar: 0, icon: "bolt" },
     { id: "novac",  name: "NOVA CHARGE",  lines: ["+1 SLOT 1 CHARGE", "HOLD 1 MORE"], max: 2, rar: 1, icon: "nova", take: () => { s1Charges = Math.min(s1Max(), s1Charges + 1); } },
     { id: "orbiter",name: "ORBITER",      lines: ["+1 ORBITER", "NOW"],            max: 2, rar: 0, icon: "orbit", take: () => addOrbiter(), ok: () => orbiters.length < MAX_ORBITERS },
     { id: "gemluck",name: "GEM LUCK",     lines: ["MORE GEMS,", "+75 EACH"],       max: 2, rar: 0, icon: "gem" },
@@ -1304,6 +1302,18 @@ Object.assign(PR_ICONS, {
   anchor: ["...#...", "..#w#..", "...#...", "#######", "...#...", "#..#..#", ".#####."],
 });
 
+// Long Barrel (shot range) was taken out of the shop on 2026-12-08: give back what it cost, once per device
+(function refundLongBarrel() {
+  try {
+    if (localStorage.getItem("arcade." + GAME_ID + ".refund.barrel")) return;
+    const s = JSON.parse(localStorage.getItem(PR_SHOP_KEY) || "{}"), n = clamp((s && s.r && s.r.barrel) | 0, 0, 5);
+    localStorage.setItem("arcade." + GAME_ID + ".refund.barrel", "1");
+    if (!n) return;
+    for (let k = 0; k < n; k++) prBankN += PR_COST[k];
+    prSave();
+  } catch (e) {}
+})();
+
 // ---------- game state ----------
 let state = "title", paused = false, time = 0;
 let score = 0, lives = START_LIVES, wave = 1, nextLife = EXTRA_LIFE_EVERY;
@@ -1328,7 +1338,6 @@ let breakTimes = [], gemsGot = 0;
 const pal = () => PALETTES[(wave - 1) % PALETTES.length];
 // what weapon rank, the shop, charms and boons add (see "RPG progress")
 const fireGap = () => Math.max(0.09, RANK_FIRE_GAP[rank] * Math.pow(0.96, tr("coil")) * Math.pow(0.92, bl("rapid")));
-const shotLife = () => SHOT_LIFE * RANK_RANGE[rank] * (1 + 0.06 * tr("barrel") + 0.15 * bl("long"));
 const shotMax = () => RANK_SHOT_MAX[rank] + 2 * bl("barrel");
 const s1Need = () => NOVA_BREAKS - 5 * tr("core");
 const s1Max = () => SLOT1_MAX + bl("novac");
@@ -1408,19 +1417,19 @@ function updateShip(dt) {
   fireTimer -= dt;
   if (((ptr && ptr.fire) || cabFireHeld() || keys.Space) && fireTimer <= 0) fire();
 }
-// one volley: 1 shot (2 side by side from rank 2), plus a pair of angled side shots per Spread Shot level
+// one volley: 1 shot, plus a pair of angled side shots per Spread Shot level
 function fire() {
-  const s = ship, twin = rank >= TWIN_RANK, spread = bl("spread");
-  const size = (twin ? 2 : 1) + 2 * spread;
+  const s = ship, spread = bl("spread");
+  const size = 1 + 2 * spread;
   if (shots.filter(x => !x.o).length + size > shotMax() * size) return;
   fireTimer = fireGap();
-  const life = shotLife();
+  const life = SHOT_LIFE;
   const add = (da, side) => {
     const a = s.a + da, px = Math.cos(s.a) * side, py = Math.sin(s.a) * side;
     shots.push({ x: wrapX(s.x + Math.sin(a) * 6 + px), y: wrapY(s.y - Math.cos(a) * 6 + py),
       vx: s.vx + Math.sin(a) * SHOT_SPEED, vy: s.vy - Math.cos(a) * SHOT_SPEED, life });
   };
-  if (twin) { add(0, -2); add(0, 2); } else add(0, 0);
+  add(0, 0);
   for (let k = 1; k <= spread; k++) { add(0.21 * k, 0); add(-0.21 * k, 0); }
   sfx.shoot();
 }
@@ -2885,7 +2894,7 @@ const MENU = {
       "Keyboard: left and right turn, up thrusts, Space fires, 1 and 2 use the abilities, down or Shift warps, P pauses, Esc opens this menu, M mutes.",
       "#EARN YOUR POWER",
       "Clear a wave without losing a ship to raise your weapon RANK (up to 3, bottom left). Losing a ship drops one rank.",
-      "RANK 1: longer range and 6 shots at a time. RANK 2: twin shots. RANK 3: faster fire, and your shots go through small meteors.",
+      "RANK 1: 6 shots at a time. RANK 2: faster fire. RANK 3: faster still, and your shots go through small meteors.",
       "Every 2nd clean wave in a row also brings an ORBITER, up to 2.",
       "#TIPS",
       "Your ship drifts after you let go. Short bursts of thrust are easier to control.",
