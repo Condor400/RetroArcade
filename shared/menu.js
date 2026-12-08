@@ -14,7 +14,7 @@ const MENU_ITEMS = ["RESUME", "BACK TO ARCADE", "ACHIEVEMENTS", "LEADERBOARDS", 
 for (const [k, v] of Object.entries({ ",": "000000000010100", "(": "001010010010001", ")": "100010010010100",
   "?": "111001010000010", "<": "001010100010001", ">": "100010001010100", "%": "101001010100101" })) if (!FONT[k]) FONT[k] = v;   // a few extra glyphs for menu text
 const mnuC = document.createElement("canvas");
-mnuC.width = W; mnuC.height = H;
+mnuC.width = W; mnuC.height = cvs.height;          // a game with CAB.grow has a taller screen than H
 mnuC.style.cssText = "position:fixed;z-index:3;pointer-events:none;image-rendering:pixelated;image-rendering:crisp-edges";
 document.body.appendChild(mnuC);
 const mg = mnuC.getContext("2d");
@@ -39,7 +39,12 @@ hapLayer.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;z-index:4
 document.body.appendChild(hapLayer);
 const hapPool = [];
 let hapRects = [], hapFingers = 0, hapHoldUntil = 0, hapLast = "";
-const hapAdd = (x, y, w, h) => { hapRects.push([x, y, w, h]); };      // logical px on the game screen
+let menuOY = 0;                                    // menu pages sit this far down a taller (CAB.grow) screen
+// the height the menu pages are drawn for (a CAB.grow game's H is its taller screen)
+const menuBaseH = () => (typeof CAB !== "undefined" && CAB.grow && CAB.grow.h) || H;
+// pages sit in the middle of a taller screen; the main menu stays under its button, How to Play fills it
+const menuPageOY = () => mnu.view === "howto" || mnu.view === "main" ? 0 : Math.max(0, Math.floor((cvs.height - menuBaseH()) / 2));
+const hapAdd = (x, y, w, h) => { hapRects.push([x, y + menuOY, w, h]); };      // logical px on the game screen
 function hapSwitch() {
   const sw = document.createElement("input");
   sw.type = "checkbox"; sw.setAttribute("switch", ""); sw.tabIndex = -1;
@@ -205,17 +210,17 @@ function menuTallExt() {
   const G = cabGeo;
   if (!mnu.open || mnu.view !== "howto" || !G || G.land) return 0;
   const css = G.vh - G.sB - 6 - G.bez - G.y - G.gh;
-  const ext = Math.floor(css * H / G.gh);
+  const ext = Math.floor(css * cvs.height / G.gh);
   return ext >= 16 ? ext : 0;
 }
 function menuSetTall() {
-  const ext = menuTallExt(), key = ext + "/" + (cabGeo ? cabGeo.gh : 0);
+  const ext = menuTallExt(), key = ext + "/" + (cabGeo ? cabGeo.gh : 0) + "/" + cvs.height;
   if (key === menuExtKey) return;
   menuExtKey = key;
-  if (ext !== menuExt) { menuExt = ext; menuPageCache = null; }
-  MH = H + ext; HT.h = HT_H + ext;
+  menuExt = ext; menuPageCache = null;
+  MH = cvs.height + ext; HT.h = HT_H + (cvs.height - menuBaseH()) + ext;
   mnuC.height = MH; mg.imageSmoothingEnabled = false;
-  cabTall = ext && cabGeo ? Math.round(ext * cabGeo.gh / H) : 0;
+  cabTall = ext && cabGeo ? Math.round(ext * cabGeo.gh / cvs.height) : 0;
   menuLastPos = "";
   cabDraw();
 }
@@ -634,8 +639,10 @@ function menuFrameLoop(now) {
     mg.fillStyle = "#000000"; mg.fillRect(0, 0, 10, 8);
     menuIcon(1, 1, col);
   } else {
-    if (mnu.view !== "howto") { mg.fillStyle = "rgba(0,0,0,0.6)"; mg.fillRect(0, 0, W, H); }
+    if (mnu.view !== "howto") { mg.fillStyle = "rgba(0,0,0,0.6)"; mg.fillRect(0, 0, W, MH); }
     if (mnu.view !== "howto") { mg.fillStyle = "#000000"; mg.fillRect(0, 0, 10, 8); menuIcon(1, 1, "#ffffff"); }
+    menuOY = menuPageOY();
+    mg.save(); mg.translate(0, menuOY);
     if (mnu.view === "main") drawMain(col);
     else if (mnu.view === "ach") drawAchPage(col);
     else if (mnu.view === "board") drawBoardPage(col);
@@ -643,13 +650,14 @@ function menuFrameLoop(now) {
     else if (mnu.view === "pad") drawPadPage(col);
     else if (mnu.view === "howto") drawHowTo(col);
     else if (mnu.view === "resume" && mnu.save) drawResume(col);
+    mg.restore(); menuOY = 0;
   }
   hapSync();
   requestAnimationFrame(menuFrameLoop);
 }
 function menuXY(e) {
   const r = cvs.getBoundingClientRect();
-  return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height };
+  return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * cvs.height / r.height };
 }
 function menuTap(q) {
   const v = mnu.view;
@@ -690,7 +698,7 @@ window.addEventListener("pointerdown", e => {
   }
   e.stopImmediatePropagation();
   mnu.swipe = mnu.view === "howto" ? { id: e.pointerId, x: e.clientX, y: e.clientY, q } : null;
-  if (mnu.view !== "howto") menuTap(q);
+  if (mnu.view !== "howto") menuTap({ x: q.x, y: q.y - menuPageOY() });
 }, { capture: true, passive: false });
 window.addEventListener("pointerup", e => {
   if (!mnu.open || !mnu.swipe || mnu.swipe.id !== e.pointerId) return;

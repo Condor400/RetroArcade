@@ -174,12 +174,22 @@ function cabLayout() {
   const land = vw > vh * 1.05;
   const bez = Math.round(clamp(Math.min(vw, vh) * 0.022, 6, 20));
   const pad = 6;
+  // CAB.grow = { h: base height, share, set(h) }: the pixels keep the size the base
+  // screen would get, and in portrait the screen grows taller to fill "share" of
+  // the height (the touchpad gets the rest). The game resizes its field in set(h).
+  const grow = CAB.grow && typeof CAB.grow.set === "function" ? CAB.grow : null;
+  const bh0 = grow ? grow.h : H;
   let s;
-  if (land) s = Math.min(aw * 0.62 / W, (ah - 2 * bez - 2 * pad) / H);
-  else s = Math.min((aw - 2 * bez - 2 * pad) / W, (ah * (1 - CAB_DECK_MIN) - 2 * bez - pad) / H);
+  if (land) s = Math.min(aw * 0.62 / W, (ah - 2 * bez - 2 * pad) / bh0);
+  else s = Math.min((aw - 2 * bez - 2 * pad) / W, (ah * (1 - CAB_DECK_MIN) - 2 * bez - pad) / bh0);
   s = Math.max(s, 0.5);
   if (s >= 2) s = Math.floor(s * 4) / 4;
-  const gw = Math.round(W * s), gh = Math.round(H * s);
+  if (grow) {
+    let fh = land ? bh0 : Math.floor((ah * (grow.share || 0.75) - 2 * bez - pad) / s);
+    fh = clamp(fh, bh0, grow.max || bh0 * 2);
+    if (fh !== cvs.height) { try { grow.set(fh); } catch (e) {} }
+  }
+  const gw = Math.round(cvs.width * s), gh = Math.round(cvs.height * s);
   const x = Math.round(sL + (aw - gw) / 2);
   const y = land ? Math.round(sT + (ah - gh) / 2) : Math.round(sT + pad + bez);
   cvs.style.left = x + "px"; cvs.style.top = y + "px";
