@@ -17,10 +17,10 @@ _shelved/             games taken offline for now (GitHub Pages doesn't serve fo
   burrow-bound.html   Burrow Bound (Frogger-style)
   turf-thunder.html   Turf Thunder (football)
 tools/
+  check.js            headless check of every game, the hub and the save editor (runs on every pull request)
   sync-guides.js      copies each game's HOW TO PLAY pages and sprites into the hub
   save-editor.html    edit or erase your own scores, achievements, shop data and world board entries; send gifts
                       (open tools/save-editor.html directly; Connor keeps it as its own Home Screen app)
-scriptable/           Scriptable launcher that opens the hub on iPhone/iPad
 server/               the shared world high-score board (Cloudflare Worker + D1)
   leaderboard-worker.js
   SETUP.md            step-by-step setup from an iPhone or iPad
@@ -32,12 +32,6 @@ With GitHub Pages turned on (Settings → Pages → Deploy from a branch → mai
 `https://condor400.github.io/RetroArcade/games/<game>.html`.
 Open one in Safari and use Add to Home Screen to play it full-screen.
 
-## Playing in Scriptable
-
-Copy `index.html` and the `games` folder into iCloud Drive › Scriptable › RetroArcade, then run
-`scriptable/Retro Arcade Launcher.js`. Each game's back arrow (top-left on its title and game-over
-screens) returns to the hub.
-
 ## Adding a game
 
 Put the file in `games/`, then add one entry to the `GAMES` list near the top of `index.html`
@@ -46,6 +40,8 @@ HOW TO PLAY menu pages (text and character cards with their sprites) from the `G
 `index.html`; refresh it with `node tools/sync-guides.js` whenever a game's pages or sprites change. Games save their top 5 scores
 in localStorage under `arcade.<game-id>.scores`, which the hub reads.
 Also add the game's id to `GAMES` in `server/leaderboard-worker.js` so the world board accepts it.
+Then run `node tools/check.js`: it plays every game headlessly and checks the game, hub and Worker lists agree.
+GitHub runs the same check on every pull request.
 
 ## World board
 
