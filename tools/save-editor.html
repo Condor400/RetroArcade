@@ -189,6 +189,7 @@ async function fetchText(path) {
   try { const r = await fetch(path, { cache: "no-store" }); return r.ok ? await r.text() : null; } catch (e) { return null; }
 }
 
+// ==== shared/shop-sync.js: the same in every file that has it. Edit shared/shop-sync.js, then run: node tools/sync-shared.js ====
 // ---------- synced shop progress (same block in the RPG games, the hub and the save editor) ----------
 // Shop progress (currency, upgrades, charms, loadout, rank XP) follows the profile to
 // every linked device through the world board (POST /progress). Merge rule:
@@ -361,6 +362,7 @@ function psApply(id, opts, rec, RK, cur, st, patch) {
   if (opts.reload) { psApplying = true; try { opts.reload(); } catch (e) {} psApplying = false; }
   return true;
 }
+// ==== end of shared/shop-sync.js ====
 // the editor's own hooks: on open take the board's copy of each shop; an edit here
 // overwrites the copy on every device (reset), a second after the last change
 const psPushT = {};

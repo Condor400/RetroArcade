@@ -1475,6 +1475,7 @@ async function ensureProfile() {
     say("PROFILE MADE! SAVE YOUR RECOVERY CODE", 4);
   } else if (r.status === 409) profileIssue = "taken";
 }
+// ==== shared/shop-sync.js: the same in every file that has it. Edit shared/shop-sync.js, then run: node tools/sync-shared.js ====
 // ---------- synced shop progress (same block in the RPG games, the hub and the save editor) ----------
 // Shop progress (currency, upgrades, charms, loadout, rank XP) follows the profile to
 // every linked device through the world board (POST /progress). Merge rule:
@@ -1647,6 +1648,7 @@ function psApply(id, opts, rec, RK, cur, st, patch) {
   if (opts.reload) { psApplying = true; try { opts.reload(); } catch (e) {} psApplying = false; }
   return true;
 }
+// ==== end of shared/shop-sync.js ====
 
 // Gifts sent from the save editor (tools/save-editor.html) wait on the board until this
 // hub adds them to the game's saves. arcade.gifts.done remembers what was already added,

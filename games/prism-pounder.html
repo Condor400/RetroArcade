@@ -259,6 +259,7 @@ function saveScore(s) {
   try { localStorage.setItem(SCORE_KEY, JSON.stringify(scores)); } catch (e) {}
 }
 
+// ==== shared/world-board.js: the same in every file that has it. Edit shared/world-board.js, then run: node tools/sync-shared.js ====
 // ---------- shared world board ----------
 // Each finished game goes into an outbox in localStorage. At game over this
 // game posts it to the shared board right away and saves a copy of the top 10,
@@ -411,6 +412,7 @@ function statsEnd(finalScore) {
     wt: r.wt.map(x => x[1]).slice(0, 80), p: r.p.slice(0, 40), lo: r.lo };
   return runSummary;
 }
+// ==== end of shared/world-board.js ====
 
 // ---------- achievements ----------
 // The same block is in every game; only ACHIEVEMENTS changes. Unlocks are kept in
@@ -680,6 +682,7 @@ function prSave() {
 }
 prLoad();
 
+// ==== shared/shop-sync.js: the same in every file that has it. Edit shared/shop-sync.js, then run: node tools/sync-shared.js ====
 // ---------- synced shop progress (same block in the RPG games, the hub and the save editor) ----------
 // Shop progress (currency, upgrades, charms, loadout, rank XP) follows the profile to
 // every linked device through the world board (POST /progress). Merge rule:
@@ -852,6 +855,7 @@ function psApply(id, opts, rec, RK, cur, st, patch) {
   if (opts.reload) { psApplying = true; try { opts.reload(); } catch (e) {} psApplying = false; }
   return true;
 }
+// ==== end of shared/shop-sync.js ====
 // this game's hooks: pull on load, when the shop opens and when the app comes back; push after saves
 const psOpts = () => ({ flush: prSave, reload: prLoad,
   cost: { L: Object.fromEntries(PROG.tracks.map(t => [t.id, t.cost || (t.life ? PR_LIFE_COST : PR_COST)])), C: Object.fromEntries(PROG.charms.map(c => [c.id, c.cost])) },
@@ -2018,6 +2022,7 @@ const CAB = {
   seed: 44,
   colors: () => { const p = pal(); return { a: p.wallHi, b: p.t4, c: p.t1 }; },
 };
+// ==== shared/cabinet.js: the same in every file that has it. Edit shared/cabinet.js, then run: node tools/sync-shared.js ====
 try { localStorage.removeItem("arcade.layout"); } catch (e) {}   // the old fold switch's setting
 // shared cabinet settings, picked on the game menu's SETTINGS page and kept in
 // arcade.cabinet for every game: trim colour (auto = the wave palette), bezel, backdrop
@@ -2481,6 +2486,7 @@ function cabDeckFree(g, btns, ix, iy, iw, ih, u, col) {
 setInterval(() => { if (!document.hidden) cabDraw(); }, 500);
 window.addEventListener("orientationchange", () => setTimeout(cabLayout, 120));
 resize();
+// ==== end of shared/cabinet.js ====
 // ---------- game menu (same block in every game; only MENU changes) ----------
 // MENU: this game's part of the menu (see the notes below)
 const MENU = {
@@ -2599,6 +2605,7 @@ function menuPadArt() {
   });
 }
 
+// ==== shared/menu.js: the same in every file that has it. Edit shared/menu.js, then run: node tools/sync-shared.js ====
 // The menu behind the button at the top left (Escape on a keyboard). Opening it
 // pauses the game; it is a small panel, not a full page. BACK TO ARCADE saves a
 // game in progress in arcade.<game-id>.save, and the next time the game opens it
@@ -3324,6 +3331,7 @@ window.addEventListener("keydown", e => {
 mnu.save = menuReadSave();
 if (mnu.save) menuOpen("resume");
 requestAnimationFrame(menuFrameLoop);
+// ==== end of shared/menu.js ====
 </script>
 </body>
 </html>

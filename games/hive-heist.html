@@ -278,6 +278,7 @@ function saveScore(s) {
   try { localStorage.setItem(SCORE_KEY, JSON.stringify(scores)); } catch (e) {}
 }
 
+// ==== shared/world-board.js: the same in every file that has it. Edit shared/world-board.js, then run: node tools/sync-shared.js ====
 // ---------- shared world board ----------
 // Each finished game goes into an outbox in localStorage. At game over this
 // game posts it to the shared board right away and saves a copy of the top 10,
@@ -430,6 +431,7 @@ function statsEnd(finalScore) {
     wt: r.wt.map(x => x[1]).slice(0, 80), p: r.p.slice(0, 40), lo: r.lo };
   return runSummary;
 }
+// ==== end of shared/world-board.js ====
 
 // ---------- achievements ----------
 // The same block is in every game; only ACHIEVEMENTS changes. Unlocks are kept in
@@ -1205,6 +1207,7 @@ const CAB = {
   seed: 22,
   colors: () => { const p = pal(); return { a: p.edge, b: p.h[1], c: p.bee }; },
 };
+// ==== shared/cabinet.js: the same in every file that has it. Edit shared/cabinet.js, then run: node tools/sync-shared.js ====
 try { localStorage.removeItem("arcade.layout"); } catch (e) {}   // the old fold switch's setting
 // shared cabinet settings, picked on the game menu's SETTINGS page and kept in
 // arcade.cabinet for every game: trim colour (auto = the wave palette), bezel, backdrop
@@ -1668,6 +1671,7 @@ function cabDeckFree(g, btns, ix, iy, iw, ih, u, col) {
 setInterval(() => { if (!document.hidden) cabDraw(); }, 500);
 window.addEventListener("orientationchange", () => setTimeout(cabLayout, 120));
 resize();
+// ==== end of shared/cabinet.js ====
 // ---------- game menu (same block in every game; only MENU changes) ----------
 // MENU: this game's part of the menu (see the notes below)
 const MENU = {
@@ -1722,6 +1726,7 @@ const MENU = {
 };
 function menuDot() { const c = document.createElement("canvas"); c.width = c.height = 4; const g = c.getContext("2d"); g.fillStyle = pal().dot; g.fillRect(1, 1, 2, 2); return c; }
 
+// ==== shared/menu.js: the same in every file that has it. Edit shared/menu.js, then run: node tools/sync-shared.js ====
 // The menu behind the button at the top left (Escape on a keyboard). Opening it
 // pauses the game; it is a small panel, not a full page. BACK TO ARCADE saves a
 // game in progress in arcade.<game-id>.save, and the next time the game opens it
@@ -2349,6 +2354,7 @@ function menuFrameLoop(now) {
   hapRects = [];
   if (!mnu.open) { hapAdd(0, -6, 22, 16); hapAdd(W - 20, -6, 20, 16); }          // menu button, speaker
   else if (mnu.view !== "howto") hapAdd(0, -6, 22, 16);
+  if (!mnu.open && typeof gameHapRects === "function") for (const b of gameHapRects()) hapAdd(b.x, b.y, b.w, b.h);   // the game's own canvas buttons
   const col = menuHud();
   if (!mnu.open) {
     mg.fillStyle = "#000000"; mg.fillRect(0, 0, 10, 8);
@@ -2446,6 +2452,7 @@ window.addEventListener("keydown", e => {
 mnu.save = menuReadSave();
 if (mnu.save) menuOpen("resume");
 requestAnimationFrame(menuFrameLoop);
+// ==== end of shared/menu.js ====
 </script>
 </body>
 </html>
