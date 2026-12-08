@@ -3436,7 +3436,7 @@ function setTap(q) {
   const b = setLayout().find(b => inR(q, b.x, b.y, b.w, b.h));
   if (!b) return;
   const cur = cabSettings();
-  cur[b.row.key] = b.o;
+  cur[b.row.key] = b.o; cur.t = Date.now();      // t: the hub shares the newest look with your other devices
   try { localStorage.setItem(CAB_SET_KEY, JSON.stringify(cur)); } catch (e) {}
   menuBeep(1046);
   cabKey = ""; cabDraw();

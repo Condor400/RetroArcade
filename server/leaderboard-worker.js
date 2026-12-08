@@ -198,6 +198,8 @@ async function ensureSchema(db) {
   try { await db.prepare("ALTER TABLE scores ADD COLUMN pid TEXT").run(); } catch (e) {}
   // hidden = 1: the player's scores are kept but left off the boards and out of relics
   try { await db.prepare("ALTER TABLE players ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0").run(); } catch (e) {}
+  // cab = the cabinet look (trim, bezel, backdrop) shared by the player's devices, as JSON with its change time t
+  try { await db.prepare("ALTER TABLE players ADD COLUMN cab TEXT").run(); } catch (e) {}
   // run-stat totals for the stat boards
   for (const c of Object.keys(STAT_BOARDS))
     try { await db.prepare(`ALTER TABLE stats ADD COLUMN ${c} INTEGER NOT NULL DEFAULT 0`).run(); } catch (e) {}
@@ -510,6 +512,14 @@ async function restore(req, env) {
   return json(req, 200, { id: p.id, key, name: p.name, avatar: p.avatar, color: p.color });
 }
 
+function cleanCab(o) {
+  if (!o || typeof o !== "object" || Array.isArray(o)) return null;
+  const out = { t: Math.round(Number(o.t)) };
+  if (!Number.isFinite(out.t) || out.t <= 0) return null;
+  for (const k of ["trim", "bezel", "back"]) if (typeof o[k] === "string" && /^[a-z0-9-]{1,16}$/.test(o[k])) out[k] = o[k];
+  return out;
+}
+function parseCab(s) { try { return s ? cleanCab(JSON.parse(s)) : null; } catch (e) { return null; } }
 async function editProfile(req, env) {
   const body = await readBody(req);
   if (!body) return json(req, 400, { error: "bad json" });
@@ -524,6 +534,9 @@ async function editProfile(req, env) {
   const avatar = clampInt(Number(body.avatar), 0, AVATARS - 1, me.avatar);
   const color = clampInt(Number(body.color), 0, COLORS - 1, me.color);
   const ops = [env.DB.prepare("UPDATE players SET name = ?, avatar = ?, color = ? WHERE id = ?").bind(name, avatar, color, me.id)];
+  // the cabinet look: the newest change wins
+  const cab = cleanCab(body.cab), old = parseCab(me.cab);
+  if (cab && cab.t > ((old && old.t) || 0)) ops.push(env.DB.prepare("UPDATE players SET cab = ? WHERE id = ?").bind(JSON.stringify(cab), me.id));
   // old board entries follow the new initials
   if (name !== me.name) ops.push(env.DB.prepare("UPDATE scores SET name = ? WHERE pid = ?").bind(name, me.id));
   try { await env.DB.batch(ops); } catch (e) { return json(req, 409, { error: "taken" }); }
@@ -806,7 +819,7 @@ async function getPlayer(req, env, url) {
   }
   const held = Object.values(relics).filter(v => v === "held").length;
   const out = {
-    id: p.id, name: p.name, avatar: p.avatar, color: p.color, created: p.created,
+    id: p.id, name: p.name, avatar: p.avatar, color: p.color, created: p.created, cab: parseCab(p.cab),
     days: (d.results && d.results[0] && d.results[0].n) || 0,
     streak, streakDay: dayList.length ? dayList[0] : null,
     stats: {}, unlocks: {}, relics,
