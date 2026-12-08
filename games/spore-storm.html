@@ -393,7 +393,10 @@ syncWorld();
 // statKill(type) for each enemy defeated, statHit(cause) when a life is lost,
 // statWave(n) when wave (level, floor) n starts, statPick(kind, name) for
 // boons and cards, statPower(name) for power-ups and abilities used, and
-// statCoins(n) for currency earned. At game over statsEnd() keeps the full
+// statCoins(n) for currency earned. Games can add their own numbers too:
+// statAdd(name, n) adds to a named count (e.g. "mushrooms destroyed") and
+// statSample(name, v) records one value per wave start (e.g. the mushrooms
+// on the field), which the save editor averages. At game over statsEnd() keeps the full
 // record on this device in arcade.<game-id>.runs (the save editor's STATS tab
 // reads it) and returns the short summary that rides with the score to the
 // world board, which keeps totals for the stat boards.
@@ -403,7 +406,7 @@ const MULTI_SECS = 0.5;             // kills this close together count as one mu
 let runSt = null, runSummary = null, runEndT = 0;
 function statsStart(wave, loadout) {
   runSt = { v: 1, t: Date.now(), r0: wave || 1, r: wave || 1, w: 0, d: 0, ws: 0, wk: 0, wh: 0, wt: [],
-    k: 0, kt: {}, mk: 0, mc: 0, mt: -9, sk: 0, sc: 0, hits: [], dc: {}, p: [], pu: {}, c: 0,
+    k: 0, kt: {}, mk: 0, mc: 0, mt: -9, sk: 0, sc: 0, hits: [], dc: {}, p: [], pu: {}, c: 0, x: {}, xs: {},
     lo: Array.isArray(loadout) ? loadout.filter(Boolean).map(String).slice(0, 40) : [] };
   runSummary = null;
 }
@@ -429,6 +432,13 @@ function statWave(n) {                // wave n starts: the one before it was cl
 }
 function statPick(kind, name) { if (runSt && runSt.p.length < 60) runSt.p.push([String(kind), String(name).toUpperCase(), runSt.r]); }
 function statPower(name) { if (runSt) { name = String(name).toLowerCase(); runSt.pu[name] = (runSt.pu[name] || 0) + 1; } }
+function statAdd(name, n = 1) { if (runSt && n > 0) { runSt.x = runSt.x || {}; name = String(name).toLowerCase(); runSt.x[name] = (runSt.x[name] || 0) + n; } }
+function statSample(name, v) {        // call once per wave start, in wave order
+  if (!runSt || !Number.isFinite(v)) return;
+  runSt.xs = runSt.xs || {}; name = String(name).toLowerCase();
+  const a = runSt.xs[name] || (runSt.xs[name] = []);
+  if (a.length < 80) a.push(Math.round(v));
+}
 function statCoins(n) { if (runSt && n > 0) runSt.c += n; }
 // game over: keep the full record here, return the summary for the world board
 function statsEnd(finalScore) {
@@ -436,7 +446,7 @@ function statsEnd(finalScore) {
   const r = runSt; runSt = null; runEndT = Date.now();          // the score's upload carries the same time
   r.wt.push([r.r, Math.round(r.d - r.ws), r.wk, r.wh, 0]);                  // the wave the run ended on (not cleared)
   const rec = { t: r.t, te: runEndT, s: finalScore | 0, secs: Math.round(r.d), r0: r.r0, r: r.r, w: r.w, k: r.k, kt: r.kt, mk: r.mk, sk: r.sk,
-    dc: r.dc, hits: r.hits, waves: r.wt, p: r.p, pu: r.pu, c: r.c, lo: r.lo };
+    dc: r.dc, hits: r.hits, waves: r.wt, p: r.p, pu: r.pu, c: r.c, lo: r.lo, x: r.x || {}, xs: r.xs || {} };
   try {
     let a = JSON.parse(localStorage.getItem(RUNS_KEY) || "[]");
     if (!Array.isArray(a)) a = [];
@@ -444,7 +454,7 @@ function statsEnd(finalScore) {
     localStorage.setItem(RUNS_KEY, JSON.stringify(a.slice(0, RUNS_KEEP)));
   } catch (e) {}
   runSummary = { w: r.w, r: r.r, r0: r.r0, d: Math.round(r.d), k: r.k, kt: r.kt, mk: r.mk, sk: r.sk, dc: r.dc, pu: r.pu, c: r.c,
-    wt: r.wt.map(x => x[1]).slice(0, 80), p: r.p.slice(0, 40), lo: r.lo };
+    wt: r.wt.map(x => x[1]).slice(0, 80), p: r.p.slice(0, 40), lo: r.lo, x: r.x || {}, xs: r.xs || {} };
   return runSummary;
 }
 // ==== end of shared/world-board.js ====
@@ -1651,7 +1661,7 @@ function ignite(m) {
   m.burn = { n: BURN_TICKS, dmg: Math.ceil(m.hp / BURN_TICKS), t: BURN_TICK };
 }
 function breakMush(m) {
-  mush.delete(key(m.c, m.r)); addScore(1); achCount("spores", 500, "spores");
+  mush.delete(key(m.c, m.r)); addScore(1); achCount("spores", 500, "spores"); statAdd("mushrooms destroyed");
   if (++mushBroken % FEAT_MUSH[0] === 0) prFeat(FEAT_MUSH[1]);
   explode(m.c * CELL + 4, m.r * CELL + 4, m.burn ? "#ff9a3c" : pal().cap, 5, 25);
 }
@@ -1824,6 +1834,7 @@ function startGame() {
     if (EXTRA_LIFE_EVERY > 0) nextLife = (Math.floor(score / EXTRA_LIFE_EVERY) + 1) * EXTRA_LIFE_EVERY;
   }
   statsStart(wave, prStatLoadout(warp));
+  statSample("mushrooms at start", mush.size);       // the field as each wave begins (for balancing)
   spawnWave();
   state = "play";
   if (prRun.pending > 0) prOpenCards();
@@ -1931,7 +1942,7 @@ function update(dt) {
       if (got > 0) notes.push("+" + got + " DUST");
       if (notes.length) { bannerText = notes.join("  "); bannerTimer = 1.4; }
     }
-    else { clearTimer -= dt; if (clearTimer <= 0) { if (prCardsBlock()) return; clearing = false; wave++; prWaveReached(wave); statWave(wave); achStat.died = 0; if (wave >= 10) unlock("wave10"); if (wave >= 20) unlock("wave20"); spawnWave(); } }
+    else { clearTimer -= dt; if (clearTimer <= 0) { if (prCardsBlock()) return; clearing = false; wave++; prWaveReached(wave); statWave(wave); statSample("mushrooms at start", mush.size); achStat.died = 0; if (wave >= 10) unlock("wave10"); if (wave >= 20) unlock("wave20"); spawnWave(); } }
   }
 
   // ambient sound
