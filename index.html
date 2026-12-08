@@ -1940,7 +1940,8 @@ function openPage(path) {
 // ---------- the game manual (HOW TO tab) ----------
 // The same manual as HOW TO PLAY in each game's menu, page for page: a title bar,
 // a page the size of the game's (224 x 206 px; shorter only when the screen is
-// too short to hold it, and then a page that doesn't fit is split in two), and
+// too short to hold it, and then a page that doesn't fit is split in two; taller
+// when the screen stretches to the bottom of the cabinet, as the games' does), and
 // PREV / NEXT with page dots under it. Tap the right or left half of the page,
 // or swipe, to turn pages. Pages come from GUIDES.
 const INFO_TOP = 61;
@@ -1964,17 +1965,25 @@ function guideFrames(key, art) {
 // where the manual sits: at the top of the info panel, as tall as the game's when there's room
 function manBox() {
   const top = INFO_TOP + 1, room = INFO_BOTTOM + 2 - top;
-  const h = Math.min(MAN_PAGE_H, room - MAN_BAR - MAN_FOOT - 6);
+  const h = DH ? room - MAN_BAR - MAN_FOOT - 6 : Math.min(MAN_PAGE_H, room - MAN_BAR - MAN_FOOT - 6);   // taller than the games' page once the screen reaches the bottom
   return { x: 8, y: top + MAN_BAR + 6, w: W - 16, h, top };
 }
 const manKOf = (c, img) => c.scale || Math.max(1, Math.min(4, Math.floor(36 / img.width), Math.floor(30 / img.height)));
+// how tall a boss picture may be (as in the games): big when alone, and bosses
+// that share a page grow into the room a taller page gives them
+function manBossBig(bosses, rest, B) {
+  if (rest.length) return 56;
+  if (bosses.length < 2) return 110;
+  const t = bosses.reduce((n, o) => n + 30 + (o.c.pts ? 8 : 0) + wrapAll(o.c.lines, 52).length * 7, 0);
+  return Math.max(56, Math.min(110, Math.floor((B.h - 8 - t) / bosses.length) - 6));
+}
 // height a set of cards needs, laid out like the game does (smallest gaps)
 function cardsH(cards, B) {
   const bosses = cards.filter(o => o.c.boss), rest = cards.filter(o => !o.c.boss);
   let h = 2;
   for (const o of bosses) {
     if (o.fr) {
-      const img = o.fr[0], big = rest.length || bosses.length > 1 ? 56 : 110;
+      const img = o.fr[0], big = manBossBig(bosses, rest, B);
       const k = Math.max(1, Math.min(8, Math.floor((B.w - 20) / img.width), Math.floor(big / img.height)));
       h += img.height * k + 12;
     }
@@ -2016,6 +2025,12 @@ function manPages(g) {
       return;
     }
     const cards = (pg.cards || []).map((c, ci) => ({ c, fr: c.art ? guideFrames(g.id + "/" + pi + "/" + ci, c.art) : null }));
+    // pages of cards with the same title share one page when they fit (as in the games)
+    const prev = out[out.length - 1], lone = cs => cs.length === 1 && cs[0].c.boss;
+    if (prev && prev.cards && prev.title === pg.title && !lone(prev.cards) && !lone(cards) && cardsH(prev.cards.concat(cards), B) <= B.h - 4) {
+      out[out.length - 1] = { title: pg.title, cards: prev.cards.concat(cards) };
+      return;
+    }
     // a page of cards stays whole when it fits (it always does at the game's size)
     let cur = [];
     for (const o of cards) {
@@ -2033,9 +2048,10 @@ function drawManCards(cards, col, B) {
   const colOf = o => o.c.col || col;
   const bosses = cards.filter(o => o.c.boss), rest = cards.filter(o => !o.c.boss);
   let y = B.y + 2;
+  if (!rest.length) y += Math.max(0, Math.floor((B.h - 4 - cardsH(cards, B)) / 2));   // a page of bosses sits in the middle
   for (const o of bosses) {                       // bosses: big, animated, gently bobbing
     if (o.fr) {
-      const img = guideFrame(o), big = rest.length || bosses.length > 1 ? 56 : 110;
+      const img = guideFrame(o), big = manBossBig(bosses, rest, B);
       const k = Math.max(1, Math.min(8, Math.floor((B.w - 20) / img.width), Math.floor(big / img.height)));
       const bw = img.width * k, bh = img.height * k, bx = Math.round(W / 2 - bw / 2);
       const bob = Math.round(Math.sin(time * 3) * 2);
@@ -3018,6 +3034,8 @@ function frame(now) {
   if (!(dt > 0)) dt = 0;
   if (dt > 0.05) dt = 0.05;
   update(dt);
+  const tall = screen === "info" && tab === 0;
+  if (tall !== hubTall) { hubTall = tall; cabLayout(); }
   draw();
   hapSync();
   requestAnimationFrame(frame);
@@ -3086,6 +3104,7 @@ window.addEventListener("pointerup", cabLift, true);
 window.addEventListener("pointercancel", cabLift, true);
 window.addEventListener("blur", () => { cabFingers = 0; cabLight(); });
 let cabGeo = null, cabKey = "";
+let hubTall = false;                         // a game's HOW TO manual is open: the screen reaches the bottom, as in the games
 
 function cabLayout() {
   const vw = window.innerWidth, vh = window.innerHeight;
@@ -3099,11 +3118,11 @@ function cabLayout() {
   let s;
   if (land) s = Math.min(aw * 0.62 / W, (ah - 2 * bez - 2 * pad) / H);
   else if (CAB.fill) s = (aw - 2 * bez - 2 * pad) / W;
-  else s = Math.min((aw - 2 * bez - 2 * pad) / W, (ah * (1 - CAB_DECK_MIN) - 2 * bez - pad) / H);
+  else s = Math.min((aw - 2 * bez - 2 * pad) / W, (ah * (1 - CAB_DECK_MIN) - 2 * bez - pad) / 256);
   s = Math.max(s, 0.5);
   if (s >= 2) s = Math.floor(s * 4) / 4;
-  if (CAB.fill) {                                // stretch the screen down to the bottom edge
-    const h = land ? 256 : Math.max(256, Math.floor((ah - 2 * bez - 2 * pad) / s));
+  {                                              // stretch the screen down to the bottom edge (CAB.fill, or a game's manual open)
+    const h = (CAB.fill || hubTall) && !land ? Math.max(256, Math.floor((ah - 2 * bez - 2 * pad) / s)) : 256;
     if (h !== H) { H = h; cvs.height = H; ctx.imageSmoothingEnabled = false; }
     DH = H - 256; INFO_BOTTOM = 224 + DH; P_BOTTOM = 222 + DH;
   }
