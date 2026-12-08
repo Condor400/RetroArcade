@@ -304,6 +304,12 @@ function cleanCounts(o, maxKeys) {
   for (const k of Object.keys(o).slice(0, maxKeys)) { const key = statKey(k), n = statInt(o[k], 1e7); if (key && n) out[key] = (out[key] || 0) + n; }
   return out;
 }
+function cleanSamples(o) {
+  const out = {};
+  if (!o || typeof o !== "object" || Array.isArray(o)) return out;
+  for (const k of Object.keys(o).slice(0, 8)) { const key = statKey(k); if (key && Array.isArray(o[k])) out[key] = o[k].slice(0, 80).map(v => statInt(v, 1e6)); }
+  return out;
+}
 function cleanRunStats(st) {
   if (!st || typeof st !== "object" || Array.isArray(st)) return null;
   const r = {
@@ -321,6 +327,8 @@ function cleanRunStats(st) {
     wt: Array.isArray(st.wt) ? st.wt.slice(0, 80).map(v => statInt(v, 1e5)) : [],   // seconds spent on each wave
     p: Array.isArray(st.p) ? st.p.slice(0, 40).filter(x => Array.isArray(x)).map(x => [statKey(x[0]), statName(x[1]), statInt(x[2], 10000)]).filter(x => x[0] && x[1]) : [],
     lo: Array.isArray(st.lo) ? st.lo.slice(0, 40).map(statName).filter(Boolean) : [],   // loadout taken in
+    x: cleanCounts(st.x, 12),           // the game's own counts (e.g. mushrooms destroyed)
+    xs: cleanSamples(st.xs),            // the game's own per-wave-start values (e.g. mushrooms on the field)
   };
   return r;
 }
