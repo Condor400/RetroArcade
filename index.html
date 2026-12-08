@@ -227,6 +227,13 @@ const ALL_GAMES = [
       { id: "still", name: "SITTING DUCK", desc: "CLEAR A WAVE WITHOUT THRUSTING" },
       { id: "warps", name: "WARP JUNKIE", desc: "WARP 10 TIMES IN ONE GAME" },
       { id: "wave10", name: "DEEP SPACE", desc: "REACH WAVE 10" },
+      { id: "nova", name: "NOVA BURST", desc: "BREAK 10 PIECES WITH ONE NOVA RING" },
+      { id: "slide", name: "ROCK SLIDE", desc: "BREAK 6 PIECES WITHIN 1 SECOND" },
+      { id: "streak3", name: "CLEAN SWEEP", desc: "CLEAR 3 WAVES IN A ROW WITHOUT LOSING A SHIP" },
+      { id: "streak5", name: "SPOTLESS SKY", desc: "CLEAR 5 WAVES IN A ROW WITHOUT LOSING A SHIP" },
+      { id: "wave20", name: "FAR OUT", desc: "REACH WAVE 20" },
+      { id: "salvage", name: "SALVAGE RIGHTS", desc: "BUY AN UPGRADE AT THE SALVAGE DOCK, THEN CLEAR A WAVE" },
+      { id: "fullsalvage", name: "FULLY SALVAGED", desc: "MAX EVERY SALVAGE DOCK UPGRADE, THEN CLEAR A WAVE" },
     ],
     relic: { name: "STAR GEM",
       rows: ["....W....", "...WAA...", "..WAAAA..", ".WAAAAAB.", "WAAAWAAAB", ".AAAAABB.", "..AAABB..", "...ABB...", "....B...."],
@@ -871,6 +878,19 @@ const GUIDES = {
     ] },
   ],
   "meteor-mayhem": [
+    { title: "SHOP AND RANK", text: [
+      "#STAR ORE",
+      "Everything you score earns Star Ore: 1 for every 200 points, plus extra for clean waves, Needles, Mantas, waves cleared without thrusting and 20 gems in a game. Nothing drops it: you earn it by playing.",
+      "It is saved at the end of every wave and at game over, so losing a ship never loses it.",
+      "#THE SALVAGE DOCK",
+      "Tap SHOP on the title or game-over screen. Tap an upgrade once to see it, again to buy it. Upgrades last forever.",
+      "CHARMS are items: buy one once, then equip it (tap it). One at a time, two from Hauler Rank 10.",
+      "#HAULER RANK",
+      "Every piece you break also fills your Hauler Rank, which never goes down. It unlocks charms (rank 2), warp starts (rank 4, 15, 20), new boon cards (6), Shard Rain for slot 1 (8) and Slow Field for slot 2 (12).",
+      "WARP START begins a game at wave 6, 11 or 16 with bonus points, rank 1, an orbiter and a free boon card. Each needs its rank and a best wave that high.",
+      "#BOON CARDS",
+      "Breaks fill your level (LV, bottom right). Each level gives a card to pick from 3, opened only between waves. Boons last the whole game, even when you lose a ship. You get one reroll per game.",
+    ] },
     { title: "HOW TO PLAY", text: [
       "#GOAL",
       "Meteors drift across a sky that wraps around at every edge. Shoot them all to clear the wave.",
@@ -879,11 +899,16 @@ const GUIDES = {
       "Put a finger down on the touchpad and drag a little: your ship turns to point the way you dragged.",
       "Drag farther to fire the engine. Lift your finger to coast.",
       "Holding a finger down keeps firing. Tap a second finger to warp to the safest spot nearby (every 4 seconds).",
-      "Keyboard: left and right turn, up thrusts, Space fires, down or Shift warps, P pauses, Esc opens this menu, M mutes.",
+      "The two small slots at the top of the touchpad are your abilities: 1 NOVA RING and 2 BUMP FIELD. Tap one to use it.",
+      "Keyboard: left and right turn, up thrusts, Space fires, 1 and 2 use the abilities, down or Shift warps, P pauses, Esc opens this menu, M mutes.",
+      "#EARN YOUR POWER",
+      "Clear a wave without losing a ship to raise your weapon RANK (up to 3, bottom left). Losing a ship drops one rank.",
+      "RANK 1: longer range and 6 shots at a time. RANK 2: twin shots. RANK 3: faster fire, and your shots go through small meteors.",
+      "Every 2nd clean wave in a row also brings an ORBITER, up to 2.",
       "#TIPS",
       "Your ship drifts after you let go. Short bursts of thrust are easier to control.",
       "After you lose a ship, the next one waits for a clear spot in the middle and blinks safe for 2 seconds.",
-      "Each wave has one more big meteor, up to 11. Extra ship every 10000 points.",
+      "Each wave has one more big meteor, up to 11. From wave 4 flocks of Flitters join in. Spare ships come from the shop and the Second Wind card, not from points.",
     ] },
     { title: "METEORS", cards: [
       { name: "BIG METEOR", pts: "25", fps: 10, scale: 2, lines: ["SLOW. SPLITS INTO TWO MEDIUM METEORS."],
@@ -959,6 +984,11 @@ const GUIDES = {
           "...AA|..ABBA|AAACCAAA|..ABBA|...AA",
           "...AA|A.ABBA.A|.AACCAA|A.ABBA.A|...AA",
         ] } },
+      { name: "FLITTER", pts: "60   FROM WAVE 4", fps: 6, scale: 3, lines: ["TINY MOTHS OF LIGHT THAT FLUTTER AT YOU IN FLOCKS. ONE HIT EACH. A METEOR SWATS THEM TOO. THEY CHARGE YOUR NOVA RING."],
+        art: { colors: {"A":"#d890ff","B":"#ffffff","C":"#000000"}, frames: [
+          "AA.AA|ABCBA|.ACA|..A",
+          "|AACAA|ABCBA|A...A",
+        ] } },
     ] },
     { title: "YOUR SHIP", cards: [
       { name: "ARROWHEAD", fps: 8, lines: ["TURNS, THRUSTS AND FIRES 4 SHOTS AT A TIME. SHOTS WRAP AROUND THE EDGES TOO."],
@@ -985,6 +1015,27 @@ const GUIDES = {
           "||......A|.....AAA|....AABAA|....AABAA|...AAAAAAA|...AAAAAAA|...AABABAA|..AA..A..AA|..A.......A||",
           "|......A|..A...C...A|.....CCC|.....CDC|....CCDCC|.A..CCCCC..A|...CCCCCCC|...CCDCDCC|..CC.....CC|..A.......A|......A|",
           "|.A.........A|......E|.....EEE|.....EFE|....EEFEE|....EEEEE|...EEEEEEE|...EEFEFEE|..EE.....EE|..E.......E|.A.........A|",
+        ] } },
+      { name: "ORBITER", fps: 8, scale: 3, lines: ["CIRCLES YOUR SHIP AND FIRES AT PIECES NEARBY. A METEOR, SHOT OR FLITTER THAT TOUCHES IT DESTROYS IT INSTEAD OF YOU. UP TO 2."],
+        art: { colors: {"A":"#ffffff","B":"#4fd8ff"}, frames: [
+          "||||||..........A|.........AAA|.........ABA|........AABAA.....A|........AAAAA....ABA|.......AAAAAAA....A|.......AABABAA|......AA.....AA|......A.......A||||||",
+          "||||||..........A|.........AAA|.........ABA|........AABAA|........AAAAA|.......AAAAAAA|.......AABABAA|......AA.....AA|......A.......A|................A|...............ABA|................A|||",
+          "||||||..........A|.........AAA|.........ABA|........AABAA|........AAAAA|.......AAAAAAA|.......AABABAA|......AA.....AA|......A.......A|||..........A|.........ABA|..........A|",
+          "||||||..........A|.........AAA|.........ABA|........AABAA|........AAAAA|.......AAAAAAA|.......AABABAA|......AA.....AA|......A.......A|....A|...ABA|....A|||",
+          "||||||..........A|.........AAA|.........ABA|..A.....AABAA|.ABA....AAAAA|..A....AAAAAAA|.......AABABAA|......AA.....AA|......A.......A||||||",
+          "|||....A|...ABA|....A|..........A|.........AAA|.........ABA|........AABAA|........AAAAA|.......AAAAAAA|.......AABABAA|......AA.....AA|......A.......A||||||",
+          "|..........A|.........ABA|..........A|||..........A|.........AAA|.........ABA|........AABAA|........AAAAA|.......AAAAAAA|.......AABABAA|......AA.....AA|......A.......A||||||",
+          "|||................A|...............ABA|................A|..........A|.........AAA|.........ABA|........AABAA|........AAAAA|.......AAAAAAA|.......AABABAA|......AA.....AA|......A.......A||||||",
+        ] } },
+    ] },
+    { title: "ABILITIES", cards: [
+      { name: "1  NOVA RING", pts: "1 CHARGE PER 40 BREAKS", scale: 3, lines: ["A RING OF LIGHT BURSTS OUT FROM YOUR SHIP AND BREAKS EVERY PIECE IT TOUCHES ONE SIZE DOWN. RAIDERS AND FLITTERS IN IT ARE GONE. YOU START WITH 1."],
+        art: { colors: {"A":"#4fd8ff","B":"#ffffff"}, frames: [
+          "A..B..A|.A...A|...B|B.BBB.B|...B|.A...A|A..B..A",
+        ] } },
+      { name: "2  BUMP FIELD", pts: "6 SECONDS   RECHARGES IN 25", scale: 3, lines: ["A FIELD AROUND YOUR SHIP. METEORS THAT TOUCH IT BOUNCE OFF AND BREAK, AND RAIDER SHOTS FIZZLE. IT BLINKS WHEN IT IS ABOUT TO RUN OUT."],
+        art: { colors: {"A":"#4fd8ff","B":"#ffffff"}, frames: [
+          "..AAA|.A...A|A.....A|A..B..A|A.....A|.A...A|..AAA",
         ] } },
     ] },
   ],
@@ -1491,7 +1542,7 @@ async function ensureProfile() {
 // Lantern Lair); arcade.<id>.sync remembers what was last synced, arcade.device names this storage.
 const PS_GAMES = {                                 // RPG games and any fixed upgrade caps
   "dusk-defender": { caps: { life: 1 } }, "spore-storm": { caps: { life: 1, wings: 1 } }, "vortex-vanguard": { caps: { life: 1 } },
-  "prism-pounder": { caps: { life: 3 } }, "lantern-lair": { forge: true },
+  "meteor-mayhem": { caps: { life: 1 } }, "prism-pounder": { caps: { life: 3 } }, "lantern-lair": { forge: true },
 };
 const PS_SET_SHOP = ["eq", "s1", "s2", "warp"], PS_SET_FORGE = ["s1", "s2"], PS_ID = /^[a-z0-9_]{1,24}$/;
 var psApplying = false;

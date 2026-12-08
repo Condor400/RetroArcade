@@ -55,7 +55,7 @@ const GAMES = {
   "dusk-defender": { max: 5000000, maxRate: 400, grace: 19000 },    // upgrades + warp start (2026-12-06)
   "prism-pounder": { max: 5000000, maxRate: 280, grace: 50000 },
   "vortex-vanguard": { max: 5000000, maxRate: 650, grace: 60000 },  // upgrades + warp start (2026-12-06)
-  "meteor-mayhem": { max: 5000000, maxRate: 300, grace: 5000 },
+  "meteor-mayhem": { max: 5000000, maxRate: 400, grace: 48000 },    // upgrades + warp start (2026-12-08)
   "lantern-lair": { max: 5000000, maxRate: 400, grace: 10000 },
   "turf-thunder": { max: 5000000, maxRate: 800, grace: 20000, shelved: true },
   "burrow-bound": { max: 5000000, maxRate: 200, grace: 5000, shelved: true },
@@ -87,6 +87,8 @@ const ACHIEVEMENTS = {
   "meteor-mayhem": {
     bronze: [10000, 0], silver: [40000, 0], gold: [100000, 0],
     needle: [1000, 30], gems: [3000, 60], still: [500, 15], warps: [500, 40], wave10: [8000, 300],
+    nova: [200, 10], slide: [300, 5], streak3: [2000, 60], streak5: [4000, 120], wave20: [60000, 600],
+    salvage: [0, 0], fullsalvage: [0, 0],
   },
   "vortex-vanguard": {
     bronze: [20000, 0], silver: [80000, 0], gold: [200000, 0],
