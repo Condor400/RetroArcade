@@ -1753,6 +1753,16 @@ async function fetchMyBoard() {
   } else if (Number.isInteger(myBoard.avatar) && Number.isInteger(myBoard.color) && (myBoard.avatar !== profile.avatar || myBoard.color !== profile.color)) {
     profile.avatar = myBoard.avatar; profile.color = myBoard.color; saveProfile();
   }
+  // the cabinet look (trim, bezel, backdrop) follows the profile: the newest change on any device wins.
+  // Touchpad layout and sensitivity stay on each device.
+  const cab = cabSettings(), bc = myBoard.cab;
+  if ((cab.t || 0) > ((bc && bc.t) || 0)) pushProfile({ cab: { trim: cab.trim, bezel: cab.bezel, back: cab.back, t: cab.t } });
+  else if (bc && bc.t > (cab.t || 0)) {
+    const next = { t: bc.t };
+    for (const k of ["trim", "bezel", "back"]) if (bc[k]) next[k] = bc[k];
+    try { localStorage.setItem(CAB_SET_KEY, JSON.stringify(next)); } catch (e) {}
+    cabKey = ""; if (typeof cabDraw === "function") cabDraw();
+  }
   // bring back unlocks earned on other devices (or before Safari cleared this one)
   for (const g of GAMES) {
     const remote = (myBoard.unlocks || {})[g.id];
