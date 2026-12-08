@@ -43,8 +43,8 @@ const KEY_SPEED = 130;                        // keyboard move speed, px/s
 const SHIP_Y = 230;                           // top of the player's ship
 const BOLT_SPEED = 330;                       // normal bolt, px per second
 const TWIN_BOLT_SPEED = 300;                  // Twin shot bolts, px per second
-const FIRE_GAP = 0.52, TWIN_FIRE_GAP = 0.2;   // seconds between shots while holding
-const MAX_BOLTS = 2, MAX_TWIN_BOLTS = 4;
+const FIRE_GAP = 0.52, TWIN_FIRE_GAP = 0.32;  // seconds between shots while holding (Twin was 0.2 before 2026-12-08)
+const MAX_BOLTS = 2, MAX_TWIN_BOLTS = 2;       // Twin: one pair on screen (was 2 pairs); Split Bolt adds a pair
 const TWIN_SECS = 10;                         // how long Twin shot lasts
 const START_LIVES = 3;
 const EXTRA_LIFE_EVERY = 0;                    // points per extra life; 0 = none (Connor, 2026-12-07: lives come from the shop and the Second Wind card; was 5000)
@@ -72,7 +72,13 @@ const MOON_METER = 100;                       // a full meter
 const MOON_FEED = { clean: 20, mini: 12, mother: 35, acc: [12, 6], comet: 8 };   // meter per feat: about one strike every 3-4 good waves
 const MOONFALL_HALF = 30;                     // strike half-width in px: about 3 columns of the swarm
 const MOONFALL_SECS = 0.4;                    // how long the flash stays on screen (it only hits on the first frame)
-const MOONFALL_BOSS_DMG = 6;                  // damage to a mini-boss or a boss eye in the beam
+const MOONFALL_BOSS_DMG = 6;                  // damage to a mini-boss in the beam
+const MOONFALL_EYE_DMG = 3;                   // damage to each Gloam Mother eye in the beam (was 6)
+const MOTHER_SHUT_SECS = 3;                   // the Gloam Mother keeps her eyes shut this long after she arrives (no damage)
+// swarm fire: the last few invaders fire slower, and the swarm fires less while a mini-boss or the Mother is out
+const FEW_LEFT = 8, FEW_SLOW = 0.25;          // below FEW_LEFT alive, the fire gap grows 25% per missing invader (1 left: x2.75)
+const BOSS_OUT_SLOW = 1.4;                    // fire gap x this while a mini-boss or the Mother is on screen
+const SWOOP_WARN = 0.7;                       // Duskwing flashes and marks its dive spot this long before it swoops
 // slot 2: Orb shield
 const ORB_SECS = 8;                           // a raised orb lasts this long, or until it takes a hit
 const ORB_RECHARGE = 25;                      // seconds before it can be raised again
@@ -1375,13 +1381,13 @@ function updateMini(dt) {
   const m = mini;
   if (!m) return;
   m.flash = Math.max(0, m.flash - dt);
-  if (ship.alive && overlap(m.x + 3, m.y + 2, m.w - 6, m.h - 4, ship.x + 2, SHIP_Y + 2, 11, 10)) killShip(false, m.d.name);
+  if (ship.alive && overlap(m.x + 3, m.y + 2, m.w - 6, m.h - 4, ship.x + 2, SHIP_Y + 2, 11, 10)) killShip(false, m.d.name.toLowerCase() + " body");
   if (m.mode === "swoop") {
     m.modeT += dt;
     const u = Math.min(1, m.modeT / 2.2);
     m.y = m.baseY + Math.sin(Math.PI * u) * 150;
     m.x = m.sx + (m.tx - m.sx) * u;
-    if (u >= 0.5 && !m.dropped) { m.dropped = true; addShot(m.x + m.w / 2, m.y + m.h, "drip"); }
+    if (u >= 0.5 && !m.dropped) { m.dropped = true; addShot(m.x + m.w / 2, m.y + m.h, "drip", "duskwing"); }
     if (u >= 1) { m.mode = "patrol"; m.y = m.baseY; m.t = m.d.gap; }
     return;
   }
@@ -1393,8 +1399,13 @@ function updateMini(dt) {
     if (m.modeT <= 0) {
       m.mode = "patrol";
       const cx = m.x + m.w / 2, cy = m.y + m.h;
-      for (const spread of [-0.28, 0, 0.28]) addAimed(cx, cy, spread);
+      for (const spread of [-0.28, 0, 0.28]) addAimed(cx, cy, spread, "gazer");
     }
+    return;
+  }
+  if (m.mode === "warn") {                         // Duskwing flashes over its dive spot, then swoops
+    m.modeT -= dt;
+    if (m.modeT <= 0) { m.mode = "swoop"; m.modeT = 0; m.dropped = false; m.sx = m.x; }
     return;
   }
   if (calmTimer > 0 || !ship.alive) return;
@@ -1402,10 +1413,10 @@ function updateMini(dt) {
   if (m.t > 0) return;
   m.t = m.d.gap * rand(0.85, 1.15);
   const cx = m.x + m.w / 2, cy = m.y + m.h;
-  if (m.k === 0) { for (const o of [-9, 0, 9]) addShot(cx + o, cy, "drip"); }
-  else if (m.k === 1) addShot(cx, cy, "zag");
+  if (m.k === 0) { for (const o of [-9, 0, 9]) addShot(cx + o, cy, "drip", "driftjel"); }
+  else if (m.k === 1) addShot(cx, cy, "zag", "prismite");
   else if (m.k === 2) { m.mode = "blink"; m.modeT = 0.5; sfx.aim(); }
-  else if (m.k === 3) { m.mode = "swoop"; m.modeT = 0; m.dropped = false; m.sx = m.x; m.tx = clamp(ship.x + 7 - m.w / 2, 4, W - m.w - 4); }
+  else if (m.k === 3) { m.mode = "warn"; m.modeT = SWOOP_WARN; m.tx = clamp(ship.x + 7 - m.w / 2, 4, W - m.w - 4); sfx.aim(); }
 }
 function hitMini(dmg) {
   const m = mini;
@@ -1432,7 +1443,7 @@ const BOSS_MASK = SPR.boss.rows.map(r => r.split("").map(ch => ch !== "."));
 function spawnBoss() {
   const cyc = Math.floor((wave - 1) / BOSS_EVERY);
   const eyeHp = 8 + cyc * 3;
-  boss = { x: W / 2 - 32, y: -34, vx: 30, eyes: EYES.map(() => ({ hp: eyeHp, max: eyeHp })), dripT: 2, eyeT: [1.5, 2.3, 3.1], flash: 0, entering: true };
+  boss = { x: W / 2 - 32, y: -34, vx: 30, eyes: EYES.map(() => ({ hp: eyeHp, max: eyeHp })), dripT: 2, eyeT: [1.5, 2.3, 3.1], flash: 0, entering: true, shut: MOTHER_SHUT_SECS };
   sfx.roar();
 }
 function updateBoss(dt) {
@@ -1440,17 +1451,18 @@ function updateBoss(dt) {
   if (!b) return;
   b.flash = Math.max(0, b.flash - dt);
   if (b.entering) { b.y += 30 * dt; if (b.y >= 26) { b.y = 26; b.entering = false; } return; }
+  if (b.shut > 0) b.shut = Math.max(0, b.shut - dt);      // eyes still shut: they can't be hurt and don't fire
   const dead = b.eyes.filter(e => e.hp <= 0).length;
   b.x += Math.sign(b.vx) * (26 + dead * 14) * dt;
   if (b.x < 4) { b.x = 4; b.vx = 1; }
   if (b.x > W - 68) { b.x = W - 68; b.vx = -1; }
   if (calmTimer > 0 || !ship.alive) return;
   b.dripT -= dt;
-  if (b.dripT <= 0) { b.dripT = rand(0.7, 1.2); addShot(b.x + rand(6, 58), b.y + 30, "drip"); }
+  if (b.dripT <= 0) { b.dripT = rand(0.7, 1.2); addShot(b.x + rand(6, 58), b.y + 30, "drip", "mother"); }
   b.eyes.forEach((e, i) => {
-    if (e.hp <= 0) return;
+    if (e.hp <= 0 || b.shut > 0) return;
     b.eyeT[i] -= dt;
-    if (b.eyeT[i] <= 0) { b.eyeT[i] = rand(2.4, 3.2); const E = EYES[i]; addAimed(b.x + (E.x + E.w / 2) * 2, b.y + (E.y + E.h) * 2, 0); }
+    if (b.eyeT[i] <= 0) { b.eyeT[i] = rand(2.4, 3.2); const E = EYES[i]; addAimed(b.x + (E.x + E.w / 2) * 2, b.y + (E.y + E.h) * 2, 0, "mother"); }
   });
 }
 function hitBoss(x, y) {
@@ -1460,14 +1472,16 @@ function hitBoss(x, y) {
   for (let i = 0; i < EYES.length; i++) {
     const E = EYES[i], e = b.eyes[i];
     // a bolt that reaches the hide right under a living eye hurts that eye
-    if (e.hp > 0 && sx >= E.x - 1 && sx <= E.x + E.w) { hurtEye(i, 1); return true; }
+    if (e.hp > 0 && !eyesShut() && sx >= E.x - 1 && sx <= E.x + E.w) { hurtEye(i, 1); return true; }
   }
   sfx.tink();                                        // the hide shrugs off hits
   return true;
 }
+const eyesShut = () => boss && (boss.entering || boss.shut > 0);
 function hurtEye(i, dmg) {
   const b = boss, E = EYES[i], e = b.eyes[i];
   if (!b || e.hp <= 0) return;
+  if (eyesShut()) { sfx.tink(); return; }          // shut eyes shrug off every hit, Moonfall and stars too
   e.hp -= dmg; b.flash = 0.08;
   if (e.hp <= 0) {
     addScore(500); popup(b.x + (E.x + 2) * 2, b.y, 500);
@@ -1487,16 +1501,18 @@ function killBoss() {
 }
 
 // ---------- shots ----------
-function addShot(x, y, kind) {
-  const maxShots = Math.min(10, 3 + Math.floor(wave / 2));
-  if (shots.length >= maxShots) return;
+// every enemy shot counts toward one on-screen cap; src names the shooter for the run stats
+const shotRoom = () => shots.length < Math.min(10, 3 + Math.floor(wave / 2));
+function addShot(x, y, kind, src) {
+  if (!shotRoom()) return;
   const spd = Math.min(130, (kind === "drip" ? 70 : 85) + wave * 2);
-  shots.push({ x, y, vx: 0, vy: spd, kind, t: 0 });
+  shots.push({ x, y, vx: 0, vy: spd, kind, src, t: 0 });
 }
-function addAimed(x, y, spread) {
+function addAimed(x, y, spread, src) {
+  if (!shotRoom()) return;
   const spd = Math.min(140, 95 + wave * 2);
   const a = Math.atan2(SHIP_Y + 6 - y, ship.x + 7 - x) + spread;
-  shots.push({ x, y, vx: Math.cos(a) * spd, vy: Math.max(30, Math.sin(a) * spd), kind: "orb", t: 0 });
+  shots.push({ x, y, vx: Math.cos(a) * spd, vy: Math.max(30, Math.sin(a) * spd), kind: "orb", src, t: 0 });
 }
 function enemyFire(dt) {
   if (calmTimer > 0 || !ship.alive) return;
@@ -1504,16 +1520,17 @@ function enemyFire(dt) {
   if (!live.length) return;
   enemyFireTimer -= dt;
   if (enemyFireTimer > 0) return;
-  enemyFireTimer = Math.max(0.28, 1.2 - wave * 0.055) * rand(0.6, 1.4);
+  enemyFireTimer = Math.max(0.28, 1.2 - wave * 0.055) * rand(0.6, 1.4)
+    * (1 + FEW_SLOW * Math.max(0, FEW_LEFT - live.length)) * (mini || boss ? BOSS_OUT_SLOW : 1);
   // bottom invader of a column shoots; often the column nearest the ship
   const cols = [...new Set(live.map(e => e.c))];
   let c = cols[(Math.random() * cols.length) | 0];
   if (Math.random() < 0.4) c = cols.reduce((a, b) => Math.abs(fx + b * fGap + 6 - (ship.x + 7)) < Math.abs(fx + a * fGap + 6 - (ship.x + 7)) ? b : a);
   const e = live.filter(q => q.c === c).reduce((a, b) => (b.r > a.r ? b : a));
   const x = invX(e) + 6, y = invY(e) + 8;
-  if (e.type === "visor") addShot(x, y, "drip");
-  else if (e.type === "cyc") addShot(x, y, "zag");
-  else addAimed(x, y, 0);
+  if (e.type === "visor") addShot(x, y, "drip", "grinner");
+  else if (e.type === "cyc") addShot(x, y, "zag", "oculoid");
+  else addAimed(x, y, 0, "hornet");
 }
 function updateShots(dt) {
   for (const s of shots) {
@@ -1524,7 +1541,7 @@ function updateShots(dt) {
     if (tu) { s.dead = true; if (tu.armor > 0) { tu.armor--; explode(s.x, s.y + 3, "#ffffff", 5, 25); sfx.rock(); } else loseTurret(tu); continue; }
     const r = rockAt(s.x, s.y + 3);
     if (r) { carve(r, s.x, s.y + 3, 2); s.dead = true; continue; }
-    if (ship.alive && overlap(s.x - 1, s.y, 3, 4, ship.x + 2, SHIP_Y + 2, 11, 10)) { s.dead = true; killShip(false, "shot-" + (s.kind || "bolt")); }
+    if (ship.alive && overlap(s.x - 1, s.y, 3, 4, ship.x + 2, SHIP_Y + 2, 11, 10)) { s.dead = true; killShip(false, (s.src || "enemy") + " " + (s.kind || "shot")); }
     if (s.y > H - 12 || s.x < -4 || s.x > W + 4) s.dead = true;
   }
   shots = shots.filter(s => !s.dead);
@@ -1555,8 +1572,15 @@ function spawnFlock() {
   for (let i = 0; i < n; i++) motes.push({ x: clamp(ox + rand(-10, 10), 0, W - 6), y: oy + rand(-4, 4) - i * 3, ph: rand(0, 6.3), t: 0 });
   sfx.split();
 }
+// run stats: which ability a kill came under (Moonfall's flash, Twin shot, the frozen Dusk Clock)
+let inMoonfall = false;
+function statHow() {
+  if (inMoonfall) statAdd("moonfall kills");
+  else if (twinTime > 0) statAdd("kills during twin shot");
+  if (clockT > 0) statAdd("kills during dusk clock");
+}
 function killMote(m) {
-  m.dead = true; addScore(MOTE_POINTS); chargeSlot1(1); prXP(1); statKill("duskling");
+  m.dead = true; addScore(MOTE_POINTS); chargeSlot1(1); prXP(1); statKill("duskling"); statHow();
   explode(m.x + 3, m.y + 2, pal().r2, 5, 30);
 }
 function updateMotes(dt) {
@@ -1644,7 +1668,7 @@ function landed(b) { if (!b.turret && !b.scored) { b.scored = true; waveHits++; 
 function killInv(e) {
   e.alive = false;
   const ex = invX(e), ey = invY(e), pts = e.type === "horn" && e.maxHp > 1 ? POINTS.hornArmor : POINTS[e.type];
-  addScore(pts); statKill({ horn: "hornet", cyc: "oculoid", visor: "grinner" }[e.type] || e.type);
+  addScore(pts); statKill({ horn: "hornet", cyc: "oculoid", visor: "grinner" }[e.type] || e.type); statHow();
   booms.push({ x: ex, y: ey, t: 0.18 });
   explode(ex + 6, ey + 4, pal()[e.type === "horn" ? "r3" : e.type === "cyc" ? "r2" : "r1"], 8, 40);
   sfx.pop();
@@ -1716,7 +1740,7 @@ function chargeSlot1(n) {
 const canAct = () => state === "play" && ship.alive && !paused && !clearing && !prChoice;
 function useTwin() {
   if (!canAct() || s1Charges <= 0 || twinTime > 0) return;
-  s1Charges--; twinTime = twinSecs(); twinKills = 0; sfx.power(); statPower("twin shot");
+  s1Charges--; twinTime = twinSecs(); twinKills = 0; sfx.power(); statPower("twin shot"); statAdd("twin shot seconds", twinTime);
   bannerText = "TWIN SHOT!"; bannerText2 = ""; bannerTimer = 1;
 }
 function updateMoonBeam(dt) {
@@ -1727,14 +1751,16 @@ function updateMoonBeam(dt) {
   if (m.spent) return;                           // an instant strike: it hits once, then only the flash fades
   m.spent = true;
   const x0 = m.x - MOONFALL_HALF, x1 = m.x + MOONFALL_HALF;
+  inMoonfall = true;
   for (const e of inv) if (e.alive && invX(e) + 12 > x0 && invX(e) < x1) killInv(e);
   for (const s of shots) if (s.x > x0 && s.x < x1) { s.dead = true; explode(s.x, s.y, "#ffffff", 3, 20); }
   for (const mo of motes) if (!mo.dead && mo.x + 6 > x0 && mo.x < x1) killMote(mo);
+  inMoonfall = false;
   for (const s of shardlets) if (s.x + 5 > x0 && s.x < x1) { s.dead = true; addScore(POINTS.shardlet); statKill("shardlet"); popup(s.x + 2, s.y, POINTS.shardlet); explode(s.x + 2, s.y + 2, pal().shard, 6, 30); }
   if (mini && !m.hitMini && mini.x + mini.w > x0 && mini.x < x1) { m.hitMini = true; hitMini(MOONFALL_BOSS_DMG); }
   if (boss) EYES.forEach((E, i) => {
     const ex = boss.x + (E.x + E.w / 2) * 2;
-    if (!m.hitEyes.includes(i) && ex > x0 && ex < x1) { m.hitEyes.push(i); hurtEye(i, MOONFALL_BOSS_DMG); }
+    if (!m.hitEyes.includes(i) && ex > x0 && ex < x1) { m.hitEyes.push(i); hurtEye(i, MOONFALL_EYE_DMG); }
   });
   if (comet && comet.x + 18 > x0 && comet.x < x1) hitComet(comet.x + 14);
 }
@@ -2058,9 +2084,10 @@ function drawBoss(p) {
   if (b.flash > 0 && Math.floor(time * 40) % 2) return;
   const img = sprite("boss", p);
   ctx.drawImage(img, Math.round(b.x), Math.round(b.y), 64, 32);
+  const shut = b.entering || b.shut > 0;
   b.eyes.forEach((e, i) => {
-    if (e.hp > 0) return;
-    const E = EYES[i];                                // a destroyed eye is shut tight
+    if (e.hp > 0 && !shut) return;
+    const E = EYES[i];                                // a destroyed eye (or every eye while she arrives) is shut tight
     ctx.fillStyle = p.boss; ctx.fillRect(Math.round(b.x) + E.x * 2, Math.round(b.y) + E.y * 2, E.w * 2, E.h * 2);
     ctx.fillStyle = p.bossHi; ctx.fillRect(Math.round(b.x) + E.x * 2, Math.round(b.y) + (E.y + E.h / 2) * 2 - 1, E.w * 2, 2);
   });
@@ -2075,6 +2102,14 @@ function drawMini(p) {
   const m = mini;
   if (m.flash > 0 && Math.floor(time * 40) % 2) return;
   const name = m.mode === "blink" ? "peepBlink" : m.d.frames[Math.floor(time * 3) % 2];
+  if (m.mode === "warn") {                          // Duskwing's dive warning: a blinking marker where it will pass
+    const on = Math.floor(time * 12) % 2;
+    ctx.fillStyle = on ? p.swoopHi : p.swoop;
+    const tx = Math.round(m.tx + m.w / 2), ty = SHIP_Y - 4;
+    ctx.fillRect(tx - 8, ty, 5, 1); ctx.fillRect(tx + 4, ty, 5, 1); ctx.fillRect(tx - 8, ty, 1, 4); ctx.fillRect(tx + 8, ty, 1, 4);
+    ctx.fillRect(tx - 1, ty - 6, 2, 3);
+    if (on) { ctx.globalAlpha = 0.5; ctx.drawImage(sprite(name, p), Math.round(m.x) - 1, Math.round(m.y) - 1, m.w + 2, m.h + 2); ctx.globalAlpha = 1; }
+  }
   ctx.drawImage(sprite(name, p), Math.round(m.x), Math.round(m.y), m.w, m.h);
   if (m.mode !== "swoop") {
     ctx.fillStyle = "#333"; ctx.fillRect(Math.round(m.x), Math.round(m.y + m.h + 2), m.w, 2);
@@ -2894,11 +2929,11 @@ const MENU = {
     ] },
     { title: "MINI-BOSSES", cards: [
       { name: "GAZER", boss: true, pts: "300   12 HITS   WAVES 6, 14, 22", art: () => [sprite("peep0", pal()), sprite("peep1", pal()), sprite("peep0", pal()), sprite("peepBlink", pal())], lines: ["STARES DOWN AND FIRES AIMED ORBS."] },
-      { name: "DUSKWING", boss: true, pts: "400   14 HITS   WAVES 8, 16, 24", art: () => [sprite("swoop0", pal()), sprite("swoop1", pal())], lines: ["SWOOPS LOW ACROSS THE SKY. STAY CLEAR."] },
+      { name: "DUSKWING", boss: true, pts: "400   14 HITS   WAVES 8, 16, 24", art: () => [sprite("swoop0", pal()), sprite("swoop1", pal())], lines: ["FLASHES AND MARKS ITS DIVE SPOT, THEN SWOOPS LOW ACROSS THE SKY. STAY CLEAR."] },
     ] },
     { title: "THE BOSS", cards: [
       { name: "GLOAM MOTHER", boss: true, fps: 2, pts: "EYE 500   BOSS 2000", art: () => [sprite("boss", pal()), menuBossBlink()],
-        lines: ["EVERY 5TH WAVE. SHOOT UP THROUGH HER THREE EYES TO BRING HER DOWN. SHE MOVES FASTER WITH EVERY EYE LOST."] },
+        lines: ["EVERY 5TH WAVE. HER EYES STAY SHUT FOR A MOMENT AFTER SHE ARRIVES. THEN SHOOT UP THROUGH HER THREE EYES TO BRING HER DOWN. SHE MOVES FASTER WITH EVERY EYE LOST."] },
     ] },
     { title: "YOUR SHIP", cards: [
       { name: "DELTA FIGHTER", art: () => [sprite("fighter0", pal()), sprite("fighter1", pal())], fps: 8, lines: ["YOUR SHIP. ONE HIT AND IT'S A LIFE GONE."] },
