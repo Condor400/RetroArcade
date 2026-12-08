@@ -68,8 +68,15 @@ const FIRE_GAP = 0.15;           // seconds between shots while holding
 // meteors
 const ROCK_SIZES = [24, 13, 7];               // big, medium, small (pixels across)
 const ROCK_POINTS = [25, 50, 100];
-const ROCK_SPEED = [[14, 30], [26, 46], [38, 66]];
-const START_ROCKS = 4, MAX_ROCKS = 11;        // big meteors at the start of a wave
+const ROCK_SPEED = [[12, 24], [18, 32], [24, 40]];   // px/s per size (Connor 2026-12-08: no field of fast debris; was [[14,30],[26,46],[38,66]])
+const ROCK_SPEED_WAVE = 0.03, ROCK_SPEED_WAVES = 12; // +3% speed per wave, for 12 waves (up to +36%)
+const START_ROCKS = 3, ROCKS_EVERY = 2, MAX_ROCKS = 8;   // big meteors: 3, +1 every 2 waves, up to 8 (was 4, +1 a wave, up to 11)
+// iron meteors: darker and tougher, from wave 5 (1, +1 every 2 waves); they make later waves harder without more debris
+const IRON_WAVE = 5;
+const IRON_HP = [3, 2, 1];                    // hits each size takes
+const IRON_MULT = 2;                          // points x2
+// speed bonus: meteors and Flitters you break while flying fast pay more
+const SPEED_BONUS = [[128, 2], [75, 1.5]];    // [ship speed in px/s, points multiplier], fastest first
 const GEM_CHANCE = 0.14;                      // small meteors sometimes leave a gem
 const GEM_POINTS = 150, GEM_LIFE = 6;
 
@@ -648,12 +655,13 @@ function drawAchToast() {
 // ---------- RPG progress settings: Star Ore, the Salvage Dock, Hauler Rank ----------
 const PROG = {
   cur: "STAR ORE", curIcon: "ore", curCol: "#ffc94a", shop: "THE SALVAGE DOCK", rankName: "HAULER RANK", unit: "WAVE",
-  div: 200,                               // 1 Star Ore per 200 points, plus feats (see FEAT_*)
+  div: 120,                               // 1 Star Ore per 120 points, plus feats (see FEAT_*); was 200 before the meteor rework
   lvAt: { x: 198, y: 249 }, lvCol: "#9cf27a", goY: 168,
   ach: { first: "salvage", max: "fullsalvage" },
   tracks: [
     { id: "life",  name: "SPARE HULL",    desc: "A PERMANENT 3RD SPARE SHIP",  max: 1, life: true, icon: "heart" },
     { id: "coil",  name: "HOT COILS",     desc: "-4% TIME BETWEEN SHOTS",      max: 5, icon: "gap" },
+    { id: "thrust",name: "THRUSTERS",     desc: "+6% THRUST AND TOP SPEED",    max: 5, icon: "speed" },
     { id: "core",  name: "NOVA CORE",     desc: "SLOT 1: 5 FEWER BREAKS",      max: 5, icon: "nova" },
     { id: "batt",  name: "FIELD BATTERY", desc: "SLOT 2: RECHARGE -2 S",       max: 5, icon: "shield" },
     { id: "bay",   name: "ORBITER BAY",   desc: "ORBITERS +8% FIRE. 3+: START", max: 5, icon: "orbit" },
@@ -676,13 +684,15 @@ const PROG = {
     { id: "spread", name: "SPREAD SHOT",  lines: ["+2 ANGLED", "SIDE SHOTS"],      max: 2, rar: 1, icon: "split" },
     { id: "novac",  name: "NOVA CHARGE",  lines: ["+1 SLOT 1 CHARGE", "HOLD 1 MORE"], max: 2, rar: 1, icon: "nova", take: () => { s1Charges = Math.min(s1Max(), s1Charges + 1); } },
     { id: "orbiter",name: "ORBITER",      lines: ["+1 ORBITER", "NOW"],            max: 2, rar: 0, icon: "orbit", take: () => addOrbiter(), ok: () => orbiters.length < MAX_ORBITERS },
+    { id: "gyro",   name: "GYRO",         lines: ["TURN 15%", "FASTER"],           max: 2, rar: 0, icon: "orbit" },
+    { id: "brake",  name: "AIR BRAKE",    lines: ["COAST TO A STOP", "30% SOONER"], max: 2, rar: 0, icon: "anchor" },
     { id: "gemluck",name: "GEM LUCK",     lines: ["MORE GEMS,", "+75 EACH"],       max: 2, rar: 0, icon: "gem" },
     { id: "wind",   name: "SECOND WIND",  lines: ["+1 SHIP"],                      max: 2, rar: 2, icon: "heart", take: () => { lives = Math.min(lives + 1, 6); }, ok: () => lives < 6 },
     { id: "chain",  name: "CHAIN BREAK",  lines: ["BIG METEORS MAY", "BREAK TWICE"], max: 1, rar: 1, rank: 6, icon: "pierce" },
     { id: "bounty", name: "RAIDER BOUNTY",lines: ["RAIDERS X1.5", "AND DROP A GEM"], max: 1, rar: 1, rank: 6, icon: "coin" },
   ],
   // warp start: needs this Hauler Rank and a best wave this high; starts with bonus points
-  warp: [{ wave: 6, rank: 4, best: 10, bonus: 9500 }, { wave: 11, rank: 15, best: 15, bonus: 25000 }, { wave: 16, rank: 20, best: 20, bonus: 43000 }],
+  warp: [{ wave: 6, rank: 4, best: 10, bonus: 5000 }, { wave: 11, rank: 15, best: 15, bonus: 15000 }, { wave: 16, rank: 20, best: 20, bonus: 30000 }],
 };
 const FEAT_CLEAN = 3, FEAT_NEEDLE = 3, FEAT_MANTA = 1, FEAT_STILL = 4, FEAT_GEMS = 5;   // Star Ore for feats
 const CHAIN_CHANCE = 0.3;                     // Chain Break boon: chance a big meteor's piece crumbles at once
@@ -1345,6 +1355,10 @@ const slot2Recharge = () => (prSlot(2) === "anchor" ? ANCHOR_RECHARGE : BUMPER_R
 const gemChance = () => GEM_CHANCE * (1 + 0.5 * bl("gemluck"));
 const gemPoints = () => GEM_POINTS + 75 * bl("gemluck");
 const gemLife = () => ch("magnet") ? 10 : GEM_LIFE;
+const thrustMul = () => 1 + 0.06 * tr("thrust");            // Thrusters: thrust and top speed
+const turnMul = () => 1 + 0.15 * bl("gyro");                 // Gyro boon
+const shipSpeed = () => ship && ship.alive ? Math.hypot(ship.vx, ship.vy) : 0;
+const speedMul = () => { const v = shipSpeed(), b = SPEED_BONUS.find(([min]) => v >= min); return b ? b[1] : 1; };
 const warpGap = () => ch("hop") ? 2 : WARP_COOLDOWN;
 const orbGap = () => ORBITER_GAP * Math.pow(0.92, tr("bay"));
 const runScore = () => Math.max(0, score - prRun.bonus);   // raiders sharpen with this run's points, not the warp bonus
@@ -1366,7 +1380,7 @@ function steer(dt) {
   if (kl) turn -= 1;
   if (kr) turn += 1;
   if (keys.ArrowUp || keys.KeyW) thrust = 1;
-  s.a += turn * TURN_SPEED * dt;
+  s.a += turn * TURN_SPEED * turnMul() * dt;
 
   if (ptr) {
     const dx = ptr.x - ptr.ax, dy = ptr.y - ptr.ay;
@@ -1376,7 +1390,7 @@ function steer(dt) {
       const want = Math.atan2(dx, -dy);
       let diff = want - s.a;
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-      const step = STICK_TURN_SPEED * dt;
+      const step = STICK_TURN_SPEED * turnMul() * dt;
       s.a += Math.abs(diff) <= step ? diff : Math.sign(diff) * step;
       if (len > STICK_THRUST && Math.abs(diff) < 1.2)
         thrust = Math.max(thrust, clamp((len - STICK_THRUST) / (STICK_FULL - STICK_THRUST), 0.35, 1));
@@ -1386,8 +1400,8 @@ function steer(dt) {
   s.thrust = thrust;
   if (thrust > 0) achStat.thrust = 1;
   if (thrust > 0) {
-    s.vx += Math.sin(s.a) * THRUST * thrust * dt;
-    s.vy -= Math.cos(s.a) * THRUST * thrust * dt;
+    s.vx += Math.sin(s.a) * THRUST * thrustMul() * thrust * dt;
+    s.vy -= Math.cos(s.a) * THRUST * thrustMul() * thrust * dt;
     thrustSnd -= dt;
     if (thrustSnd <= 0) { thrustSnd = 0.07; noise(0.09, 0.05 * thrust, 500); }
     if (Math.random() < 0.6) {
@@ -1397,8 +1411,9 @@ function steer(dt) {
     }
   }
   const sp = Math.hypot(s.vx, s.vy);
-  if (sp > MAX_SPEED) { s.vx *= MAX_SPEED / sp; s.vy *= MAX_SPEED / sp; }
-  const k = Math.exp(-DRAG * dt);
+  const top = MAX_SPEED * thrustMul();
+  if (sp > top) { s.vx *= top / sp; s.vy *= top / sp; }
+  const k = Math.exp(-DRAG * (thrust > 0 ? 1 : 1 + 0.3 * bl("brake")) * dt);   // Air Brake: coast to a stop sooner
   s.vx *= k; s.vy *= k;
   s.x = wrapX(s.x + s.vx * dt); s.y = wrapY(s.y + s.vy * dt);
 }
@@ -1453,25 +1468,44 @@ function doWarp() {
 }
 
 // ---------- meteors ----------
-function makeRock(size, x, y, dirHint) {
+function makeRock(size, x, y, dirHint, iron) {
   const [lo, hi2] = ROCK_SPEED[size];
-  const boost = 1 + Math.min(wave - 1, 12) * 0.05;
+  const boost = 1 + Math.min(wave - 1, ROCK_SPEED_WAVES) * ROCK_SPEED_WAVE;
   const a = dirHint != null ? dirHint + rnd(-0.9, 0.9) : Math.random() * Math.PI * 2;
   const v = rnd(lo, hi2) * boost;
   return { size, x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, seed: (Math.random() * 6) | 0,
-    spin: rnd(0, SPIN_FRAMES), spinV: rnd(-6, 6) * (size + 1) * 0.6, nv: nova ? nova.id : 0, bump: 0 };
+    spin: rnd(0, SPIN_FRAMES), spinV: rnd(-6, 6) * (size + 1) * 0.6, nv: nova ? nova.id : 0, bump: 0,
+    iron: !!iron, hp: iron ? IRON_HP[size] : 1, flash: 0 };
+}
+const bigRocks = w => Math.min(START_ROCKS + Math.floor((w - 1) / ROCKS_EVERY), MAX_ROCKS);
+const ironRocks = w => w < IRON_WAVE ? 0 : Math.min(bigRocks(w) - 1, 1 + Math.floor((w - IRON_WAVE) / 2));
+// iron meteors are drawn one shade darker (still orange); a struck one flashes the normal shades
+const ironPals = new Map();
+function ironPal(p) {
+  let q = ironPals.get(p.id);
+  if (!q) { q = { id: p.id + "i", rock: p.rockLo, rockHi: p.rock, rockLo: p.crater, crater: "#160800" }; ironPals.set(p.id, q); }
+  return q;
+}
+// a hit that only dents an iron meteor: returns true if it is still in one piece
+function chipRock(i) {
+  const r = rocks[i];
+  if (r.hp <= 1) return false;
+  r.hp--; r.flash = 0.12;
+  explode(r.x, r.y, "#ffffff", 4, 30);
+  tone(900, 0.05, "square", 0.03, 1400);
+  return true;
 }
 const flitFlocks = w => w < FLITTER_WAVE ? 0 : w >= 12 ? 3 : w >= 8 ? 2 : 1;
 function spawnWave() {
   rocks = [];
-  const n = Math.min(START_ROCKS + wave - 1, MAX_ROCKS);
+  const n = bigRocks(wave), nIron = ironRocks(wave);
   for (let i = 0; i < n; i++) {
     let x, y, tries = 0;
     do {                                            // start along the edges, away from the ship
       if (Math.random() < 0.5) { x = Math.random() < 0.5 ? rnd(0, 20) : rnd(W - 20, W); y = rnd(0, PH); }
       else { y = Math.random() < 0.5 ? rnd(0, 20) : rnd(PH - 20, PH); x = rnd(0, W); }
     } while (ship && wdist(x, y, ship.x, ship.y) < 70 && tries++ < 30);
-    rocks.push(makeRock(0, wrapX(x), wrapY(y)));
+    rocks.push(makeRock(0, wrapX(x), wrapY(y), null, i < nIron));
   }
   enemyTimer = enemyDelay();
   flitQ = state === "title" ? 0 : flitFlocks(wave); flitTimer = rnd(FLITTER_GAP[0], FLITTER_GAP[1]);
@@ -1487,7 +1521,7 @@ function breakRock(i, hitVX, hitVY) {
   if (r.size === 0) sfx.big(); else if (r.size === 1) sfx.mid(); else sfx.small();
   if (r.size < 2) {
     const dir = Math.atan2(r.vy + (hitVY || 0) * 0.08, r.vx + (hitVX || 0) * 0.08);
-    for (let k = 0; k < 2; k++) { const c = makeRock(r.size + 1, r.x, r.y, dir + (k ? 0.8 : -0.8)); rocks.push(c); kids.push(c); }
+    for (let k = 0; k < 2; k++) { const c = makeRock(r.size + 1, r.x, r.y, dir + (k ? 0.8 : -0.8), r.iron); rocks.push(c); kids.push(c); }
   } else if (Math.random() < gemChance()) {
     gems.push({ x: r.x, y: r.y, vx: r.vx * 0.3, vy: r.vy * 0.3, life: gemLife() });
   }
@@ -1495,8 +1529,9 @@ function breakRock(i, hitVX, hitVY) {
 }
 // the player broke meteor i (with a shot, an orbiter, an ability or by ramming it): points, XP and charge
 function scoreBreak(i, vx, vy, how) {
-  const r = rocks[i], sz = r.size;
-  addScore(ROCK_POINTS[sz]); statKill(["big", "mid", "small"][sz] + " meteor"); prXP(1);
+  const r = rocks[i], sz = r.size, mul = speedMul();
+  const pts = Math.round(ROCK_POINTS[sz] * (r.iron ? IRON_MULT : 1) * mul);
+  addScore(pts); if (mul > 1 || r.iron) popup(r.x, r.y - 6, pts); statKill(["big", "mid", "small"][sz] + " meteor"); prXP(1);
   if (how !== "nova" && how !== "storm") chargeSlot1(1);   // an ability never charges itself
   breakTimes.push(time); while (breakTimes.length && breakTimes[0] < time - SLIDE_SECS) breakTimes.shift();
   if (breakTimes.length >= SLIDE_COUNT) unlock("slide");
@@ -1514,6 +1549,7 @@ function scoreBreak(i, vx, vy, how) {
 }
 function updateRocks(dt) {
   for (const r of rocks) {
+    if (r.flash > 0) r.flash -= dt;
     r.x = wrapX(r.x + r.vx * dt); r.y = wrapY(r.y + r.vy * dt);
     r.spin = ((r.spin + r.spinV * dt) % SPIN_FRAMES + SPIN_FRAMES) % SPIN_FRAMES;
   }
@@ -1619,7 +1655,7 @@ function killFlitter(f, byPlayer) {
   if (f.dead) return;
   f.dead = true;
   explode(f.x, f.y, pal().flit, 6, 30);
-  if (byPlayer) { addScore(FLITTER_POINTS); statKill("flitter"); prXP(1); chargeSlot1(1); sfx.flit(); }
+  if (byPlayer) { const pts = Math.round(FLITTER_POINTS * speedMul()); addScore(pts); if (pts > FLITTER_POINTS) popup(f.x, f.y - 5, pts); statKill("flitter"); prXP(1); chargeSlot1(1); sfx.flit(); }
 }
 const flitHit = (f, x, y, r) => !f.dead && f.age > FLIT_SAFE && wdist(x, y, f.x, f.y) < r;
 
@@ -1684,7 +1720,7 @@ function updateSeekers(dt) {
       }
       s.x = wrapX(s.x + s.vx * h); s.y = wrapY(s.y + s.vy * h); s.life -= h;
       const i = hitRock(s.x, s.y, 1);
-      if (i >= 0) { scoreBreak(i, s.vx, s.vy, "storm"); s.life = 0; continue; }
+      if (i >= 0) { if (!chipRock(i)) scoreBreak(i, s.vx, s.vy, "storm"); s.life = 0; continue; }
       for (const f of flitters) if (flitHit(f, s.x, s.y, 4)) { killFlitter(f, true); s.life = 0; break; }
     }
   }
@@ -1788,6 +1824,7 @@ function collide() {
     if (s.life <= 0) continue;
     const i = hitRock(s.x, s.y, 1);
     if (i >= 0 && (!s.sp || rocks[i].size === 2)) {
+      if (chipRock(i)) { s.life = 0; continue; }       // an iron meteor takes more than one hit
       const sz = scoreBreak(i, s.vx, s.vy, s.sp ? "spark" : "shot");
       if (!(sz === 2 && rank >= PIERCE_RANK && !s.o)) s.life = 0;   // rank 3: your shots go through small meteors
       continue;
@@ -1800,7 +1837,7 @@ function collide() {
   // raider shots break meteors too (no points)
   for (const s of eshots) {
     const i = hitRock(s.x, s.y, 0);
-    if (i >= 0) { breakRock(i, s.vx, s.vy); s.life = 0; }
+    if (i >= 0) { if (!chipRock(i)) breakRock(i, s.vx, s.vy); s.life = 0; }
   }
   eshots = eshots.filter(s => s.life > 0);
 
@@ -2090,6 +2127,12 @@ function drawHUD(p) {
   if (inGame) {
     text("RANK", 3, 249, "#888888");
     for (let k = 0; k < RANK_MAX; k++) { ctx.fillStyle = k < rank ? p.hud : "#333333"; ctx.fillRect(21 + k * 5, 250, 4, 3); }
+    // speed meter, bottom middle: the bar fills with speed; the marks are the x1.5 and x2 bonus speeds
+    const mx = 96, mw = 40, top = MAX_SPEED * thrustMul(), mul = speedMul();
+    ctx.fillStyle = "#333333"; ctx.fillRect(mx, 250, mw, 3);
+    ctx.fillStyle = mul >= 2 ? "#ffffff" : mul > 1 ? p.hud : "#777777"; ctx.fillRect(mx, 250, Math.round(mw * clamp(shipSpeed() / top, 0, 1)), 3);
+    ctx.fillStyle = "#000000"; for (const [v] of SPEED_BONUS) ctx.fillRect(mx + Math.round(mw * Math.min(1, v / top)), 250, 1, 3);
+    text(mul > 1 ? "X" + mul : "SPEED", mx + mw + 4, 249, mul >= 2 ? "#ffffff" : mul > 1 ? p.hud : "#888888");
   }
 }
 
@@ -2103,7 +2146,7 @@ function draw() {
     ctx.fillStyle = s.b ? "#ffffff" : p.star;
     ctx.fillRect(s.x, s.y + TOP, 1, 1);
   }
-  for (const r of rocks) drawWrapped(rockSprite(ROCK_SIZES[r.size], r.seed, Math.floor(r.spin), p), r.x, r.y);
+  for (const r of rocks) drawWrapped(rockSprite(ROCK_SIZES[r.size], r.seed, Math.floor(r.spin), r.iron && r.flash <= 0 ? ironPal(p) : p), r.x, r.y);
   if (anchorT > 0 && (anchorT > 1 || Math.floor(time * 8) % 2))       // Slow Field: a faint pull line under every meteor
     for (const r of rocks) { ctx.fillStyle = p.plHi; ctx.fillRect(Math.round(r.x) - 1, Math.round(r.y + ROCK_SIZES[r.size] / 2 + 2) + TOP, 3, 1); }
   for (const g of gems) {
@@ -2852,7 +2895,7 @@ const MENU = {
     const s = { score, lives: lv, wave, nextLife, rank: lost ? Math.max(0, rank - 1) : rank, run: lost ? 0 : cleanRun, lost: lost || waveLost,
       s1: s1Charges, s1Kills, cd: Math.ceil(slot2Cd), orb: orbiters.length, last: lastUsed, iron: ironUsed, gems: gemsGot, pr: prSaveRun() };
     if (clearing || !rocks.length) { s.wave = wave + 1; s.lost = false; s.iron = false; }
-    else s.rocks = rocks.map(r => [r.size, Math.round(r.x), Math.round(r.y), +r.vx.toFixed(1), +r.vy.toFixed(1), r.seed]);
+    else s.rocks = rocks.map(r => [r.size, Math.round(r.x), Math.round(r.y), +r.vx.toFixed(1), +r.vy.toFixed(1), r.seed, r.iron ? r.hp : 0]);
     return s;
   },
   load: s => {
@@ -2865,13 +2908,14 @@ const MENU = {
     slot2Cd = clamp(+s.cd || 0, 0, ANCHOR_RECHARGE); lastUsed = !!s.last; ironUsed = !!s.iron; gemsGot = Math.max(0, s.gems | 0);
     orbiters = []; for (let k = clamp(s.orb | 0, 0, MAX_ORBITERS); k > 0; k--) addOrbiter();
     spawnWave();
-    if (s.rocks) rocks = s.rocks.map(([size, x, y, vx, vy, seed]) => ({ size, x, y, vx, vy, seed, spin: rnd(0, SPIN_FRAMES), spinV: rnd(-6, 6) * (size + 1) * 0.6, nv: 0, bump: 0 }));
+    if (s.rocks) rocks = s.rocks.map(([size, x, y, vx, vy, seed, ih]) => ({ size, x, y, vx, vy, seed, spin: rnd(0, SPIN_FRAMES), spinV: rnd(-6, 6) * (size + 1) * 0.6, nv: 0, bump: 0,
+      iron: ih > 0, hp: ih > 0 ? clamp(ih | 0, 1, IRON_HP[size]) : 1, flash: 0 }));
   },
   saveLine: s => "WAVE " + s.wave + "   SCORE " + String(s.score).padStart(6, "0"),
   howTo: [
     { title: "SHOP AND RANK", text: [
       "#STAR ORE",
-      "Everything you score earns Star Ore: 1 for every 200 points, plus extra for clean waves, Needles, Mantas, waves cleared without thrusting and 20 gems in a game. Nothing drops it: you earn it by playing.",
+      "Everything you score earns Star Ore: 1 for every 120 points, plus extra for clean waves, Needles, Mantas, waves cleared without thrusting and 20 gems in a game. Nothing drops it: you earn it by playing.",
       "It is saved at the end of every wave and at game over, so losing a ship never loses it.",
       "#THE SALVAGE DOCK",
       "Tap SHOP on the title or game-over screen. Tap an upgrade once to see it, again to buy it. Upgrades last forever.",
@@ -2899,12 +2943,15 @@ const MENU = {
       "#TIPS",
       "Your ship drifts after you let go. Short bursts of thrust are easier to control.",
       "After you lose a ship, the next one waits for a clear spot in the middle and blinks safe for 2 seconds.",
-      "Each wave has one more big meteor, up to 11. From wave 4 flocks of Flitters join in. Spare ships come from the shop and the Second Wind card, not from points.",
+      "A new big meteor joins every 2 waves, up to 8. From wave 5 some are IRON and take more hits. From wave 4 flocks of Flitters join in. Spare ships come from the shop and the Second Wind card, not from points.",
+      "#SPEED BONUS",
+      "Meteors and Flitters you break while flying fast pay more: x1.5 at half speed, x2 near top speed. The SPEED bar at the bottom shows it; the two marks are where each bonus starts.",
     ] },
     { title: "METEORS", cards: [
       { name: "BIG METEOR", pts: "25", fps: 10, scale: 2, art: () => menuSpin(0), lines: ["SLOW. SPLITS INTO TWO MEDIUM METEORS."] },
       { name: "MEDIUM METEOR", pts: "50", fps: 12, scale: 2, art: () => menuSpin(1), lines: ["FASTER. SPLITS INTO TWO SMALL METEORS."] },
       { name: "SMALL METEOR", pts: "100", fps: 14, scale: 2, art: () => menuSpin(2), lines: ["QUICK AND HARD TO HIT. CRUMBLES AWAY, SOMETIMES LEAVING A GEM."] },
+      { name: "IRON METEOR", pts: "X2   FROM WAVE 5", fps: 10, scale: 2, art: () => menuSpin(0, true), lines: ["DARKER AND TOUGHER: BIG ONES TAKE 3 HITS, MEDIUM 2, SMALL 1. WORTH DOUBLE."] },
       { name: "GEM", pts: "150", scale: 2, art: () => sprite("gem", pal()), lines: ["FLY INTO IT BEFORE IT FADES AFTER 6 SECONDS."] },
     ] },
     { title: "RAIDERS", cards: [
@@ -2940,7 +2987,7 @@ function menuOrbitArt() {
     g.drawImage(sprite("orbiter", p, false), Math.round(9 + Math.cos(a) * 8), Math.round(9 + Math.sin(a) * 8));
   }));
 }
-function menuSpin(size) { return Array.from({ length: SPIN_FRAMES }, (_, f) => rockSprite(ROCK_SIZES[size], 2, f, pal())); }
+function menuSpin(size, iron) { return Array.from({ length: SPIN_FRAMES }, (_, f) => rockSprite(ROCK_SIZES[size], 2, f, iron ? ironPal(pal()) : pal())); }
 function menuWarpArt() {
   const p = pal();
   return [0, 1, 2].map(k => menuCanvas("warp" + p.id + k, 13, 13, g => {
