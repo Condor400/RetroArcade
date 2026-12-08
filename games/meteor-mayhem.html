@@ -45,17 +45,17 @@ const SCORE_KEY = "arcade." + GAME_ID + ".scores";
 // ship
 const TURN_SPEED = 4.6;          // radians per second (keyboard)
 const STICK_TURN_SPEED = 9;      // radians per second when steering by touch
-const THRUST = 150;              // px/s² at full thrust
-const MAX_SPEED = 150;           // px/s
+const THRUST = 125;              // px/s² at full thrust
+const MAX_SPEED = 120;           // px/s
 const DRAG = 0.55;               // velocity lost per second (fraction, smooth)
 const SHIP_R = 4;                // hit radius
 const INVULN_TIME = 2.2;         // seconds of blinking safety after respawn
 const WARP_COOLDOWN = 4;         // seconds between warps
 
 // touch "thumb stick" (anchored where the finger lands, in logical px)
-const STICK_DEAD = 5;            // smaller drags do nothing
-const STICK_THRUST = 15;         // drag farther than this to thrust
-const STICK_FULL = 32;           // full thrust here
+const STICK_DEAD = 9;            // smaller drags do nothing
+const STICK_THRUST = 19;         // drag farther than this to thrust
+const STICK_FULL = 36;           // full thrust here
 const STICK_MAX = 40;            // the anchor follows the finger beyond this
 const SENS = 0.77;               // stick drag, × the shared scale (cabDrag): same thumb travel on every device
 
@@ -76,7 +76,7 @@ const IRON_WAVE = 5;
 const IRON_HP = [3, 2, 1];                    // hits each size takes
 const IRON_MULT = 2;                          // points x2
 // speed bonus: meteors and Flitters you break while flying fast pay more
-const SPEED_BONUS = [[128, 2], [75, 1.5]];    // [ship speed in px/s, points multiplier], fastest first
+const SPEED_BONUS = [[102, 2], [60, 1.5]];    // [ship speed in px/s, points multiplier], fastest first
 const GEM_CHANCE = 0.14;                      // small meteors sometimes leave a gem
 const GEM_POINTS = 150, GEM_LIFE = 6;
 
@@ -94,17 +94,17 @@ const FLITTER_SPEED = 30;                     // px/s, +1 per wave (up to +25)
 const FLITTER_POINTS = 60;
 const FLITTER_GAP = [6, 12];                  // seconds before each flock
 // slot 1: Nova Ring (or Shard Rain from Hauler Rank 8), charged by meteor breaks
-const NOVA_BREAKS = 40;                       // breaks that charge one use
+const NOVA_BREAKS = 50;                       // breaks that charge one use
 const SLOT1_MAX = 1, SLOT1_START = 1;         // charges you can hold / start with
 const NOVA_RADIUS = 64, NOVA_SECS = 0.35;     // the ring grows to this radius in this time
-const STORM_SHOTS = 12, STORM_SPEED = 200;    // Shard Rain: seeking shots and their speed
+const STORM_SHOTS = 8, STORM_SPEED = 200;    // Shard Rain: seeking shots and their speed
 // slot 2: Bump Field (or Slow Field from Hauler Rank 12)
 const BUMPER_SECS = 6, BUMPER_RECHARGE = 25;  // meteors that touch the field bounce off and break
 const ANCHOR_SECS = 4, ANCHOR_RECHARGE = 30, ANCHOR_SLOW = 0.3;   // every meteor slows to 30%
 // weapon rank: +1 for each wave cleared without losing a ship, -1 for each ship lost
 const RANK_MAX = 3;
-const RANK_SHOT_MAX = [SHOT_MAX, 6, 6, 6];    // shots (volleys) on screen at rank 0-3
-const RANK_FIRE_GAP = [FIRE_GAP, FIRE_GAP, 0.12, 0.11];   // seconds between shots at rank 0-3
+const RANK_SHOT_MAX = [SHOT_MAX, 5, 5, 5];    // shots (volleys) on screen at rank 0-3
+const RANK_FIRE_GAP = [FIRE_GAP, FIRE_GAP, 0.13, 0.12];   // seconds between shots at rank 0-3
 const PIERCE_RANK = 3;                        // from rank 3 your shots go through small meteors
 // (Connor, 2026-12-08: no range upgrades and no twin shots; shot range is always SHOT_LIFE)
 // orbiters: drones that circle your ship, fire at nearby pieces and take one hit for you
@@ -660,11 +660,11 @@ const PROG = {
   ach: { first: "salvage", max: "fullsalvage" },
   tracks: [
     { id: "life",  name: "SPARE HULL",    desc: "A PERMANENT 3RD SPARE SHIP",  max: 1, life: true, icon: "heart" },
-    { id: "coil",  name: "HOT COILS",     desc: "-4% TIME BETWEEN SHOTS",      max: 5, icon: "gap" },
+    { id: "coil",  name: "HOT COILS",     desc: "-2% TIME BETWEEN SHOTS",      max: 5, icon: "gap" },
     { id: "thrust",name: "THRUSTERS",     desc: "+6% THRUST AND TOP SPEED",    max: 5, icon: "speed" },
-    { id: "core",  name: "NOVA CORE",     desc: "SLOT 1: 5 FEWER BREAKS",      max: 5, icon: "nova" },
-    { id: "batt",  name: "FIELD BATTERY", desc: "SLOT 2: RECHARGE -2 S",       max: 5, icon: "shield" },
-    { id: "bay",   name: "ORBITER BAY",   desc: "ORBITERS +8% FIRE. 3+: START", max: 5, icon: "orbit" },
+    { id: "core",  name: "NOVA CORE",     desc: "SLOT 1: 3 FEWER BREAKS",      max: 5, icon: "nova" },
+    { id: "batt",  name: "FIELD BATTERY", desc: "SLOT 2: RECHARGE -1 S",       max: 5, icon: "shield" },
+    { id: "bay",   name: "ORBITER BAY",   desc: "ORBITERS +4% FIRE. 5: START", max: 5, icon: "orbit" },
   ],
   charms: [
     { id: "magnet", name: "GEM MAGNET",   cost: 300,  icon: "gem",    desc: "GEMS DRIFT TO YOU AND LAST 10 SECONDS" },
@@ -675,14 +675,13 @@ const PROG = {
     { id: "lucky",  name: "LUCKY STAR",   cost: 1200, icon: "star",   desc: "ONCE A GAME, THE HIT ON YOUR LAST SHIP MISSES" },
   ],
   slot1: [{ id: "nova", name: "NOVA RING", icon: "nova", desc: "A RING BREAKS EVERY PIECE NEAR YOU" },
-          { id: "storm", name: "SHARD RAIN", icon: "split", desc: "12 SEEKING SHOTS FLY AT THE NEAREST PIECES" }],
+          { id: "storm", name: "SHARD RAIN", icon: "split", desc: "8 SEEKING SHOTS FLY AT THE NEAREST PIECES" }],
   slot2: [{ id: "bumper", name: "BUMP FIELD", icon: "shield", desc: "METEORS BOUNCE OFF AND BREAK FOR 6 SECONDS" },
           { id: "anchor", name: "SLOW FIELD", icon: "anchor", desc: "EVERY METEOR SLOWS DOWN FOR 4 SECONDS" }],
   boons: [
-    { id: "rapid",  name: "RAPID COIL",   lines: ["FIRE 8%", "FASTER"],            max: 3, rar: 0, icon: "gap" },
-    { id: "barrel", name: "EXTRA BARREL", lines: ["+2 SHOTS", "ON SCREEN"],        max: 2, rar: 0, icon: "plus" },
-    { id: "spread", name: "SPREAD SHOT",  lines: ["+2 ANGLED", "SIDE SHOTS"],      max: 2, rar: 1, icon: "split" },
-    { id: "novac",  name: "NOVA CHARGE",  lines: ["+1 SLOT 1 CHARGE", "HOLD 1 MORE"], max: 2, rar: 1, icon: "nova", take: () => { s1Charges = Math.min(s1Max(), s1Charges + 1); } },
+    { id: "rapid",  name: "RAPID COIL",   lines: ["FIRE 5%", "FASTER"],            max: 2, rar: 0, icon: "gap" },
+    { id: "barrel", name: "EXTRA BARREL", lines: ["+1 SHOT", "ON SCREEN"],         max: 2, rar: 0, icon: "plus" },
+    { id: "novac",  name: "NOVA CHARGE",  lines: ["+1 SLOT 1 CHARGE", "HOLD 1 MORE"], max: 1, rar: 1, icon: "nova", take: () => { s1Charges = Math.min(s1Max(), s1Charges + 1); } },
     { id: "orbiter",name: "ORBITER",      lines: ["+1 ORBITER", "NOW"],            max: 2, rar: 0, icon: "orbit", take: () => addOrbiter(), ok: () => orbiters.length < MAX_ORBITERS },
     { id: "gyro",   name: "GYRO",         lines: ["TURN 15%", "FASTER"],           max: 2, rar: 0, icon: "orbit" },
     { id: "brake",  name: "AIR BRAKE",    lines: ["COAST TO A STOP", "30% SOONER"], max: 2, rar: 0, icon: "anchor" },
@@ -695,7 +694,7 @@ const PROG = {
   warp: [{ wave: 6, rank: 4, best: 10, bonus: 5000 }, { wave: 11, rank: 15, best: 15, bonus: 15000 }, { wave: 16, rank: 20, best: 20, bonus: 30000 }],
 };
 const FEAT_CLEAN = 3, FEAT_NEEDLE = 3, FEAT_MANTA = 1, FEAT_STILL = 4, FEAT_GEMS = 5;   // Star Ore for feats
-const CHAIN_CHANCE = 0.3;                     // Chain Break boon: chance a big meteor's piece crumbles at once
+const CHAIN_CHANCE = 0.15;                    // Chain Break boon: chance a big meteor's piece crumbles at once
 
 // ---------- RPG progress (same block in every game; only PROG above it changes) ----------
 // Currency is earned in play only (score / PROG.div + feats) and banked at every
@@ -1347,11 +1346,11 @@ let breakTimes = [], gemsGot = 0;
 
 const pal = () => PALETTES[(wave - 1) % PALETTES.length];
 // what weapon rank, the shop, charms and boons add (see "RPG progress")
-const fireGap = () => Math.max(0.09, RANK_FIRE_GAP[rank] * Math.pow(0.96, tr("coil")) * Math.pow(0.92, bl("rapid")));
-const shotMax = () => RANK_SHOT_MAX[rank] + 2 * bl("barrel");
-const s1Need = () => NOVA_BREAKS - 5 * tr("core");
+const fireGap = () => Math.max(0.11, RANK_FIRE_GAP[rank] * Math.pow(0.98, tr("coil")) * Math.pow(0.95, bl("rapid")));
+const shotMax = () => RANK_SHOT_MAX[rank] + bl("barrel");
+const s1Need = () => NOVA_BREAKS - 3 * tr("core");
 const s1Max = () => SLOT1_MAX + bl("novac");
-const slot2Recharge = () => (prSlot(2) === "anchor" ? ANCHOR_RECHARGE : BUMPER_RECHARGE) - 2 * tr("batt");
+const slot2Recharge = () => (prSlot(2) === "anchor" ? ANCHOR_RECHARGE : BUMPER_RECHARGE) - tr("batt");
 const gemChance = () => GEM_CHANCE * (1 + 0.5 * bl("gemluck"));
 const gemPoints = () => GEM_POINTS + 75 * bl("gemluck");
 const gemLife = () => ch("magnet") ? 10 : GEM_LIFE;
@@ -1360,7 +1359,7 @@ const turnMul = () => 1 + 0.15 * bl("gyro");                 // Gyro boon
 const shipSpeed = () => ship && ship.alive ? Math.hypot(ship.vx, ship.vy) : 0;
 const speedMul = () => { const v = shipSpeed(), b = SPEED_BONUS.find(([min]) => v >= min); return b ? b[1] : 1; };
 const warpGap = () => ch("hop") ? 2 : WARP_COOLDOWN;
-const orbGap = () => ORBITER_GAP * Math.pow(0.92, tr("bay"));
+const orbGap = () => ORBITER_GAP * Math.pow(0.96, tr("bay"));
 const runScore = () => Math.max(0, score - prRun.bonus);   // raiders sharpen with this run's points, not the warp bonus
 const canAct = () => state === "play" && ship && ship.alive && ship.warping <= 0 && !paused && !clearing && !prChoice;
 
@@ -1432,11 +1431,10 @@ function updateShip(dt) {
   fireTimer -= dt;
   if (((ptr && ptr.fire) || cabFireHeld() || keys.Space) && fireTimer <= 0) fire();
 }
-// one volley: 1 shot, plus a pair of angled side shots per Spread Shot level
+// one shot straight ahead (Spread Shot was taken out on 2026-12-08)
 function fire() {
-  const s = ship, spread = bl("spread");
-  const size = 1 + 2 * spread;
-  if (shots.filter(x => !x.o).length + size > shotMax() * size) return;
+  const s = ship;
+  if (shots.filter(x => !x.o).length >= shotMax()) return;
   fireTimer = fireGap();
   const life = SHOT_LIFE;
   const add = (da, side) => {
@@ -1445,7 +1443,6 @@ function fire() {
       vx: s.vx + Math.sin(a) * SHOT_SPEED, vy: s.vy - Math.cos(a) * SHOT_SPEED, life });
   };
   add(0, 0);
-  for (let k = 1; k <= spread; k++) { add(0.21 * k, 0); add(-0.21 * k, 0); }
   sfx.shoot();
 }
 // Warp lands at the safest of a dozen random spots.
@@ -1541,8 +1538,9 @@ function scoreBreak(i, vx, vy, how) {
     const k = rocks.indexOf(kids[0]);
     if (k >= 0) scoreBreak(k, 0, 0, how === "nova" ? "nova" : "chain");
   }
-  if (sz === 2 && ch("shatter") && how !== "spark") {        // Shatter Shot charm: 4 sparks that break small pieces
-    for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + rnd(-0.3, 0.3);
+  if (sz === 2 && ch("shatter") && how !== "spark") {        // Shatter Shot charm: 2 sparks that break small pieces
+    const a0 = rnd(0, Math.PI * 2);
+    for (let k = 0; k < 2; k++) { const a = a0 + k * Math.PI + rnd(-0.3, 0.3);
       shots.push({ x: r.x, y: r.y, vx: Math.cos(a) * 160, vy: Math.sin(a) * 160, life: 0.3, o: 1, sp: 1 }); }
   }
   return sz;
@@ -1983,7 +1981,7 @@ function startGame() {
   state = "play";
   const warp = prStart();                            // shop, charms and loadout for this run
   lives = START_LIVES + tr("life");
-  for (let i = tr("bay") >= 5 ? 2 : tr("bay") >= 3 ? 1 : 0; i > 0; i--) addOrbiter();
+  if (tr("bay") >= 5) addOrbiter();
   if (warp) {                                        // warp start: later wave, bonus points, rank 1, an orbiter
     wave = warp.wave; score = warp.bonus; hi = Math.max(hi, score); rank = 1; addOrbiter();
   }
@@ -2938,7 +2936,7 @@ const MENU = {
       "Keyboard: left and right turn, up thrusts, Space fires, 1 and 2 use the abilities, down or Shift warps, P pauses, Esc opens this menu, M mutes.",
       "#EARN YOUR POWER",
       "Clear a wave without losing a ship to raise your weapon RANK (up to 3, bottom left). Losing a ship drops one rank.",
-      "RANK 1: 6 shots at a time. RANK 2: faster fire. RANK 3: faster still, and your shots go through small meteors.",
+      "RANK 1: 5 shots at a time. RANK 2: faster fire. RANK 3: faster still, and your shots go through small meteors.",
       "Every 2nd clean wave in a row also brings an ORBITER, up to 2.",
       "#TIPS",
       "Your ship drifts after you let go. Short bursts of thrust are easier to control.",
