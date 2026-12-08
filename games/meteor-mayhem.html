@@ -87,7 +87,22 @@ const GEM_POINTS = 150, GEM_LIFE = 6;
 
 // raiders (the alien ships)
 const MANTA_POINTS = 250, NEEDLE_POINTS = 1000;
+const SKIMMER_POINTS = 400, LANCER_POINTS = 500, LAYER_POINTS = 600, MINE_POINTS = 50;
+const SKIMMER_WAVE = 3, LANCER_WAVE = 5, LAYER_WAVE = 7;   // first wave each new raider can come
+const RAIDERS_2_WAVE = 4, RAIDERS_3_WAVE = 8;  // up to 2 raiders at once from wave 4, 3 from wave 8
+const RAIDER_SAFE = 0.4;                      // seconds after entering before a raider can hit or be hit
+const LANCER_AIM = 0.6, LANCER_DASH = 150, LANCER_DASH_SECS = 0.7, LANCER_STAY = 11;   // blink, then dash (px/s) for this long
+const MINE_LIFE = 9, MINE_MAX = 8, MINE_ARM = 0.5; // a Layer's mines: seconds they last, most at once, seconds before armed
 const ENEMY_SHOT_SPEED = 105, ENEMY_SHOT_LIFE = 1.5;
+
+// the Harrow, a boss ship every 5th wave (the wave clears once it and every meteor are gone)
+const BOSS_EVERY = 5, BOSS_HP = 40, BOSS_HP_STEP = 15;   // hits: 40, +15 each time it comes back
+const BOSS_W = 28, BOSS_H = 12, BOSS_POINTS = 5000, BOSS_GEMS = 5, BOSS_FEAT = 5;   // points x (wave / 5); Star Ore feat
+const BOSS_NOVA = 8;                          // hits a Nova Ring does to it (shots 1, Shard Rain 2)
+
+// comets: a fast meteor streaks straight across once (not part of the wave)
+const COMET_WAVE = 2, COMET_GAP = [14, 26];   // first wave; seconds between comets (sooner in later waves)
+const COMET_SPEED = 135, COMET_SPEED_MAX = 190, COMET_WARN = 1, COMET_POINTS = 400;
 
 const START_LIVES = 3;                        // ships at the start (the one you fly + 2 spares); the shop sells a 3rd spare
 const EXTRA_LIFE_EVERY = 0;                   // points per extra ship; 0 = none (Connor, 2026-12-08: same rule as the other shooters; was 10000)
@@ -172,6 +187,24 @@ const SPR = {
     rows: ["...AA...", "A.ABBA.A", ".AAWWAA.", "A.ABBA.A", "...AA..."],
     colors: p => ({ A:p.needle, B:"#ffffff", W:"#000000" }),
   },
+  skimmer0: { rows: ["...AAAA...", ".AABWWBAA.", "AAAAAAAAAA", ".B.B..B.B."], colors: p => ({ A:p.mantaHi, B:p.needle, W:"#ffffff" }) },
+  skimmer1: { rows: ["...AAAA...", ".AAWWBBAA.", "AAAAAAAAAA", "B.B.BB.B.B"], colors: p => ({ A:p.mantaHi, B:p.needle, W:"#ffffff" }) },
+  lancer0: { rows: ["A.....", "AAA...", "ABBAAA", "ABBAAA", "AAA...", "A....."], colors: p => ({ A:p.needle, B:"#ffffff" }) },
+  lancer1: { rows: ["A.....", "AAAW..", "ABBAAA", "ABBAAA", "AAAW..", "A....."], colors: p => ({ A:p.needle, B:"#ffffff", W:"#ffffff" }) },
+  layer0: { rows: ["..AAAAAA..", ".ABBBBBBA.", "AAKAAAAKAA", "AAAAAAAAAA", ".A.A..A.A.", ".....W...."], colors: p => ({ A:p.flit, B:"#ffffff", K:"#000000", W:"#ffffff" }) },
+  layer1: { rows: ["..AAAAAA..", ".ABBBBBBA.", "AAAKAAKAAA", "AAAAAAAAAA", "A.A....A.A", "....W....."], colors: p => ({ A:p.flit, B:"#ffffff", K:"#000000", W:"#ffffff" }) },
+  harrow0: {
+    rows: ["..........AAAAAAAA..........", "......AAAABBBBBBBBAAAA......", "...AAAAKKAAWWWWWWAAKKAAAA...", ".AAAAAAAAAAAAAAAAAAAAAAAAAA.",
+           "AACCAAAACCAAAAAAAAAACCAAAACCA", "AAAAAAAAAAAAAAAAAAAAAAAAAAAA", ".AA..AA..AA..AAAA..AA..AA..A.", "..C...C...C...CC...C...C..C..",
+           "...........AAAAAA...........", "............BBBB............", ".............CC.............", ".............C.............."],
+    colors: p => ({ A:p.manta, B:p.mantaHi, C:p.needle, W:"#ffffff", K:"#000000" }),
+  },
+  harrow1: {
+    rows: ["..........AAAAAAAA..........", "......AAAABBBBBBBBAAAA......", "...AAAAKKAAWWWWWWAAKKAAAA...", ".AAAAAAAAAAAAAAAAAAAAAAAAAA.",
+           "AAAACCAAAACCAAAAAACCAAAACCAA", "AAAAAAAAAAAAAAAAAAAAAAAAAAAA", "A..AA..AA..AAAA..AA..AA..AA.", ".C...C...C...CC...C...C...C.",
+           "...........AAAAAA...........", "............BBBB............", "............CCCC............", ".............CC............."],
+    colors: p => ({ A:p.manta, B:p.mantaHi, C:p.needle, W:"#ffffff", K:"#000000" }),
+  },
   flit0: { rows: ["AA.AA", "ABWBA", ".AWA.", "..A.."], colors: p => ({ A:p.flit, B:"#ffffff", W:"#000000" }) },
   flit1: { rows: [".....", "AAWAA", "ABWBA", "A...A"], colors: p => ({ A:p.flit, B:"#ffffff", W:"#000000" }) },
   orbiter: { rows: [".W.", "WCW", ".W."], colors: p => ({ W:"#ffffff", C:p.plHi }) },
@@ -204,14 +237,40 @@ function sprite(name, p, flip) {
   return c;
 }
 
+// Ships sold in the Hangar (Star Ore). The one you fly is kept in the shop's
+// "s2" field (synced; it was the old second ability slot), the ones you own in "own".
+// Traits: speed (thrust and top speed), turn, drag (coasting), r (hit size), guard
+// (a shield that takes the first hit each wave), gem (+points per gem) and gemLife.
+const SHIPS = [
+  { id: "hull_arrow", name: "ARROWHEAD", cost: 0, lines: ["BALANCED.", "YOUR FIRST SHIP"], rows: SPR.ship.rows },
+  { id: "hull_dart", name: "DART", cost: 700, lines: ["15% FASTER,", "TURNS 10% FASTER"], speed: 1.15, turn: 1.1,
+    rows: ["....W....", "....W....", "...WCW...", "...ACA...", "..AACAA..", "..AAAAA..", ".AA.A.AA.", "AA..B..AA", "A.......A"] },
+  { id: "hull_glider", name: "GLIDER", cost: 900, lines: ["COASTS 2X AS FAR,", "TURNS 15% FASTER"], drag: 0.5, turn: 1.15,
+    rows: ["....W....", "...WCW...", "...ACA...", "..AACAA..", "AAAAAAAAA", "AAAABAAAA", ".A..A..A.", "....A....", "........."] },
+  { id: "hull_wisp", name: "WISP", cost: 1200, lines: ["SMALLER:", "HARDER TO HIT"], r: 3,
+    rows: [".........", ".........", "....W....", "...WCW...", "...ACA...", "..AAAAA..", "..A.B.A..", ".........", "........."] },
+  { id: "hull_bulwark", name: "BULWARK", cost: 1500, lines: ["SHIELD TAKES THE", "1ST HIT EACH WAVE", "10% SLOWER"], guard: true, speed: 0.9,
+    rows: ["...WWW...", "..WCCCW..", "..ACCCA..", ".AAAAAAA.", "AAAAAAAAA", "AABAAABAA", "AA.AAA.AA", "A..B.B..A", "........."] },
+  { id: "hull_hauler", name: "HAULER", cost: 1800, lines: ["GEMS +100 AND", "LAST 4 S LONGER"], gem: 100, gemLife: 4,
+    rows: ["....W....", "...WCW...", "..AACAA..", ".AAAAAAA.", ".ABABABA.", ".AAAAAAA.", ".AA...AA.", ".B.....B.", "........."] },
+];
+const SHIP_IDS = SHIPS.map(h => h.id);
+const shipOwned = id => id === SHIPS[0].id || (SHIP_IDS.includes(id) && typeof prShop !== "undefined" && !!prShop && prShop.own.includes(id));
+// the ship you fly: this run's pick, or the Hangar's pick between games
+function hullNow() {
+  const id = state !== "title" && typeof prRun !== "undefined" && prRun && prRun.s2 ? prRun.s2 : typeof prShop !== "undefined" && prShop ? prShop.s2 : "";
+  return SHIPS.find(h => h.id === id) || SHIPS[0];
+}
+
 // The ship sprite turned to one of 32 headings (nearest-pixel, so it stays crisp).
 const HEADINGS = 32;
-function shipSprite(p, angle) {
+function shipSprite(p, angle, hid) {
+  const hull = SHIPS.find(h => h.id === hid) || hullNow();
   const f = ((Math.round(angle / (Math.PI * 2) * HEADINGS) % HEADINGS) + HEADINGS) % HEADINGS;
-  const k = "shipR|" + p.id + "|" + f;
+  const k = "shipR|" + hull.id + "|" + p.id + "|" + f;
   let c = spriteCache.get(k);
   if (c) return c;
-  const def = SPR.ship, colors = def.colors(p);
+  const def = { rows: hull.rows }, colors = SPR.ship.colors(p);
   const n = def.rows.length, half = (n - 1) / 2, out = 13, oh = (out - 1) / 2;
   const a = f / HEADINGS * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
   c = document.createElement("canvas");
@@ -386,6 +445,11 @@ const sfx = {
   charged: () => [660, 990, 1320].forEach((f, i) => tone(f, 0.08, "square", 0.035, null, i * 0.05)),
   rankUp: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.09, "triangle", 0.06, null, i * 0.07)),
   lucky:  () => [1047, 1319, 1568, 2093].forEach((f, i) => tone(f, 0.1, "sine", 0.05, null, i * 0.06)),
+  dash:   () => tone(1400, 0.18, "sawtooth", 0.03, 300),
+  mine:   () => tone(200, 0.06, "square", 0.02, 260),
+  comet:  () => { tone(2400, 0.5, "sine", 0.025, 600); noise(0.5, 0.05, 5000); },
+  boss:   () => [110, 104, 98, 92].forEach((f, i) => tone(f, 0.28, "sawtooth", 0.07, null, i * 0.3)),
+  bossDown: () => { noise(1.2, 0.25, 600); [784, 988, 1175, 1568, 1976].forEach((f, i) => tone(f, 0.14, "square", 0.05, null, 0.3 + i * 0.09)); },
 };
 
 // ---------- back to the arcade hub ----------
@@ -772,7 +836,7 @@ const prIn = (q, b) => q.x >= b.x && q.x < b.x + b.w && q.y >= b.y && q.y < b.y 
 let prBankN = 0, prShop = null, prRankXP = 0, prBest = 0;
 function prLoad() {
   try { const n = Number(localStorage.getItem(PR_BANK_KEY)); prBankN = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0; } catch (e) { prBankN = 0; }
-  prShop = { r: {}, own: [], eq: [], s1: PROG.slot1[0].id, s2: PROG.slot2[0].id, warp: 0 };
+  prShop = { r: {}, own: [], eq: [], s1: PROG.slot1[0].id, s2: SHIPS[0].id, warp: 0 };
   let refund = false;
   try {
     const s = JSON.parse(localStorage.getItem(PR_SHOP_KEY) || "{}");
@@ -783,10 +847,10 @@ function prLoad() {
         prShop.r[t.id] = clamp(had, 0, t.max);
       }
       const ids = PROG.charms.map(c => c.id);
-      if (Array.isArray(s.own)) prShop.own = s.own.filter(id => ids.includes(id));
-      if (Array.isArray(s.eq)) prShop.eq = s.eq.filter(id => prShop.own.includes(id)).slice(0, 2);
+      if (Array.isArray(s.own)) prShop.own = s.own.filter(id => ids.includes(id) || SHIP_IDS.includes(id));   // charms and Hangar ships
+      if (Array.isArray(s.eq)) prShop.eq = s.eq.filter(id => ids.includes(id) && prShop.own.includes(id)).slice(0, 2);
       if (PROG.slot1.some(a => a.id === s.s1)) prShop.s1 = s.s1;
-      if (PROG.slot2.some(a => a.id === s.s2)) prShop.s2 = s.s2;
+      if (shipOwned(s.s2)) prShop.s2 = s.s2;            // s2: the ship you fly
       prShop.warp = clamp(s.warp | 0, 0, PROG.warp.length);
     }
   } catch (e) {}
@@ -977,7 +1041,7 @@ function psApply(id, opts, rec, RK, cur, st, patch) {
 // ==== end of shared/shop-sync.js ====
 // this game's hooks: pull on load, when the shop opens and when the app comes back; push after saves
 const psOpts = () => ({ flush: prSave, reload: prLoad,
-  cost: { L: Object.fromEntries(PROG.tracks.map(t => [t.id, t.cost || (t.life ? PR_LIFE_COST : PR_COST)])), C: Object.fromEntries(PROG.charms.map(c => [c.id, c.cost])) },
+  cost: { L: Object.fromEntries(PROG.tracks.map(t => [t.id, t.cost || (t.life ? PR_LIFE_COST : PR_COST)])), C: Object.fromEntries(PROG.charms.map(c => [c.id, c.cost]).concat(SHIPS.map(h => [h.id, h.cost]))) },
   max: Object.fromEntries(PROG.tracks.map(t => [t.id, t.max])) });
 var psTimer = 0;
 function psSoon(ms = 4000) { if (psApplying) return; clearTimeout(psTimer); psTimer = setTimeout(() => { psTimer = 0; psSync(GAME_ID, psOpts()); }, ms); }
@@ -1013,7 +1077,7 @@ const prLvNeed = lv => 10 + 6 * lv + lv * lv;
 function prStart() {
   prRun = { boons: {}, charms: prShop.eq.slice(0, prSockets()), s1: prShop.s1, s2: prShop.s2, feat: 0, banked: 0, bonus: 0, xp: 0, level: 1, lvXP: 0, pending: 0, rerolls: 1, lvFlash: 0 };
   if (!prLoadout().some(L => L.a.id === prRun.s1 && prRank() >= L.rank)) prRun.s1 = PROG.slot1[0].id;   // one slot: any unlocked ability
-  if (prRank() < PR_ALT2_RANK) prRun.s2 = PROG.slot2[0].id;
+  if (!shipOwned(prRun.s2)) prRun.s2 = SHIPS[0].id;
   prChoice = null; prShopOpen = false; prLastGain = 0;
   if (prResuming) { prResuming = false; return null; }
   const w = prShop.warp > 0 ? PROG.warp[prShop.warp - 1] : null;
@@ -1050,7 +1114,7 @@ function prGameOver(w) { prWaveReached(w); prBank(); prLastGain = prRun.banked; 
 // the shop loadout a run starts with, for run stats
 function prStatLoadout(warp) {
   const nm = (list, id) => ((list || []).find(a => a.id === id) || { name: id }).name;
-  return ["ABILITY " + nm(PROG.slot1, prRun.s1),
+  return ["ABILITY " + nm(PROG.slot1, prRun.s1), "SHIP " + nm(SHIPS, prRun.s2),
     ...prRun.charms.map(id => "CHARM " + nm(PROG.charms, id)),
     ...PROG.tracks.filter(t => tr(t.id) > 0).map(t => t.name + " " + tr(t.id)),
     ...(warp ? ["WARP " + warp.wave] : []), "RANK " + prRank()];
@@ -1104,7 +1168,7 @@ function prLoadRun(d) {
   if (d.b && typeof d.b === "object") for (const k of Object.keys(d.b)) if (ids.includes(k)) prRun.boons[k] = clamp(d.b[k] | 0, 0, 9);
   if (Array.isArray(d.c)) prRun.charms = d.c.filter(id => PROG.charms.some(c => c.id === id)).slice(0, 2);
   if (PROG.slot1.some(a => a.id === d.s1)) prRun.s1 = d.s1;
-  if (PROG.slot2.some(a => a.id === d.s2)) prRun.s2 = d.s2;
+  if (shipOwned(d.s2)) prRun.s2 = d.s2;
   prRun.feat = Math.max(0, d.f | 0); prRun.banked = Math.max(0, d.k | 0); prRun.bonus = Math.max(0, d.o | 0);
   prRun.xp = Math.max(0, +d.x || 0); prRun.level = Math.max(1, d.l | 0); prRun.lvXP = Math.max(0, +d.v || 0);
   prRun.pending = clamp(d.p | 0, 0, 9); prRun.rerolls = clamp(d.r | 0, 0, 9);
@@ -1331,16 +1395,75 @@ Object.assign(PR_ICONS, {
   } catch (e) {}
 })();
 
+// ---------- the Hangar: more ships to fly, bought with Star Ore (title screen) ----------
+let hangarOpen = false, hangSel = -1;
+const HG_CARD = i => ({ x: 6 + (i % 3) * 77, y: 26 + Math.floor(i / 3) * 92, w: 74, h: 88 });
+const HG_BACK = { x: 6, y: 234, w: 64, h: 16 }, HG_GO = { x: 170, y: 234, w: 64, h: 16 };
+const PR_T_HANG = { x: 66, y: 152, w: 108, h: 13 };
+function openHangar() { psSoon(0); hangarOpen = true; hangSel = -1; prMsgT = 0; menuBeep(880); }
+function hangarPick(i) {
+  const h = SHIPS[i], own = shipOwned(h.id);
+  if (hangSel !== i) { hangSel = i; prSay(h.name + (own ? "" : "   " + h.cost + " " + PROG.cur), h.lines.join(" "), 4); menuBeep(660); return; }
+  if (!own) {
+    if (prBankN < h.cost) { prSay("NOT ENOUGH " + PROG.cur, "NEED " + h.cost); menuBeep(160, 0.1); return; }
+    prBankN -= h.cost; prShop.own.push(h.id); menuBeep(988, 0.08); menuBeep(1318, 0.12);
+  }
+  prShop.s2 = h.id; prSave(); prSay(h.name + " READY", h.lines.join(" "), 3); menuBeep(1180);
+}
+// taps while the Hangar is open (q on the 240 x 256 screen); true when used
+function hangarTap(q) {
+  if (!hangarOpen) {
+    if (state === "title" && !prShopOpen && prIn(q, PR_T_HANG)) { openHangar(); return true; }
+    return false;
+  }
+  for (let i = 0; i < SHIPS.length; i++) if (prIn(q, HG_CARD(i))) { hangarPick(i); return true; }
+  if (prIn(q, HG_BACK)) { hangarOpen = false; menuBeep(660); }
+  else if (prIn(q, HG_GO)) { hangarOpen = false; startGame(); }
+  return true;
+}
+function hangarKey(e) {
+  if (!hangarOpen) { if (state === "title" && !prShopOpen && e.code === "KeyH") { openHangar(); return true; } return false; }
+  if (e.code === "ArrowRight" || e.code === "KeyD") hangSel = (hangSel + 1) % SHIPS.length;
+  else if (e.code === "ArrowLeft" || e.code === "KeyA") hangSel = (hangSel + SHIPS.length - 1) % SHIPS.length;
+  else if (e.code === "Enter" && hangSel >= 0) { const i = hangSel; hangSel = -1; hangarPick(i); hangarPick(i); }
+  else if (e.code === "Escape" || e.code === "Backspace") hangarOpen = false;
+  else if (e.code === "Space") { hangarOpen = false; startGame(); }
+  else return e.code !== "KeyM";
+  e.preventDefault(); return true;
+}
+const hangarRects = () => hangarOpen ? SHIPS.map((h, i) => HG_CARD(i)).concat([HG_BACK, HG_GO]) : state === "title" && !prShopOpen ? [PR_T_HANG] : [];
+function drawHangar(p) {
+  ctx.fillStyle = "rgba(4,4,10,0.94)"; ctx.fillRect(2, 9, W - 4, 245);
+  text("THE HANGAR", W / 2, 13, PROG.curCol, 1, "center");
+  prCurIcon(176, 10); text(String(prBankN), 232, 11, PROG.curCol, 1, "right");
+  const cur = prShop.s2;
+  SHIPS.forEach((h, i) => {
+    const b = HG_CARD(i), own = shipOwned(h.id), on = cur === h.id, sel = hangSel === i;
+    prBox(b.x, b.y, b.w, b.h, on ? "#1e1a08" : "#12121a", sel ? "#ffffff" : on ? "#ffd23f" : "#333344");
+    ctx.fillStyle = "#06060a"; ctx.fillRect(b.x + 17, b.y + 4, 40, 40);
+    ctx.drawImage(shipSprite(p, sel || on ? time * 1.2 : 0, h.id), b.x + 17, b.y + 4, 39, 39);   // 13 px at 3x
+    text(h.name, b.x + b.w / 2, b.y + 48, "#ffffff", 1, "center");
+    h.lines.forEach((l, j) => text(l, b.x + b.w / 2, b.y + 57 + j * 7, "#9a98b8", 1, "center"));   // up to 3 lines of 17 letters
+    text(on ? "FLYING" : own ? "OWNED" : String(h.cost), b.x + b.w / 2, b.y + b.h - 8, on ? "#ffd23f" : own ? "#cccccc" : prBankN >= h.cost ? PROG.curCol : "#666666", 1, "center");
+  });
+  if (prMsgT > 0) { text(prMsg, W / 2, 212, "#ffd23f", 1, "center"); if (prMsg2) text(prMsg2, W / 2, 221, "#cccccc", 1, "center"); }
+  else text("TAP A SHIP, TAP AGAIN TO BUY OR FLY IT", W / 2, 216, "#888888", 1, "center");
+  prBox(HG_BACK.x, HG_BACK.y, HG_BACK.w, HG_BACK.h, "#12121a", "#666688");
+  text("BACK", HG_BACK.x + HG_BACK.w / 2, HG_BACK.y + 6, "#ffffff", 1, "center");
+  prBox(HG_GO.x, HG_GO.y, HG_GO.w, HG_GO.h, "#1e1a08", "#ffd23f");
+  text("PLAY", HG_GO.x + HG_GO.w / 2, HG_GO.y + 6, "#ffd23f", 1, "center");
+}
+
 // ---------- game state ----------
 let state = "title", paused = false, time = 0;
 let score = 0, lives = START_LIVES, wave = 1, nextLife = EXTRA_LIFE_EVERY;
 let scores = loadScores(), hi = scores[0] || 0, isBest = false;
-let ship = null, rocks = [], shots = [], eshots = [], enemy = null, gems = [];
+let ship = null, rocks = [], shots = [], eshots = [], raiders = [], mines = [], comets = [], boss = null, gems = [];
 let particles = [], popups = [];
-let fireTimer = 0, warpTimer = 0, enemyTimer = 0;
+let fireTimer = 0, warpTimer = 0, enemyTimer = 0, bossT = 0, cometTimer = 0, guardUp = false;
 let clearing = false, clearTimer = 0, bannerText = "", bannerText2 = "", bannerTimer = 0, curText = "";
 let dieTimer = 0, goTimer = 0, respawnWait = 0;
-let beatTimer = 0, beatFlip = false, thrustSnd = 0, enemySnd = 0;
+let beatTimer = 0, beatFlip = false, thrustSnd = 0;
 let ptr = null;                     // the steering finger: { id, ax, ay, x, y } in logical px
 let warpRequest = false;
 const keys = {};
@@ -1361,10 +1484,11 @@ const s1Max = () => SLOT1_MAX + bl("novac");
 const slot2Recharge = () => (prSlot(1) === "anchor" ? ANCHOR_RECHARGE : BUMPER_RECHARGE) - tr("batt");
 const slotCharged = () => prSlot(1) !== "bumper" && prSlot(1) !== "anchor";   // Nova Ring or Shard Rain: charged by breaks
 const gemChance = () => GEM_CHANCE * (1 + 0.5 * bl("gemluck"));
-const gemPoints = () => GEM_POINTS + 75 * bl("gemluck");
-const gemLife = () => ch("magnet") ? 10 : GEM_LIFE;
-const thrustMul = () => 1 + 0.06 * tr("thrust");            // Thrusters: thrust and top speed
-const turnMul = () => 1 + 0.15 * bl("gyro");                 // Gyro boon
+const gemPoints = () => GEM_POINTS + 75 * bl("gemluck") + (hullNow().gem || 0);
+const gemLife = () => (ch("magnet") ? 10 : GEM_LIFE) + (hullNow().gemLife || 0);
+const thrustMul = () => (1 + 0.06 * tr("thrust")) * (hullNow().speed || 1);   // Thrusters (and the ship): thrust and top speed
+const turnMul = () => (1 + 0.15 * bl("gyro")) * (hullNow().turn || 1);   // Gyro boon (and the ship)
+const shipR = () => hullNow().r || SHIP_R;
 const shipSpeed = () => ship && ship.alive ? Math.hypot(ship.vx, ship.vy) : 0;
 const speedMul = () => { const v = shipSpeed(), b = SPEED_BONUS.find(([min]) => v >= min); return b ? b[1] : 1; };
 const warpGap = () => ch("hop") ? 2 : WARP_COOLDOWN;
@@ -1421,7 +1545,7 @@ function steer(dt) {
   const sp = Math.hypot(s.vx, s.vy);
   const top = MAX_SPEED * thrustMul();
   if (sp > top) { s.vx *= top / sp; s.vy *= top / sp; }
-  const k = Math.exp(-DRAG * (thrust > 0 ? 1 : 1 + 0.3 * bl("brake")) * dt);   // Air Brake: coast to a stop sooner
+  const k = Math.exp(-DRAG * (hullNow().drag || 1) * (thrust > 0 ? 1 : 1 + 0.3 * bl("brake")) * dt);   // Air Brake: coast to a stop sooner
   s.vx *= k; s.vy *= k;
   s.x = wrapX(s.x + s.vx * dt); s.y = wrapY(s.y + s.vy * dt);
 }
@@ -1463,7 +1587,9 @@ function doWarp() {
     let d = 999;
     for (const r of rocks) d = Math.min(d, wdist(x, y, r.x, r.y) - ROCK_SIZES[r.size] / 2);
     for (const f of flitters) d = Math.min(d, wdist(x, y, f.x, f.y) - 4);
-    if (enemy) d = Math.min(d, wdist(x, y, enemy.x, enemy.y) - 10);
+    for (const e of raiders) d = Math.min(d, wdist(x, y, e.x, e.y) - 10);
+    if (boss) d = Math.min(d, wdist(x, y, boss.x, boss.y) - 18);
+    for (const m of mines) d = Math.min(d, wdist(x, y, m.x, m.y) - 4);
     if (d > bestD) { bestD = d; best = { x, y }; }
   }
   explode(s.x, s.y, pal().plHi, 14, 40);
@@ -1513,7 +1639,8 @@ function spawnWave() {
     } while (ship && wdist(x, y, ship.x, ship.y) < 70 && tries++ < 30);
     rocks.push(makeRock(0, wrapX(x), wrapY(y), null, i < nIron));
   }
-  enemyTimer = enemyDelay();
+  enemyTimer = enemyDelay(); cometTimer = cometDelay(); guardUp = !!hullNow().guard && state !== "title";
+  boss = null; bossT = state !== "title" && isBossWave(wave) ? 2.5 : 0;   // the Harrow comes 2.5 s into every 5th wave
   flitQ = state === "title" ? 0 : flitFlocks(wave); flitTimer = rnd(FLITTER_GAP[0], FLITTER_GAP[1]);
   bannerText = "WAVE " + wave; bannerText2 = ""; bannerTimer = 1.4;
 }
@@ -1562,68 +1689,197 @@ function updateRocks(dt) {
   }
 }
 
-// ---------- raiders ----------
-// Manta: big, slow, fires in random directions. Needle: small, quick, aims at you.
-function enemyDelay() { return (Math.max(7, 18 - wave * 1.2) + rnd(0, 6)) * (ch("bait") ? 0.6 : 1); }
-function spawnEnemy() {
-  const needleOdds = clamp(0.1 + (wave - 1) * 0.1 + runScore() / 40000, 0.1, 0.85);
-  const kind = Math.random() < needleOdds ? "needle" : "manta";
-  const left = Math.random() < 0.5;
-  const spd = kind === "needle" ? 62 : 40;
-  enemy = { kind, x: left ? -10 : FW + 10, y: rnd(20, PH - 20), vx: (left ? 1 : -1) * spd, vy: 0,
-    turn: rnd(0.8, 1.8), shoot: rnd(0.6, 1.2), age: 0 };
+// ---------- raiders (alien ships; several at once from wave 4) ----------
+// Manta: big, slow, sprays shots every way. Needle: small, quick, aims at you.
+// Skimmer (wave 3): weaves and fires a fan of 3. Lancer (wave 5): no gun, blinks,
+// then dashes at you. Layer (wave 7): crawls across and drops mines.
+const RAIDERS = {
+  manta:   { r: 7, spd: 40, pts: MANTA_POINTS, xp: 3 },
+  needle:  { r: 4, spd: 62, pts: NEEDLE_POINTS, xp: 6 },
+  skimmer: { r: 5, spd: 48, pts: SKIMMER_POINTS, xp: 4, wave: SKIMMER_WAVE },
+  lancer:  { r: 4, spd: 44, pts: LANCER_POINTS, xp: 4, wave: LANCER_WAVE },
+  layer:   { r: 6, spd: 30, pts: LAYER_POINTS, xp: 5, wave: LAYER_WAVE },
+};
+const raiderMax = () => boss || bossT > 0 ? 0 : wave >= RAIDERS_3_WAVE ? 3 : wave >= RAIDERS_2_WAVE ? 2 : 1;
+function enemyDelay() { return (Math.max(5, 16 - wave * 1.0) + rnd(0, 5)) * (ch("bait") ? 0.6 : 1); }
+function raiderKind() {
+  const needleOdds = clamp(0.1 + (wave - 1) * 0.06 + runScore() / 60000, 0.1, 0.5);
+  if (Math.random() < needleOdds) return "needle";
+  const pool = ["manta", "manta", ...["skimmer", "lancer", "layer"].filter(k => wave >= RAIDERS[k].wave)];
+  return pool[Math.floor(Math.random() * pool.length)];
 }
-function enemyRadius() { return enemy.kind === "needle" ? 4 : 7; }
+function spawnEnemy(kind) {
+  kind = kind || raiderKind();
+  const left = Math.random() < 0.5, spd = RAIDERS[kind].spd;
+  raiders.push({ kind, x: left ? -10 : FW + 10, y: rnd(20, PH - 20), vx: (left ? 1 : -1) * spd, vy: 0,
+    turn: rnd(0.8, 1.8), shoot: rnd(0.6, 1.2), age: 0, dash: 0, aim: 0, leave: false, snd: 0 });
+}
+const enemyRadius = e => RAIDERS[e.kind].r;
+const raiderOn = e => e.x > -8 && e.x < FW + 8;
+const raiderSafe = e => raiderOn(e) && e.age > RAIDER_SAFE;          // fairness: nothing hits or is hit on the way in
+function raiderShot(e, a, spd = ENEMY_SHOT_SPEED) {
+  eshots.push({ x: e.x, y: e.y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, life: ENEMY_SHOT_LIFE, k: e.kind });
+}
 function updateEnemy(dt) {
-  if (!enemy) {
-    if (state !== "play" || clearing) return;
+  if (state === "play" && !clearing && raiders.length < raiderMax()) {
     enemyTimer -= dt * (rocks.length <= 3 ? 2 : 1);      // fewer rocks left: raiders come sooner
-    if (enemyTimer <= 0) spawnEnemy();
-    return;
+    if (enemyTimer <= 0) { spawnEnemy(); enemyTimer = enemyDelay() * (raiders.length > 1 ? 0.7 : 1); }
   }
-  const e = enemy;
-  e.age += dt;
-  e.x += e.vx * dt; e.y = wrapY(e.y + e.vy * dt);
-  e.turn -= dt;
-  if (e.turn <= 0) {
-    e.turn = rnd(0.7, 1.6);
-    const sp = Math.abs(e.vx);
-    const choice = Math.random();
-    e.vy = choice < 0.33 ? -sp * 0.7 : choice < 0.66 ? sp * 0.7 : 0;
+  const live = ship && ship.alive && state === "play";
+  for (const e of raiders) {
+    e.age += dt;
+    const toShip = live ? Math.atan2(wdy(ship.y - e.y), wdx(ship.x - e.x)) : 0;
+    if (e.kind === "lancer") {                       // weave in, then blink and dash at you; leave after a while
+      if (e.dash > 0) { e.dash -= dt; if (e.dash <= 0) { e.vx = Math.sign(e.vx || 1) * RAIDERS.lancer.spd; e.vy = 0; } }
+      else if (e.aim > 0) { e.aim -= dt; e.vx *= 0.9; e.vy *= 0.9;
+        if (e.aim <= 0 && live) { e.dash = LANCER_DASH_SECS; e.vx = Math.cos(toShip) * LANCER_DASH; e.vy = Math.sin(toShip) * LANCER_DASH; sfx.dash(); } }
+      else if (!e.leave && raiderOn(e) && e.age > 1.2) { e.shoot -= dt; if (e.shoot <= 0 && live) { e.shoot = rnd(1.6, 2.4); e.aim = LANCER_AIM; } }
+      if (e.age > LANCER_STAY && !e.leave && e.dash <= 0 && e.aim <= 0) { e.leave = true; e.vx = Math.sign(e.vx || 1) * 70; e.vy = 0; }
+      e.x += e.vx * dt; e.y = wrapY(e.y + e.vy * dt);
+      if (!e.leave && e.age > 1.2) e.x = wrapX(e.x);
+    } else {
+      e.x += e.vx * dt; e.y = wrapY(e.y + (e.kind === "skimmer" ? Math.sin(e.age * 3) * 34 : e.vy) * dt);
+      e.turn -= dt;
+      if (e.turn <= 0) {
+        e.turn = rnd(0.7, 1.6);
+        const sp = Math.abs(e.vx), choice = Math.random();
+        e.vy = choice < 0.33 ? -sp * 0.7 : choice < 0.66 ? sp * 0.7 : 0;
+      }
+      e.shoot -= dt;
+      if (e.shoot <= 0 && live && raiderOn(e)) {
+        if (e.kind === "needle") {
+          e.shoot = rnd(0.7, 1.1);
+          const err = Math.max(0.05, 0.45 - wave * 0.04 - runScore() / 60000);
+          raiderShot(e, toShip + rnd(-err, err)); sfx.eshot();
+        } else if (e.kind === "skimmer") {
+          e.shoot = rnd(1.6, 2.2);
+          for (const d of [-0.28, 0, 0.28]) raiderShot(e, toShip + d + rnd(-0.1, 0.1), ENEMY_SHOT_SPEED * 0.85);
+          sfx.eshot();
+        } else if (e.kind === "layer") {
+          e.shoot = rnd(1.3, 1.8);
+          if (mines.length < MINE_MAX) mines.push({ x: wrapX(e.x), y: wrapY(e.y), t: 0 });
+          sfx.mine();
+        } else { e.shoot = rnd(1.0, 1.6); raiderShot(e, Math.random() * Math.PI * 2); sfx.eshot(); }
+      }
+    }
+    e.snd -= dt;
+    if (e.snd <= 0 && raiderOn(e)) {
+      e.snd = e.kind === "needle" ? 0.12 : 0.2;
+      const hi = Math.floor(e.age * (e.kind === "needle" ? 8 : 5)) % 2;
+      const n = { needle: [1320, 990], manta: [392, 311], skimmer: [784, 622], lancer: [1046, 880], layer: [262, 233] }[e.kind];
+      tone(n[hi ? 0 : 1], 0.1, "square", 0.014);
+    }
   }
-  e.shoot -= dt;
-  if (e.shoot <= 0 && ship && ship.alive && state === "play") {
-    e.shoot = e.kind === "needle" ? rnd(0.7, 1.1) : rnd(1.0, 1.6);
-    let a;
-    if (e.kind === "needle") {
-      const err = Math.max(0.05, 0.45 - wave * 0.04 - runScore() / 60000);
-      a = Math.atan2(wdy(ship.y - e.y), wdx(ship.x - e.x)) + rnd(-err, err);
-    } else a = Math.random() * Math.PI * 2;
-    eshots.push({ x: e.x, y: e.y, vx: Math.cos(a) * ENEMY_SHOT_SPEED, vy: Math.sin(a) * ENEMY_SHOT_SPEED, life: ENEMY_SHOT_LIFE });
-    sfx.eshot();
-  }
-  enemySnd -= dt;
-  if (enemySnd <= 0) {
-    enemySnd = e.kind === "needle" ? 0.12 : 0.2;
-    const hiNote = Math.floor(e.age * (e.kind === "needle" ? 8 : 5)) % 2;
-    tone(e.kind === "needle" ? (hiNote ? 1320 : 990) : (hiNote ? 392 : 311), 0.1, "square", 0.018);
-  }
-  if ((e.vx > 0 && e.x > FW + 12) || (e.vx < 0 && e.x < -12)) { enemy = null; enemyTimer = enemyDelay(); }
+  raiders = raiders.filter(e => !((e.vx > 0 && e.x > FW + 12) || (e.vx < 0 && e.x < -12)) || (e.kind === "lancer" && !e.leave && e.age <= 1.2));
+  for (const m of mines) m.t += dt;
+  mines = mines.filter(m => m.t < MINE_LIFE);
 }
-const enemyOnScreen = () => enemy && enemy.x > -8 && enemy.x < FW + 8;
-function killEnemy(byPlayer) {
-  const e = enemy, p = pal();
-  explode(e.x, e.y, e.kind === "needle" ? p.needle : p.manta, 22, 60);
+function killEnemy(e, byPlayer) {
+  const p = pal(), R = RAIDERS[e.kind];
+  explode(e.x, e.y, raiderCol(e.kind, p), 22, 60);
   explode(e.x, e.y, "#ffffff", 8, 30);
   sfx.enemy();
   if (byPlayer) {
-    let pts = e.kind === "needle" ? (ch("bait") ? 1500 : NEEDLE_POINTS) : MANTA_POINTS;
+    let pts = e.kind === "needle" && ch("bait") ? 1500 : R.pts;
     if (bl("bounty")) { pts = Math.round(pts * 1.5); gems.push({ x: wrapX(e.x), y: wrapY(e.y), vx: 0, vy: 0, life: gemLife() }); }
     addScore(pts); popup(e.x, e.y - 6, pts); statKill(e.kind);
-    if (e.kind === "needle") { unlock("needle"); prFeat(FEAT_NEEDLE); prXP(6); } else { prFeat(FEAT_MANTA); prXP(3); }
+    if (e.kind === "needle") { unlock("needle"); prFeat(FEAT_NEEDLE); } else if (e.kind === "manta") prFeat(FEAT_MANTA);
+    prXP(R.xp);
     chargeSlot1(3);
   }
-  enemy = null; enemyTimer = enemyDelay();
+  raiders = raiders.filter(x => x !== e);
+  if (enemyTimer < 2) enemyTimer = enemyDelay() * 0.5;
+}
+const raiderCol = (kind, p) => ({ needle: p.needle, manta: p.manta, skimmer: p.mantaHi, lancer: p.needle, layer: p.flit, boss: p.manta }[kind] || p.manta);
+function killMine(m, byPlayer) {
+  m.t = MINE_LIFE; explode(m.x, m.y, pal().flit, 6, 30);
+  if (byPlayer) { addScore(MINE_POINTS); popup(m.x, m.y - 6, MINE_POINTS); }
+}
+
+// ---------- the Harrow (boss ship, every 5th wave) ----------
+// Slides in from the top, drifts side to side and takes many hits. It fires a
+// fan at you, then a ring, and calls in Flitters; faster once it's half broken.
+const isBossWave = w => w % BOSS_EVERY === 0;
+function spawnBoss() {
+  const n = wave / BOSS_EVERY;
+  boss = { x: FW / 2, y: -14, hp: BOSS_HP + BOSS_HP_STEP * (n - 1), max: BOSS_HP + BOSS_HP_STEP * (n - 1), t: 0, atk: 2.2, step: 0, flash: 0, nv: 0 };
+  bannerText = "THE HARROW"; bannerText2 = "SHOOT IT DOWN"; bannerTimer = 2; sfx.boss();
+}
+const bossRect = (x, y, pad = 0) => boss && Math.abs(wdx(x - boss.x)) < BOSS_W / 2 + pad && Math.abs(wdy(y - boss.y)) < BOSS_H / 2 + pad;
+function updateBoss(dt) {
+  if (bossT > 0 && state === "play" && !clearing) { bossT -= dt; if (bossT <= 0) spawnBoss(); }
+  if (!boss) return;
+  const b = boss;
+  b.t += dt; b.flash = Math.max(0, b.flash - dt);
+  const home = 40, rage = b.hp < b.max / 2;
+  if (b.y < home && !b.ph) b.y = Math.min(home, b.y + 24 * dt);
+  else {                                           // drift side to side (smoothly from where it arrived)
+    b.ph = (b.ph || 0) + dt * (rage ? 0.7 : 0.5);
+    b.x = FW / 2 + Math.sin(b.ph) * (FW / 2 - 30); b.y = home + Math.sin(b.ph * 2.6) * 10;
+  }
+  if (!b.ph || !(ship && ship.alive && state === "play")) return;
+  b.atk -= dt;
+  if (b.atk > 0) return;
+  b.atk = rage ? 1.6 : 2.3;
+  const a = Math.atan2(wdy(ship.y - b.y), wdx(ship.x - b.x)), e = { x: b.x, y: b.y + 4, kind: "boss" };
+  const move = b.step++ % 3;
+  if (move === 0) { for (let k = -2; k <= 2; k++) raiderShot(e, a + k * 0.22, ENEMY_SHOT_SPEED * 0.9); }
+  else if (move === 1) { const n = rage ? 14 : 10, o = Math.random(); for (let k = 0; k < n; k++) raiderShot(e, (k + o) / n * Math.PI * 2, ENEMY_SHOT_SPEED * 0.7); }
+  else { for (let k = 0; k < (rage ? 4 : 3); k++) flitters.push({ x: b.x + rnd(-10, 10), y: b.y + 6, vx: 0, vy: 20, ph: rnd(0, 6), age: 0, dead: false }); }
+  sfx.eshot();
+}
+function hitBoss(dmg, x, y) {
+  if (!boss || boss.y < 4) return false;
+  boss.hp -= dmg; boss.flash = 0.08;
+  explode(x, y, "#ffffff", 3, 30);
+  if (boss.hp <= 0) killBoss();
+  else tone(160 + boss.hp * 4, 0.04, "square", 0.03);
+  return true;
+}
+function killBoss() {
+  const b = boss, p = pal(), n = wave / BOSS_EVERY, pts = BOSS_POINTS * n;
+  for (let k = 0; k < 4; k++) explode(b.x + rnd(-10, 10), b.y + rnd(-4, 4), k % 2 ? "#ffffff" : p.manta, 26, 70);
+  for (let k = 0; k < BOSS_GEMS; k++) gems.push({ x: wrapX(b.x + rnd(-12, 12)), y: wrapY(b.y + rnd(-4, 6)), vx: rnd(-25, 25), vy: rnd(-10, 30), life: gemLife() + 3 });
+  addScore(pts); popup(b.x, b.y - 8, pts); statKill("harrow");
+  prFeat(BOSS_FEAT); prXP(30); chargeSlot1(10);
+  bannerText = "HARROW DOWN!"; bannerText2 = ""; bannerTimer = 1.6;
+  sfx.bossDown();
+  boss = null; eshots = eshots.filter(s => s.k !== "boss");
+}
+
+// ---------- comets (fast meteors that streak across once, from wave 2) ----------
+const cometDelay = () => rnd(COMET_GAP[0], COMET_GAP[1]) * Math.max(0.55, 1 - (wave - COMET_WAVE) * 0.03);
+function updateComets(dt) {
+  if (state === "play" && !clearing && wave >= COMET_WAVE) {
+    cometTimer -= dt;
+    if (cometTimer <= 0) {
+      cometTimer = cometDelay();
+      // aim through a point near the middle, from a random edge, with a warning first
+      const side = Math.floor(Math.random() * 4), tx = rnd(FW * 0.25, FW * 0.75), ty = rnd(PH * 0.25, PH * 0.75);
+      const x = side === 0 ? -8 : side === 1 ? FW + 8 : rnd(0, FW), y = side === 2 ? -8 : side === 3 ? PH + 8 : rnd(0, PH);
+      const a = Math.atan2(ty - y, tx - x), spd = Math.min(COMET_SPEED + wave * 3, COMET_SPEED_MAX);
+      comets.push({ x, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, warn: COMET_WARN, seed: Math.floor(rnd(0, 9999)), spin: 0, trail: [] });
+      sfx.comet();
+    }
+  }
+  for (const c of comets) {
+    if (c.warn > 0) { c.warn -= dt; continue; }
+    c.trail.unshift([c.x, c.y]); if (c.trail.length > 10) c.trail.pop();
+    c.x += c.vx * dt; c.y += c.vy * dt; c.spin = (c.spin + dt * 20) % SPIN_FRAMES;
+  }
+  comets = comets.filter(c => c.warn > 0 || (c.x > -20 && c.x < FW + 20 && c.y > -20 && c.y < PH + 20));
+}
+const cometOn = c => c.warn <= 0 && c.x > -4 && c.x < FW + 4 && c.y > -4 && c.y < PH + 4;
+function killComet(c, byPlayer) {
+  const x = c.x, y = c.y;
+  c.x = c.y = -999; c.warn = 0;
+  explode(x, y, pal().rock, 14, 60); explode(x, y, "#ffffff", 6, 40);
+  sfx.enemy();
+  if (byPlayer) {
+    addScore(COMET_POINTS); popup(x, y - 6, COMET_POINTS); statKill("comet");
+    gems.push({ x: wrapX(x), y: wrapY(y), vx: 0, vy: 0, life: gemLife() });
+    chargeSlot1(2);
+  }
 }
 
 // ---------- Flitters (tiny one-hit moths of light, in flocks) ----------
@@ -1697,7 +1953,10 @@ function updateNova(dt) {
   }
   if (nova.n >= NOVA_ACH) unlock("nova");
   for (const f of flitters) if (!f.dead && wdist(nova.x, nova.y, f.x, f.y) < R + 2) killFlitter(f, true);
-  if (enemyOnScreen() && wdist(nova.x, nova.y, enemy.x, enemy.y) < R + enemyRadius()) killEnemy(true);
+  for (const e of raiders.slice()) if (raiderSafe(e) && wdist(nova.x, nova.y, e.x, e.y) < R + enemyRadius(e)) killEnemy(e, true);
+  for (const c of comets) if (cometOn(c) && wdist(nova.x, nova.y, c.x, c.y) < R + 4) killComet(c, true);
+  for (const m of mines) if (m.t < MINE_LIFE && wdist(nova.x, nova.y, m.x, m.y) < R + 2) killMine(m, true);
+  if (boss && boss.nv !== nova.id && wdist(nova.x, nova.y, boss.x, boss.y) < R + BOSS_H) { boss.nv = nova.id; hitBoss(BOSS_NOVA, boss.x, boss.y); }
   for (const s of eshots) if (wdist(nova.x, nova.y, s.x, s.y) < R) s.life = 0;
   if (nova.t >= NOVA_SECS + 0.2) nova = null;
 }
@@ -1730,6 +1989,7 @@ function updateSeekers(dt) {
       const i = hitRock(s.x, s.y, 1);
       if (i >= 0) { if (!chipRock(i)) scoreBreak(i, s.vx, s.vy, "storm"); s.life = 0; continue; }
       for (const f of flitters) if (flitHit(f, s.x, s.y, 4)) { killFlitter(f, true); s.life = 0; break; }
+      if (s.life > 0 && bossRect(s.x, s.y, 1) && hitBoss(2, s.x, s.y)) s.life = 0;
     }
   }
   seekers = seekers.filter(s => s.life > 0);
@@ -1819,6 +2079,11 @@ function hitRock(x, y, pad) {
 }
 // a hit on the ship: Lucky Star saves the last ship once a game
 function hurt(cause) {
+  if (guardUp) {                                     // Bulwark: its shield takes the first hit each wave
+    guardUp = false; ship.inv = 1; statPower("bulwark shield");
+    explode(ship.x, ship.y, pal().plHi, 16, 45); sfx.bump(); popup(ship.x, ship.y - 10, "SHIELD");
+    return;
+  }
   if (lives <= 1 && ch("lucky") && !lastUsed) {
     lastUsed = true; ship.inv = 1.5; statPower("lucky star");
     explode(ship.x, ship.y, "#ffe14f", 20, 50); sfx.lucky();
@@ -1839,7 +2104,13 @@ function collide() {
       if (!(sz === 2 && rank >= PIERCE_RANK && !s.o)) s.life = 0;   // rank 3: your shots go through small meteors
       continue;
     }
-    if (enemyOnScreen() && wdist(s.x, s.y, enemy.x, enemy.y) < enemyRadius() + 1) { killEnemy(true); s.life = 0; continue; }
+    const e = raiders.find(e => raiderSafe(e) && wdist(s.x, s.y, e.x, e.y) < enemyRadius(e) + 1);
+    if (e) { killEnemy(e, true); s.life = 0; continue; }
+    if (bossRect(s.x, s.y, 1) && hitBoss(1, s.x, s.y)) { s.life = 0; continue; }
+    const c = comets.find(c => cometOn(c) && Math.hypot(s.x - c.x, s.y - c.y) < 6);
+    if (c) { killComet(c, true); s.life = 0; continue; }
+    const m = mines.find(m => m.t < MINE_LIFE && wdist(s.x, s.y, m.x, m.y) < 3);
+    if (m) { killMine(m, true); s.life = 0; continue; }
     for (const f of flitters) if (flitHit(f, s.x, s.y, 3.5)) { killFlitter(f, true); s.life = 0; break; }
   }
   shots = shots.filter(s => s.life > 0);
@@ -1851,11 +2122,16 @@ function collide() {
   }
   eshots = eshots.filter(s => s.life > 0);
 
-  // raider vs meteor
-  if (enemy) {
-    const i = hitRock(enemy.x, wrapY(enemy.y), enemyRadius() - 2);
-    if (i >= 0 && enemy.x > 0 && enemy.x < FW) { breakRock(i, enemy.vx, enemy.vy); killEnemy(false); }
+  // raider vs meteor (a Lancer mid-dash smashes through)
+  for (const e of raiders.slice()) {
+    if (!raiderSafe(e) || e.x < 0 || e.x > FW) continue;
+    const i = hitRock(e.x, wrapY(e.y), enemyRadius(e) - 2);
+    if (i >= 0) { breakRock(i, e.vx, e.vy); if (e.dash <= 0) killEnemy(e, false); }
   }
+  // a comet smashes through meteors (they break, no points)
+  for (const c of comets) if (cometOn(c)) { const i = hitRock(wrapX(c.x), wrapY(c.y), 3); if (i >= 0) breakRock(i, c.vx * 0.3, c.vy * 0.3); }
+  comets = comets.filter(c => c.x > -100);
+  mines = mines.filter(m => m.t < MINE_LIFE);
   // Flitters that fly into a meteor are gone (no points)
   for (const f of flitters) if (!f.dead && f.age > FLIT_SAFE && hitRock(f.x, f.y, 1) >= 0) killFlitter(f, false);
 
@@ -1895,13 +2171,15 @@ function collide() {
     }
     for (const s of eshots) if (wdist(ship.x, ship.y, s.x, s.y) < R + 1) { s.life = 0; statPower("bump field block"); sfx.bump(); }
     eshots = eshots.filter(s => s.life > 0);
-    if (enemyOnScreen() && wdist(ship.x, ship.y, enemy.x, enemy.y) < R + enemyRadius()) killEnemy(true);
+    for (const e of raiders.slice()) if (raiderSafe(e) && wdist(ship.x, ship.y, e.x, e.y) < R + enemyRadius(e)) killEnemy(e, true);
+    for (const c of comets) if (cometOn(c) && Math.hypot(wdx(ship.x - c.x), wdy(ship.y - c.y)) < R + 4) killComet(c, true);
+    for (const m of mines) if (m.t < MINE_LIFE && wdist(ship.x, ship.y, m.x, m.y) < R + 2) killMine(m, true);
     for (const f of flitters) if (flitHit(f, ship.x, ship.y, R + 2)) killFlitter(f, true);
     return;                                        // nothing reaches the ship while the field is up
   }
   if (ship.inv > 0) return;
   // ship vs meteors, raider, Flitters, raider shots
-  const i = hitRock(ship.x, ship.y, SHIP_R - 1);
+  const i = hitRock(ship.x, ship.y, shipR() - 1);
   if (i >= 0) {
     const sz = rocks[i].size;
     if (sz > 0 && ch("iron") && !ironUsed) {      // Iron Nose: once a wave, ram a medium or small meteor
@@ -1910,10 +2188,17 @@ function collide() {
     }
     scoreBreak(i, ship.vx, ship.vy, "ram"); return hurt(["big", "mid", "small"][sz] + " meteor");
   }
-  if (enemyOnScreen() && wdist(ship.x, ship.y, enemy.x, enemy.y) < enemyRadius() + SHIP_R - 1) { const k = enemy.kind; killEnemy(true); return hurt(k); }
-  for (const f of flitters) if (flitHit(f, ship.x, ship.y, SHIP_R + 1)) { killFlitter(f, true); return hurt("flitter"); }
+  const sr = shipR();
+  const e = raiders.find(e => raiderSafe(e) && wdist(ship.x, ship.y, e.x, e.y) < enemyRadius(e) + sr - 1);
+  if (e) { killEnemy(e, true); return hurt(e.kind); }
+  if (bossRect(ship.x, ship.y, sr - 2)) return hurt("harrow");
+  const c = comets.find(c => cometOn(c) && Math.hypot(wdx(ship.x - c.x), wdy(ship.y - c.y)) < 4 + sr - 1);
+  if (c) { killComet(c, false); return hurt("comet"); }
+  const m = mines.find(m => m.t > MINE_ARM && m.t < MINE_LIFE && wdist(ship.x, ship.y, m.x, m.y) < 2 + sr);
+  if (m) { killMine(m, false); return hurt("mine"); }
+  for (const f of flitters) if (flitHit(f, ship.x, ship.y, sr + 1)) { killFlitter(f, true); return hurt("flitter"); }
   for (const s of eshots) {
-    if (wdist(ship.x, ship.y, s.x, s.y) < SHIP_R) { s.life = 0; return hurt("raider shot"); }
+    if (wdist(ship.x, ship.y, s.x, s.y) < sr) { s.life = 0; return hurt(s.k === "boss" ? "harrow shot" : "raider shot"); }
   }
 }
 function subStepShots(dt) {
@@ -1978,13 +2263,14 @@ function killShip(cause) {
 }
 function centerClear() {
   for (const r of rocks) if (wdist(FW / 2, PH / 2, r.x, r.y) < 36 + ROCK_SIZES[r.size] / 2) return false;
-  if (enemy && wdist(FW / 2, PH / 2, enemy.x, enemy.y) < 40) return false;
+  for (const e of raiders) if (wdist(FW / 2, PH / 2, e.x, e.y) < 40) return false;
+  for (const m of mines) if (wdist(FW / 2, PH / 2, m.x, m.y) < 24) return false;
   return true;
 }
 function startGame() {
   playStart = Date.now(); worldBest = loadWorldBest(); resetAchievements();
   score = 0; lives = START_LIVES; wave = 1; nextLife = EXTRA_LIFE_EVERY; isBest = false;
-  ship = newShip(); shots = []; eshots = []; gems = []; enemy = null;
+  ship = newShip(); shots = []; eshots = []; gems = []; raiders = []; mines = []; comets = []; boss = null; bossT = 0;
   particles = []; popups = []; clearing = false; paused = false;
   fireTimer = 0; warpTimer = 0; warpRequest = false;
   rank = 0; cleanRun = 0; waveLost = false; lastUsed = false; ironUsed = false;
@@ -2024,11 +2310,11 @@ function update(dt) {
   if (state === "title" || state === "gameover") {
     if (state === "gameover") goTimer -= dt;
     shots = moveShots(shots, dt); eshots = moveShots(eshots, dt);
-    updateEnemy(dt); updateFlitters(dt);
+    updateEnemy(dt); updateFlitters(dt); updateBoss(dt); updateComets(dt);
     return;
   }
   if (state === "dying") {
-    updateEnemy(dt);
+    updateEnemy(dt); updateBoss(dt); updateComets(dt);
     updateFlitters(dt);
     subStepShots(dt);
     dieTimer -= dt;
@@ -2053,10 +2339,12 @@ function update(dt) {
   updateOrbiters(dt);
   updateFlitters(dt);
   updateEnemy(dt);
+  updateBoss(dt);
+  updateComets(dt);
   subStepShots(dt);
   if (state !== "play") return;
 
-  if (!rocks.length && !clearing) {
+  if (!rocks.length && !boss && bossT <= 0 && !clearing) {
     clearing = true; clearTimer = 2; sfx.wave(); bannerText2 = ""; curText = "";
     if (!achStat.thrust) { unlock("still"); prFeat(FEAT_STILL); }
     if (!waveLost) {                                 // a clean wave: weapon rank up, and an orbiter every 2nd one
@@ -2149,8 +2437,19 @@ function drawHUD(p) {
   }
 }
 
+// where the 240 x 256 screens sit: in the middle, but above the see-through pad in portrait
+function placeBox() {
+  let oy = Math.floor((FH - H) / 2);
+  if (cabGeo && !cabGeo.land && cabHalfRects.length) {
+    const padTop = Math.floor((Math.min(...cabHalfRects.map(r => r.y)) - cabGeo.y) / cabGeo.s);
+    oy = Math.min(oy, padTop - H - 2);
+  }
+  OY = Math.max(0, oy);
+  PROG.lvAt.x = FW - 42 - OX; PROG.lvAt.y = TOP + 2 - OY;   // LV sits on the second row, top right (drawn with the offset)
+}
 function draw() {
   const p = pal();
+  placeBox();
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, FW, FH);
 
   for (const s of stars) {
@@ -2167,9 +2466,35 @@ function draw() {
     drawWrapped(sprite("gem", p, false), g.x, g.y);
   }
   const anim = Math.floor(time * 6) % 2;
-  if (enemy) {
-    const img = sprite(enemy.kind + anim, p, false);
-    ctx.drawImage(img, Math.round(enemy.x - img.width / 2), Math.round(wrapY(enemy.y) - img.height / 2) + TOP);
+  for (const m of mines) {                         // a Layer's mines: a blinking cross, faster just before they fade
+    if (m.t > MINE_LIFE - 1.5 && Math.floor(time * 10) % 2) continue;
+    const on = m.t > MINE_ARM && Math.floor(time * 4 + m.x) % 2;
+    ctx.fillStyle = on ? "#ffffff" : p.flit;
+    ctx.fillRect(Math.round(m.x) - 1, Math.round(m.y) + TOP, 3, 1); ctx.fillRect(Math.round(m.x), Math.round(m.y) - 1 + TOP, 1, 3);
+  }
+  for (const e of raiders) {
+    if (e.kind === "lancer" && e.aim > 0 && Math.floor(time * 16) % 2) continue;      // blinks before it dashes
+    if (e.age < RAIDER_SAFE && Math.floor(time * 16) % 2) continue;
+    const img = sprite(e.kind + anim, p, e.kind === "lancer" ? e.vx < 0 : false);
+    ctx.drawImage(img, Math.round(e.x - img.width / 2), Math.round(wrapY(e.y) - img.height / 2) + TOP);
+  }
+  for (const c of comets) {
+    if (c.warn > 0) {                              // warning: a blinking arrow at the edge it comes from
+      if (Math.floor(time * 8) % 2) continue;
+      const wx = clamp(c.x, 3, FW - 4), wy = clamp(c.y, 3, PH - 4);
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(Math.round(wx) - 1, Math.round(wy) - 1 + TOP, 3, 3);
+      ctx.fillStyle = p.rock; ctx.fillRect(Math.round(wx), Math.round(wy) + TOP, 1, 1);
+      continue;
+    }
+    c.trail.forEach(([tx, ty], i) => { ctx.fillStyle = i < 3 ? "#ffffff" : i < 6 ? p.rockHi : p.rock; ctx.fillRect(Math.round(tx), Math.round(ty) + TOP, 1, 1);
+      if (i < 5) ctx.fillRect(Math.round(tx + (c.vy ? 1 : 0)), Math.round(ty + (c.vx ? 1 : 0)) + TOP, 1, 1); });
+    const img = rockSprite(8, c.seed, Math.floor(c.spin), p);
+    ctx.drawImage(img, Math.round(c.x - img.width / 2), Math.round(c.y - img.height / 2) + TOP);
+  }
+  if (boss) {
+    const img = sprite("harrow" + anim, p, false);
+    if (!(boss.flash > 0 && Math.floor(time * 30) % 2)) ctx.drawImage(img, Math.round(boss.x - img.width / 2), Math.round(boss.y - img.height / 2) + TOP);
+    else { ctx.globalAlpha = 0.5; ctx.drawImage(img, Math.round(boss.x - img.width / 2), Math.round(boss.y - img.height / 2) + TOP); ctx.globalAlpha = 1; }
   }
   for (const f of flitters) {
     if (f.age < FLIT_SAFE && Math.floor(time * 16) % 2) continue;     // flickers while it enters
@@ -2185,7 +2510,7 @@ function draw() {
     ctx.fillRect(Math.round(s.x) - 1, Math.round(s.y) + TOP, 2, 2);
   }
   for (const s of eshots) {
-    ctx.fillStyle = Math.floor(time * 16) % 2 ? "#ffffff" : (enemy && enemy.kind === "needle" ? p.needle : p.manta);
+    ctx.fillStyle = Math.floor(time * 16) % 2 ? "#ffffff" : raiderCol(s.k, p);
     ctx.fillRect(Math.round(s.x) - 1, Math.round(s.y) + TOP, 3, 1);
     ctx.fillRect(Math.round(s.x), Math.round(s.y) - 1 + TOP, 1, 3);
   }
@@ -2193,6 +2518,7 @@ function draw() {
     const blink = ship.inv > 0 && Math.floor(time * 12) % 2;
     if (!blink) drawWrapped(shipSprite(p, ship.a), ship.x, ship.y);
     orbiters.forEach((o, i) => { const q = orbPos(i); drawWrapped(sprite("orbiter", p, false), q.x, q.y); });
+    if (guardUp && Math.floor(time * 3) % 3) pixRing(ship.x, ship.y, 7, p.plHi, 20);
     if (bumperT > 0 && (bumperT > 1.5 || Math.floor(time * 10) % 2)) pixRing(ship.x, ship.y, 9 + Math.sin(time * 12) * 0.6, Math.floor(time * 8) % 2 ? p.plHi : "#ffffff", 28);
   }
   if (nova) {
@@ -2202,6 +2528,12 @@ function draw() {
   for (const q of particles) { ctx.fillStyle = q.color; ctx.fillRect(Math.round(q.x), Math.round(q.y) + TOP, 1, 1); }
   for (const q of popups) text(q.text, q.x, Math.round(q.y) + TOP, "#ffffff", 1, "center");
 
+  if (boss && state !== "title") {               // the Harrow's hull bar, under the second row
+    const bw = 100, bx = Math.round(FW / 2 - bw / 2), by = TOP + 10;
+    ctx.fillStyle = "#333333"; ctx.fillRect(bx, by, bw, 3);
+    ctx.fillStyle = boss.hp < boss.max / 2 ? "#ffffff" : p.manta; ctx.fillRect(bx, by, Math.round(bw * clamp(boss.hp / boss.max, 0, 1)), 3);
+    text("HARROW", bx - 26, by - 1, p.manta);
+  }
   // warp cooldown bar under the HUD
   if (state === "play" && ship && warpTimer > 0) {
     ctx.fillStyle = p.hud;
@@ -2212,14 +2544,15 @@ function draw() {
 
   // the screens drawn for a 256 px screen sit in the middle of a taller one;
   // the shop and boon cards also dim the bands above and below them
-  const shade = prChoice ? "rgba(0,0,0,0.72)" : state === "title" && prShopOpen ? "rgba(4,4,10,0.94)" : null;
+  const shade = prChoice ? "rgba(0,0,0,0.72)" : state === "title" && (prShopOpen || hangarOpen) ? "rgba(4,4,10,0.94)" : null;
   if (shade) {                                     // dim the field around the 240 x 256 screen too
     ctx.fillStyle = shade;
     ctx.fillRect(0, TOP, FW, OY); ctx.fillRect(0, OY + H, FW, FH - OY - H);
     ctx.fillRect(0, OY + TOP, OX, H - TOP); ctx.fillRect(OX + W, OY + TOP, FW - OX - W, H - TOP);
   }
   ctx.save(); ctx.translate(OX, OY);
-  if (state === "title" && !prShopOpen) {
+  if (state === "title" && hangarOpen) drawHangar(p);
+  else if (state === "title" && !prShopOpen) {
     panel(14, 24, 212, 212);
     text("METEOR", W / 2, 34, p.rockHi, 4, "center");
     text("MAYHEM", W / 2, 60, p.manta, 4, "center");
@@ -2229,7 +2562,8 @@ function draw() {
     text("DRAG FARTHER TO THRUST", W / 2, 130, "#cccccc", 1, "center");
     text("HOLD THE BUTTON TO FIRE", W / 2, 138, "#cccccc", 1, "center");
     text("TAP A SECOND FINGER ON THE PAD TO WARP", W / 2, 146, "#cccccc", 1, "center");
-    text("KEYS: ARROWS SPACE 1 AND DOWN TO WARP", W / 2, 154, "#cccccc", 1, "center");
+    prBox(PR_T_HANG.x, PR_T_HANG.y, PR_T_HANG.w, PR_T_HANG.h, "#0c0c14", "#8888aa");
+    text("HANGAR: " + hullNow().name, PR_T_HANG.x + PR_T_HANG.w / 2, PR_T_HANG.y + 4, "#ffffff", 1, "center");
     text("TOP SCORES", W / 2, 170, p.rockHi, 1, "center");
     for (let i = 0; i < 5; i++) {
       const v = scores[i] != null ? String(scores[i]).padStart(6, "0") : "------";
@@ -2252,7 +2586,7 @@ function draw() {
     text(bannerText, W / 2, 112, "#ffffff", 2, "center");
     if (bannerText2) text(bannerText2, W / 2, 128, p.hud, 1, "center");
   }
-  prDraw(state === "title" || goTimer <= 0);         // shop, title buttons, boon cards, LV
+  if (!hangarOpen) prDraw(state === "title" || goTimer <= 0);         // shop, title buttons, boon cards, LV
   if (paused) {
     panel(50, 100, 140, 50);
     text("PAUSED", W / 2, 110, p.hud, 3, "center");
@@ -2289,7 +2623,9 @@ window.addEventListener("pointerdown", e => {
     if (lp.x < 26 && (state === "play" || state === "dying")) { togglePause(); return; }
   }
   if (paused) { paused = false; return; }
-  if (prTap({ x: lp.x - OX, y: lp.y - OY }, ready())) return;
+  const bq = { x: lp.x - OX, y: lp.y - OY };          // on the 240 x 256 screen
+  if (state === "title" && hangarTap(bq)) return;
+  if (prTap(bq, ready())) return;
   if (ready()) startGame();
   const role = cabRole(e);                       // only touches on the touchpad play
   if (!role || role === "fire") return;          // a fire button is read by cabFireHeld()
@@ -2318,6 +2654,7 @@ document.addEventListener("contextmenu", e => e.preventDefault());
 window.addEventListener("keydown", e => {
   unlockAudio();
   keys[e.code] = true;
+  if (state === "title" && hangarKey(e)) return;
   if (prKey(e, ready())) { if (e.code === "KeyP") togglePause(); return; }
   if (!e.repeat && (e.code === "ArrowDown" || e.code === "KeyS" || e.code === "ShiftLeft" || e.code === "ShiftRight") && state === "play" && !paused) warpRequest = true;
   if (e.code === "KeyM") toggleMute();
@@ -2344,7 +2681,7 @@ document.addEventListener("visibilitychange", () => {
     for (let i = 0; i < 18; i++) { g.fillStyle = i % 3 ? PALETTES[0].star : "#ffffff"; g.fillRect((i * 67) % 180, (i * 113) % 180, 4, 4); }
     g.drawImage(rockSprite(24, 2, 3, PALETTES[0]), 58, 14, 120, 120);
     g.drawImage(rockSprite(13, 4, 7, PALETTES[0]), 10, 18, 52, 52);
-    g.drawImage(shipSprite(PALETTES[0], -0.6), 10, 96, 78, 78);
+    g.drawImage(shipSprite(PALETTES[0], -0.6, "hull_arrow"), 10, 96, 78, 78);
     const l = document.createElement("link");
     l.rel = "apple-touch-icon"; l.href = c.toDataURL("image/png");
     document.head.appendChild(l);
@@ -2411,7 +2748,7 @@ function setScreenSize(w, h) {
   makeStars();
 }
 // canvas buttons (shop, cards, title) sit OX, OY in on the bigger screen
-{ const prHaps = gameHapRects; gameHapRects = () => prHaps().map(r => ({ x: r.x + OX, y: r.y + OY, w: r.w, h: r.h })); }
+{ const prHaps = gameHapRects; gameHapRects = () => (hangarOpen ? [] : prHaps()).concat(hangarRects()).map(r => ({ x: r.x + OX, y: r.y + OY, w: r.w, h: r.h })); }
 const CAB = {
   full: { set: setScreenSize },
   title: "METEOR MAYHEM",
@@ -3003,7 +3340,7 @@ const MENU = {
     if (lv <= 0) return null;
     const s = { score, lives: lv, wave, nextLife, rank: lost ? Math.max(0, rank - 1) : rank, run: lost ? 0 : cleanRun, lost: lost || waveLost,
       s1: s1Charges, s1Kills, cd: Math.ceil(slot2Cd), orb: orbiters.length, last: lastUsed, iron: ironUsed, gems: gemsGot, pr: prSaveRun() };
-    if (clearing || !rocks.length) { s.wave = wave + 1; s.lost = false; s.iron = false; }
+    if (clearing || (!rocks.length && !boss && bossT <= 0)) { s.wave = wave + 1; s.lost = false; s.iron = false; }
     else s.rocks = rocks.map(r => [r.size, Math.round(r.x), Math.round(r.y), +r.vx.toFixed(1), +r.vy.toFixed(1), r.seed, r.iron ? r.hp : 0]);
     return s;
   },
@@ -3027,6 +3364,7 @@ const MENU = {
       "Everything you score earns Star Ore: 1 for every 120 points, plus extra for clean waves, Needles, Mantas, waves cleared without thrusting and 20 gems in a game. Nothing drops it: you earn it by playing.",
       "It is saved at the end of every wave and at game over, so losing a ship never loses it.",
       "#THE SALVAGE DOCK",
+      "Tap HANGAR on the title screen to buy and pick other ships, each with its own trait.",
       "Tap SHOP on the title or game-over screen. Tap an upgrade once to see it, again to buy it. Upgrades last forever. Under ABILITIES, pick the one ability your slot holds.",
       "CHARMS are items: buy one once, then equip it (tap it). One at a time, two from Hauler Rank 10.",
       "#HAULER RANK",
@@ -3053,7 +3391,7 @@ const MENU = {
       "#TIPS",
       "Your ship drifts after you let go. Short bursts of thrust are easier to control.",
       "After you lose a ship, the next one waits for a clear spot in the middle and blinks safe for 2 seconds.",
-      "A new big meteor joins every 2 waves, up to 8. From wave 5 some are IRON and take more hits. From wave 4 flocks of Flitters join in. Spare ships come from the shop and the Second Wind card, not from points.",
+      "A new big meteor joins every 2 waves, up to 8. From wave 5 some are IRON and take more hits. From wave 4 flocks of Flitters join in, and up to 2 raiders at once (3 from wave 8). Spare ships come from the shop and the Second Wind card, not from points.",
       "#SPEED BONUS",
       "Meteors and Flitters you break while flying fast pay more: x1.5 at half speed, x2 near top speed. The SPEED bar at the top shows it; the two marks are where each bonus starts.",
     ] },
@@ -3069,8 +3407,17 @@ const MENU = {
       { name: "NEEDLE", boss: true, pts: "1000", fps: 8, art: () => [sprite("needle0", pal()), sprite("needle1", pal())], lines: ["SMALL AND QUICK. AIMS STRAIGHT AT YOU, AND GETS SHARPER AS YOU SCORE."] },
       { name: "FLITTER", pts: "60   FROM WAVE 4", fps: 6, scale: 3, art: () => [sprite("flit0", pal()), sprite("flit1", pal())], lines: ["TINY MOTHS OF LIGHT THAT FLUTTER AT YOU IN FLOCKS. ONE HIT EACH. A METEOR SWATS THEM TOO. THEY CHARGE YOUR NOVA RING."] },
     ] },
+    { title: "MORE RAIDERS", cards: [
+      { name: "SKIMMER", pts: "400   FROM WAVE 3", fps: 6, scale: 3, art: () => [sprite("skimmer0", pal()), sprite("skimmer1", pal())], lines: ["WEAVES UP AND DOWN AND FIRES A FAN OF 3 SHOTS AT YOU."] },
+      { name: "LANCER", pts: "500   FROM WAVE 5", fps: 6, scale: 3, art: () => [sprite("lancer0", pal()), sprite("lancer1", pal())], lines: ["NO GUN. IT BLINKS, THEN DASHES STRAIGHT AT YOU. MOVE WHEN IT BLINKS."] },
+      { name: "LAYER", pts: "600   FROM WAVE 7", fps: 4, scale: 3, art: () => [sprite("layer0", pal()), sprite("layer1", pal())], lines: ["CRAWLS ACROSS DROPPING MINES THAT FLOAT FOR 9 SECONDS. SHOOT A MINE FOR 50."] },
+    ] },
+    { title: "THE HARROW", cards: [
+      { name: "THE HARROW", boss: true, pts: "5000 X WAVE / 5", fps: 4, art: () => [sprite("harrow0", pal()), sprite("harrow1", pal())], lines: ["A BOSS SHIP EVERY 5TH WAVE. IT TAKES MANY HITS (A NOVA RING DOES 8) AND FIRES FANS, RINGS AND FLITTERS. THE WAVE ENDS ONCE IT AND EVERY METEOR ARE GONE."] },
+      { name: "COMET", pts: "400   FROM WAVE 2", scale: 3, art: () => rockSprite(8, 77, 0, pal()), lines: ["A FAST METEOR THAT STREAKS STRAIGHT ACROSS ONCE. A BLINKING DOT AT THE EDGE WARNS YOU FIRST. IT SMASHES METEORS IN ITS WAY."] },
+    ] },
     { title: "YOUR SHIP", cards: [
-      { name: "ARROWHEAD", fps: 8, art: () => Array.from({ length: 16 }, (_, i) => shipSprite(pal(), i / 16 * Math.PI * 2)), lines: ["TURNS, THRUSTS AND FIRES 4 SHOTS AT A TIME. SHOTS WRAP AROUND THE EDGES TOO."] },
+      { name: "YOUR SHIP", fps: 8, art: () => Array.from({ length: 16 }, (_, i) => shipSprite(pal(), i / 16 * Math.PI * 2, "hull_arrow")), lines: ["TURNS, THRUSTS AND FIRES 4 SHOTS AT A TIME. MORE SHIPS IN THE HANGAR (TITLE SCREEN): DART, GLIDER, WISP, BULWARK AND HAULER."] },
       { name: "WARP", art: () => menuWarpArt(), lines: ["A SECOND FINGER TAP JUMPS YOU TO THE SAFEST SPOT NEARBY. THEN IT RECHARGES FOR 4 SECONDS."] },
       { name: "ORBITER", fps: 8, scale: 3, art: () => menuOrbitArt(), lines: ["CIRCLES YOUR SHIP AND FIRES AT PIECES NEARBY. A METEOR, SHOT OR FLITTER THAT TOUCHES IT DESTROYS IT INSTEAD OF YOU. UP TO 2."] },
     ] },
