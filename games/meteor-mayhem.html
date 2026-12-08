@@ -1623,6 +1623,9 @@ const xlRocks = w => w < XL_WAVE ? 0 : Math.min(1 + Math.floor((w - XL_WAVE) / X
 // a bigger screen (iPad) has a much bigger field at the same pixel size: more of everything, same crowding
 const FIELD_REF = 272 * 516;                   // a big phone's field (logical px): phones play at 1
 const fieldK = () => clamp(FW * PH / FIELD_REF, 1, 4);
+// how much more of everything a bigger field gets: grows with the square root of the area, so an iPad
+// (about 2.7x a phone's field) gets about 1.6x the meteors and raiders and waves stay short (Connor 2026-12-08)
+const crowdK = () => Math.sqrt(fieldK());
 const ironRocks = w => w < IRON_WAVE ? 0 : Math.min(bigRocks(w) - 1, 1 + Math.floor((w - IRON_WAVE) / 2));
 // iron meteors are drawn one shade darker (still orange); a struck one flashes the normal shades
 const ironPals = new Map();
@@ -1640,11 +1643,11 @@ function chipRock(i) {
   tone(900, 0.05, "square", 0.03, 1400);
   return true;
 }
-const flitFlocks = w => w < FLITTER_WAVE ? 0 : (w >= 12 ? 3 : w >= 8 ? 2 : 1) + Math.floor(fieldK() - 1);
+const flitFlocks = w => w < FLITTER_WAVE ? 0 : (w >= 12 ? 3 : w >= 8 ? 2 : 1) + Math.floor(crowdK() - 1);
 function spawnWave() {
   rocks = [];
-  const n = Math.round(bigRocks(wave) * fieldK()), nIron = Math.round(ironRocks(wave) * fieldK());
-  const nXL = Math.min(Math.round(xlRocks(wave) * fieldK()), n - nIron);   // the last few bigs come as XL
+  const n = Math.round(bigRocks(wave) * crowdK()), nIron = Math.round(ironRocks(wave) * crowdK());
+  const nXL = Math.min(Math.round(xlRocks(wave) * crowdK()), n - nIron);   // the last few bigs come as XL
   for (let i = 0; i < n; i++) {
     let x, y, tries = 0;
     do {                                            // start along the edges, away from the ship
@@ -1720,7 +1723,7 @@ const RAIDERS = {
   lancer:  { r: 4, spd: 44, pts: LANCER_POINTS, xp: 4, wave: LANCER_WAVE },
   layer:   { r: 6, spd: 30, pts: LAYER_POINTS, xp: 5, wave: LAYER_WAVE },
 };
-const raiderMax = () => boss || bossT > 0 ? 0 : (wave >= RAIDERS_3_WAVE ? 4 : wave >= RAIDERS_2_WAVE ? 3 : 1) + Math.floor(fieldK() - 1);
+const raiderMax = () => boss || bossT > 0 ? 0 : (wave >= RAIDERS_3_WAVE ? 4 : wave >= RAIDERS_2_WAVE ? 3 : 1) + Math.floor(crowdK() - 1);
 function enemyDelay() { return (Math.max(5, 16 - wave * 1.0) + rnd(0, 5)) * (ch("bait") ? 0.6 : 1); }
 function raiderKind() {
   const needleOdds = clamp(0.1 + (wave - 1) * 0.06 + runScore() / 60000, 0.1, 0.5);
@@ -1890,7 +1893,7 @@ function killBoss() {
 }
 
 // ---------- comets (fast meteors that streak across once, from wave 2) ----------
-const cometDelay = () => rnd(COMET_GAP[0], COMET_GAP[1]) * Math.max(0.55, 1 - (wave - COMET_WAVE) * 0.03) / Math.sqrt(fieldK());
+const cometDelay = () => rnd(COMET_GAP[0], COMET_GAP[1]) * Math.max(0.55, 1 - (wave - COMET_WAVE) * 0.03) / crowdK();
 function updateComets(dt) {
   if (state === "play" && !clearing && wave >= COMET_WAVE) {
     cometTimer -= dt;
