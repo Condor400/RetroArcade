@@ -1588,7 +1588,7 @@ function updateMotes(dt) {
     moteTimer -= dt;
     if (moteTimer <= 0) { moteTimer = rand(MOTE_GAP[0], MOTE_GAP[1]) * Math.max(0.5, Math.pow(0.97, wave)); spawnFlock(); }
   }
-  if (clockT > 0) return;                          // Dusk Clock freezes them too
+  if (clockT > 0) { motes = motes.filter(m => !m.dead); return; }   // Dusk Clock freezes them too (but shot ones still vanish)
   const spd = MOTE_SPEED + Math.min(30, wave * 1.5);
   for (const m of motes) {
     m.t += dt;
