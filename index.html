@@ -1287,7 +1287,7 @@ async function syncWorld(force) {
         const box = readOutbox(g.id).sort((a, b) => b.s - a.s);
         if (!box.length) continue;
         const send = box.slice(0, POST_MAX).map(e => ({ s: Math.round(e.s), secs: Math.round(e.secs || 0),
-          t: e.t, z: e.z, a: Array.isArray(e.a) ? e.a : [] }));
+          t: e.t, z: e.z, a: Array.isArray(e.a) ? e.a : [], st: e.st && typeof e.st === "object" ? e.st : undefined }));
         const signed = profile && profile.name === player ? { pid: profile.id, key: profile.key } : {};
         // text/plain keeps this a "simple" request, so no CORS preflight is needed
         const r = await callBoard("/submit", { method: "POST", headers: { "Content-Type": "text/plain" },
@@ -1323,6 +1323,44 @@ async function syncWorld(force) {
 }
 refreshScores();
 loadWorld();
+
+// ---------- stat boards (run stats the games send with their scores) ----------
+// The WORLD tab can switch from scores to four boards the Worker keeps from
+// each player's run totals: enemies defeated, waves cleared, best multi-kill
+// and best streak. Fetched when picked, cached in "arcade.statboards".
+const STAT_TABS = [
+  { id: "score",  label: "SCORE" },
+  { id: "kills",  label: "KILLS",  title: "ENEMIES DEFEATED" },
+  { id: "waves",  label: "WAVES",  title: "WAVES CLEARED" },
+  { id: "multi",  label: "MULTI",  title: "BEST MULTI-KILL" },
+  { id: "streak", label: "STREAK", title: "BEST KILL STREAK" },
+];
+const WAVE_WORD = { "hive-heist": "LEVELS", "prism-pounder": "LEVELS", "lantern-lair": "ROOMS" };   // what "waves" are called there
+let statTab = 0, statBook = readJSON("arcade.statboards", {}), statBusy = false;
+if (!statBook || typeof statBook !== "object") statBook = {};
+const statLabel = (t, g) => t.id === "waves" && g && WAVE_WORD[g.id] ? WAVE_WORD[g.id] : t.label;
+const statTitle = (t, g) => t.id === "waves" && g && WAVE_WORD[g.id] ? WAVE_WORD[g.id] + " CLEARED" : t.title;
+async function fetchStatBoard(stat) {
+  if (!LEADERBOARD_URL || statBusy || stat === "score") return;
+  statBusy = true;
+  try {
+    const r = await callBoard("/stattop?stat=" + stat + "&games=" + GAMES.map(g => g.id).join(","), { method: "GET" });
+    if (r.status === 200 && r.body && r.body.games) {
+      const book = {};
+      for (const g of GAMES) book[g.id] = (r.body.games[g.id] || []).filter(e => e && typeof e.s === "number")
+        .map(e => ({ n: String(e.n || "???").slice(0, 3), s: e.s, p: e.p || "", av: e.av | 0, c: e.c | 0 }));
+      statBook[stat] = book;
+      writeJSON("arcade.statboards", statBook);
+    }
+  } catch (e) {}
+  statBusy = false;
+}
+function setStatTab(i) {
+  if (i === statTab) return;
+  statTab = i; sfx.tab();
+  fetchStatBoard(STAT_TABS[i].id);
+}
+const worldList = g => statTab ? ((statBook[STAT_TABS[statTab].id] || {})[g.id] || []) : (worldBook[g.id] || []);
 
 // ---------- player profile, achievements & trophies ----------
 // A profile is made on the world board the first time initials are set. No
@@ -2051,7 +2089,7 @@ function setTab(t) {
   t = (t + 4) % 4;
   if (t === tab) return;
   tab = t; refreshScores(); sfx.tab();
-  if (tab === 2) syncWorld(false);
+  if (tab === 2) { syncWorld(false); if (statTab) fetchStatBoard(STAT_TABS[statTab].id); }
 }
 
 // ---------- initials editor ----------
@@ -3063,18 +3101,19 @@ function drawWorld(g) {
     text("THEN PUT ITS ADDRESS IN THE HUB.", mid, INFO_TOP + 70, "#cccccc", 1, "center");
     return;
   }
-  const list = worldBook[g.id] || [];
-  text("WORLD TOP 10", mid, INFO_TOP + 5, g.color2, 2, "center");
+  const list = worldList(g);
+  STAT_TABS.forEach((t, i) => button(10 + i * 44, INFO_TOP + 2, 42, 11, statLabel(t, g), g.color2, i === statTab));   // which board
   if (!list.length) {
-    const msg = worldStatus === "busy" ? "LOADING..." : worldStatus === "offline" ? "OFFLINE. TRY AGAIN LATER." : "NO WORLD SCORES YET. BE THE FIRST!";
+    const msg = (statTab ? statBusy : worldStatus === "busy") ? "LOADING..." : worldStatus === "offline" ? "OFFLINE. TRY AGAIN LATER."
+      : statTab ? "NOTHING YET. STATS COUNT FROM YOUR NEXT GAME!" : "NO WORLD SCORES YET. BE THE FIRST!";
     text(msg, mid, INFO_TOP + 70, "#cccccc", 1, "center");
   }
   list.slice(0, 10).forEach((e, i) => {
     const mine = player && e.n === player;
-    const row = String(i + 1).padStart(2, " ") + ". " + e.n + " " + String(e.s).padStart(7, "0");
+    const row = String(i + 1).padStart(2, " ") + ". " + e.n + " " + (statTab ? String(e.s).padStart(7, " ") : String(e.s).padStart(7, "0"));
     const col = mine ? (Math.floor(time * 3) % 2 ? g.color : "#ffffff") : i === 0 ? g.color2 : "#ffffff";
-    text(row, mid, INFO_TOP + 21 + i * 14, col, 2, "center");
-    if (e.p) drawSprite(avatarSprite(e.av, e.c), mid - textWidth(row, 2) / 2 - 12, INFO_TOP + 22 + i * 14);
+    text(row, mid, INFO_TOP + 19 + i * 14, col, 2, "center");
+    if (e.p) drawSprite(avatarSprite(e.av, e.c), mid - textWidth(row, 2) / 2 - 12, INFO_TOP + 20 + i * 14);
   });
   // status line (tappable to set initials)
   let st, col = "#cccccc";
@@ -3082,6 +3121,7 @@ function drawWorld(g) {
   else if (worldStatus === "busy") st = "UPDATING...";
   else if (worldStatus === "offline") st = "OFFLINE: SHOWING THE LAST BOARD SEEN";
   else if (pending) st = pending + " SCORE" + (pending > 1 ? "S" : "") + " WAITING TO POST";
+  else if (statTab) st = statTitle(STAT_TABS[statTab], g) + (["kills", "waves"].includes(STAT_TABS[statTab].id) ? ", ALL GAMES PLAYED ADDED UP" : " IN ONE GAME");
   else st = "PLAYING AS " + player + ". TAP FOR YOUR PROFILE";
   text(st, mid, INFO_BOTTOM - 4, col, 1, "center");
 }
@@ -3186,9 +3226,14 @@ function handleTap(q) {
     if (q.y >= 44 && q.y < 61) { const t = Math.floor((q.x - 10) / 55); if (t >= 0 && t < 4) setTab(t); return; }
     if (tab === 0) { manualTap(q); return; }
     if (tab === 2 && LEADERBOARD_URL && inBox(q, 8, INFO_BOTTOM - 10, W - 16, 14)) { if (player) openProfile(); else openName(); return; }
+    if (tab === 2 && q.y >= INFO_TOP && q.y < INFO_TOP + 15) {   // the board picker: SCORE, KILLS, WAVES, MULTI, STREAK
+      const i = Math.floor((q.x - 10) / 44);
+      if (i >= 0 && i < STAT_TABS.length) setStatTab(i);
+      return;
+    }
     if (tab === 2) {                             // tap a name on the world board to see that player
-      const i = Math.floor((q.y - (INFO_TOP + 19)) / 14), e = (worldBook[GAMES[sel].id] || [])[i];
-      if (e && i >= 0 && i < 10 && q.y >= INFO_TOP + 19) {
+      const i = Math.floor((q.y - (INFO_TOP + 17)) / 14), e = worldList(GAMES[sel])[i];
+      if (e && i >= 0 && i < 10 && q.y >= INFO_TOP + 17) {
         if ((profile && e.p === profile.id) || (!e.p && e.n === player)) openProfile(); else openProfile({ id: e.p || "", name: e.n });
       }
       return;
