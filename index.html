@@ -883,6 +883,7 @@ const GUIDES = {
       "Everything you score earns Star Ore: 1 for every 120 points, plus extra for clean waves, Needles, Mantas, waves cleared without thrusting and 20 gems in a game. Nothing drops it: you earn it by playing.",
       "It is saved at the end of every wave and at game over, so losing a ship never loses it.",
       "#THE SALVAGE DOCK",
+      "Tap HANGAR on the title screen to buy and pick other ships, each with its own trait.",
       "Tap SHOP on the title or game-over screen. Tap an upgrade once to see it, again to buy it. Upgrades last forever. Under ABILITIES, pick the one ability your slot holds.",
       "CHARMS are items: buy one once, then equip it (tap it). One at a time, two from Hauler Rank 10.",
       "#HAULER RANK",
@@ -909,7 +910,7 @@ const GUIDES = {
       "#TIPS",
       "Your ship drifts after you let go. Short bursts of thrust are easier to control.",
       "After you lose a ship, the next one waits for a clear spot in the middle and blinks safe for 2 seconds.",
-      "A new big meteor joins every 2 waves, up to 8. From wave 5 some are IRON and take more hits. From wave 4 flocks of Flitters join in. Spare ships come from the shop and the Second Wind card, not from points.",
+      "A new big meteor joins every 2 waves, up to 8. From wave 5 some are IRON and take more hits. From wave 4 flocks of Flitters join in, and up to 2 raiders at once (3 from wave 8). Spare ships come from the shop and the Second Wind card, not from points.",
       "#SPEED BONUS",
       "Meteors and Flitters you break while flying fast pay more: x1.5 at half speed, x2 near top speed. The SPEED bar at the top shows it; the two marks are where each bonus starts.",
     ] },
@@ -1012,8 +1013,36 @@ const GUIDES = {
           "|AACAA|ABCBA|A...A",
         ] } },
     ] },
+    { title: "MORE RAIDERS", cards: [
+      { name: "SKIMMER", pts: "400   FROM WAVE 3", fps: 6, scale: 3, lines: ["WEAVES UP AND DOWN AND FIRES A FAN OF 3 SHOTS AT YOU."],
+        art: { colors: {"A":"#ffe14f","B":"#7dff4f","C":"#ffffff"}, frames: [
+          "...AAAA|.AABCCBAA|AAAAAAAAAA|.B.B..B.B",
+          "...AAAA|.AACCBBAA|AAAAAAAAAA|B.B.BB.B.B",
+        ] } },
+      { name: "LANCER", pts: "500   FROM WAVE 5", fps: 6, scale: 3, lines: ["NO GUN. IT BLINKS, THEN DASHES STRAIGHT AT YOU. MOVE WHEN IT BLINKS."],
+        art: { colors: {"A":"#7dff4f","B":"#ffffff"}, frames: [
+          "A|AAA|ABBAAA|ABBAAA|AAA|A",
+          "A|AAAB|ABBAAA|ABBAAA|AAAB|A",
+        ] } },
+      { name: "LAYER", pts: "600   FROM WAVE 7", fps: 4, scale: 3, lines: ["CRAWLS ACROSS DROPPING MINES THAT FLOAT FOR 9 SECONDS. SHOOT A MINE FOR 50."],
+        art: { colors: {"A":"#d890ff","B":"#ffffff","C":"#000000"}, frames: [
+          "..AAAAAA|.ABBBBBBA|AACAAAACAA|AAAAAAAAAA|.A.A..A.A|.....B",
+          "..AAAAAA|.ABBBBBBA|AAACAACAAA|AAAAAAAAAA|A.A....A.A|....B",
+        ] } },
+    ] },
+    { title: "THE HARROW", cards: [
+      { name: "THE HARROW", pts: "5000 X WAVE / 5", boss: true, fps: 4, lines: ["A BOSS SHIP EVERY 5TH WAVE. IT TAKES MANY HITS (A NOVA RING DOES 8) AND FIRES FANS, RINGS AND FLITTERS. THE WAVE ENDS ONCE IT AND EVERY METEOR ARE GONE."],
+        art: { colors: {"A":"#ff4f9a","B":"#ffe14f","C":"#000000","D":"#ffffff","E":"#7dff4f"}, frames: [
+          "..........AAAAAAAA|......AAAABBBBBBBBAAAA|...AAAACCAADDDDDDAACCAAAA|.AAAAAAAAAAAAAAAAAAAAAAAAAA|AAEEAAAAEEAAAAAAAAAAEEAAAAEEA|AAAAAAAAAAAAAAAAAAAAAAAAAAAA|.AA..AA..AA..AAAA..AA..AA..A|..E...E...E...EE...E...E..E|...........AAAAAA|............BBBB|.............EE|.............E",
+          "..........AAAAAAAA|......AAAABBBBBBBBAAAA|...AAAACCAADDDDDDAACCAAAA|.AAAAAAAAAAAAAAAAAAAAAAAAAA|AAAAEEAAAAEEAAAAAAEEAAAAEEAA|AAAAAAAAAAAAAAAAAAAAAAAAAAAA|A..AA..AA..AAAA..AA..AA..AA|.E...E...E...EE...E...E...E|...........AAAAAA|............BBBB|............EEEE|.............EE",
+        ] } },
+      { name: "COMET", pts: "400   FROM WAVE 2", scale: 3, lines: ["A FAST METEOR THAT STREAKS STRAIGHT ACROSS ONCE. A BLINKING DOT AT THE EDGE WARNS YOU FIRST. IT SMASHES METEORS IN ITS WAY."],
+        art: { colors: {"A":"#ffd08a","B":"#ff8a1e","C":"#a84a08"}, frames: [
+          "...AA|..AABB|.AABBBC|.ABBBBC|.ABBBBC|.ABBBCC|..BBCC|...CC",
+        ] } },
+    ] },
     { title: "YOUR SHIP", cards: [
-      { name: "ARROWHEAD", fps: 8, lines: ["TURNS, THRUSTS AND FIRES 4 SHOTS AT A TIME. SHOTS WRAP AROUND THE EDGES TOO."],
+      { name: "YOUR SHIP", fps: 8, lines: ["TURNS, THRUSTS AND FIRES 4 SHOTS AT A TIME. MORE SHIPS IN THE HANGAR (TITLE SCREEN): DART, GLIDER, WISP, BULWARK AND HAULER."],
         art: { colors: {"A":"#ffffff","B":"#4fd8ff"}, frames: [
           "||......A|.....AAA|.....ABA|....AABAA|....AAAAA|...AAAAAAA|...AABABAA|..AA.....AA|..A.......A||",
           "||.......AA|......AAA|....AAABA|...AAABAA|..AAAAAAAA|.AAABAAAA|AAA.BABAAA|......BAA|.......AAA|........AA|........A",
