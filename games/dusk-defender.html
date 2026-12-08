@@ -37,7 +37,8 @@
 const W = 240, H = 256;                       // logical pixels, 8px grid
 const GAME_ID = "dusk-defender";
 const SCORE_KEY = "arcade." + GAME_ID + ".scores";
-const SENS = 1.3;                             // touch drag sensitivity
+const SENS = 1.0;                             // touch drag, × the shared scale (cabDrag)
+const MOVE_MAX_SPEED = 360;                   // top touch move speed, px per second
 const KEY_SPEED = 130;                        // keyboard move speed, px/s
 const SHIP_Y = 230;                           // top of the player's ship
 const BOLT_SPEED = 330;                       // normal bolt, px per second
@@ -1617,7 +1618,8 @@ function updateCapsule(dt) {
 
 // ---------- the player's ship & bolts ----------
 function updateShip(dt) {
-  let dx = touchDX; touchDX = 0;
+  const mv = cabCapMove(touchDX, 0, MOVE_MAX_SPEED, dt);
+  let dx = mv.x; touchDX = mv.rx;
   const kx = ((keys.ArrowRight || keys.KeyD) ? 1 : 0) - ((keys.ArrowLeft || keys.KeyA) ? 1 : 0);
   dx += kx * KEY_SPEED * dt;
   ship.x = clamp(ship.x + dx, 0, W - 15);
@@ -2229,8 +2231,7 @@ window.addEventListener("pointerdown", e => {
 }, { passive: false });
 window.addEventListener("pointermove", e => {
   if (!ptr || e.pointerId !== ptr.id) return;
-  const r = cvs.getBoundingClientRect();
-  touchDX += (e.clientX - ptr.x) * W / r.width * SENS * cabSens();
+  touchDX += cabDrag(e.clientX - ptr.x) * SENS;
   ptr.x = e.clientX;
 });
 const endPtr = e => { if (ptr && e.pointerId === ptr.id) ptr = null; unlockAudio(); };
@@ -2375,6 +2376,20 @@ const PAD_MOVE_SHARE = 2 / 3;
 const padHalves = () => PAD_LAYOUTS[padLayoutName()].halves;
 function padSensStep() { const i = padSet.sens; return Number.isInteger(i) && i >= 0 && i < PAD_SENS.length ? i : PAD_SENS_DEFAULT; }
 const cabSens = () => PAD_SENS[padSensStep()];
+// Finger drag is measured in css px (close to a fixed physical distance), never
+// against the size of the screen or the pad, so the same thumb travel moves the
+// same distance on iPhone and iPad. About 4 cm of thumb travel crosses the field.
+const PAD_GAIN = 0.87;                               // logical px per css px of drag at sensitivity 4
+const PAD_CARRY = 60;                                // drag over a game's top speed waits here (logical px)
+const cabDrag = cssPx => cssPx * PAD_GAIN * cabSens();
+// one frame of touch movement, capped at maxSpeed (logical px/s); the rest is
+// carried (up to PAD_CARRY) so the ship catches up instead of jumping
+function cabCapMove(dx, dy, maxSpeed, dt) {
+  const m = maxSpeed * dt, len = Math.hypot(dx, dy);
+  if (len <= m) return { x: dx, y: dy, rx: 0, ry: 0 };
+  const k = m / len, rx = dx - dx * k, ry = dy - dy * k, rl = Math.hypot(rx, ry), c = rl > PAD_CARRY ? PAD_CARRY / rl : 1;
+  return { x: dx * k, y: dy * k, rx: rx * c, ry: ry * c };
+}
 function padSetLayout(name) {
   if (!PAD_LAYOUTS[name]) return;
   padLayoutCur = name;
