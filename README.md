@@ -16,8 +16,10 @@ games/                one self-contained .html file per game
 _shelved/             games taken offline for now (GitHub Pages doesn't serve folders starting with _)
   burrow-bound.html   Burrow Bound (Frogger-style)
   turf-thunder.html   Turf Thunder (football)
+shared/               code blocks pasted into every game (cabinet frame, menu, world board, shop sync); see shared/README.md
 tools/
   check.js            headless check of every game, the hub and the save editor (runs on every pull request)
+  sync-shared.js      pastes shared/ into the games after you edit a shared block
   sync-guides.js      copies each game's HOW TO PLAY pages and sprites into the hub
   save-editor.html    edit or erase your own scores, achievements, shop data and world board entries; send gifts
                       (open tools/save-editor.html directly; Connor keeps it as its own Home Screen app)

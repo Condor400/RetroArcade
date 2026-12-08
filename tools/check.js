@@ -8,7 +8,9 @@
 //    link back to the hub, its hub GAMES entry, its hub tile slot or its
 //    Worker GAMES entry (score caps);
 //  - a game's ACHIEVEMENTS ids differ from its hub `awards` ids or from the
-//    Worker's ACHIEVEMENTS ids.
+//    Worker's ACHIEVEMENTS ids;
+//  - a file's copy of a shared block (shared/*.js) differs from shared/
+//    (fix: edit shared/<name>, then run node tools/sync-shared.js).
 // Network calls (world board, profile sync) are blocked, so it never touches
 // the real leaderboard. Options: --quick (skip play), --only <id>.
 const fs = require("fs");
@@ -85,6 +87,9 @@ for (const f of gameFiles) {
   const w = Object.keys(wAch[id] || {});
   if (!sameSet(ids, w)) fail(where, "ACHIEVEMENTS vs Worker ACHIEVEMENTS: Worker is " + diff(w, ids));
 }
+
+// ---------- shared blocks ----------
+for (const p of require("./sync-shared.js").checkShared()) problems.push(p);
 
 // ---------- headless runs ----------
 // Pages are served over http://localhost, like GitHub Pages serves them.
