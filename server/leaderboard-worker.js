@@ -55,7 +55,7 @@ const GAMES = {
   "dusk-defender": { max: 5000000, maxRate: 400, grace: 19000 },    // upgrades + warp start (2026-12-06)
   "prism-pounder": { max: 5000000, maxRate: 280, grace: 50000 },
   "vortex-vanguard": { max: 5000000, maxRate: 650, grace: 60000 },  // upgrades + warp start (2026-12-06)
-  "meteor-mayhem": { max: 5000000, maxRate: 520, grace: 60000 },    // upgrades + warp start; more raiders + Harrow boss (2026-12-08)
+  "meteor-mayhem": { max: 5000000, maxRate: 900, grace: 90000 },    // upgrades, warp start, raiders + Harrow, bigger iPad field (2026-12-08)
   "lantern-lair": { max: 5000000, maxRate: 400, grace: 10000 },
   "turf-thunder": { max: 5000000, maxRate: 800, grace: 20000, shelved: true },
   "burrow-bound": { max: 5000000, maxRate: 200, grace: 5000, shelved: true },

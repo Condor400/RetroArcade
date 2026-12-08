@@ -2209,15 +2209,18 @@ function cabLayout() {
   const land = vw > vh * 1.05;
   const bez = Math.round(clamp(Math.min(vw, vh) * 0.022, 6, 20));
   const pad = 6;
-  // CAB.full = { set(w, h) }: the game screen covers the whole (safe) screen and
+  // CAB.full = { set(w, h), px }: the game screen covers the whole (safe) screen and
   // the touchpad floats over it, see-through. The pixels keep the size the base
-  // W x H screen would get; the game resizes its field to w x h in set().
+  // W x H screen would get, but never more than px css px each (so a phone and an
+  // iPad show characters the same size and the iPad gets a much bigger field);
+  // the game resizes its field to w x h in set().
   const full = CAB.full && typeof CAB.full.set === "function" ? CAB.full : null;
   let s;
   if (land) s = Math.min(aw * 0.62 / W, (ah - 2 * bez - 2 * pad) / H);
   else s = Math.min((aw - 2 * bez - 2 * pad) / W, (ah * (1 - CAB_DECK_MIN) - 2 * bez - pad) / H);
   s = Math.max(s, 0.5);
   if (s >= 2) s = Math.floor(s * 4) / 4;
+  if (full && full.px > 0) s = Math.min(s, full.px);
   if (full) {
     const fw = Math.max(160, Math.floor(aw / s)), fh = Math.max(160, Math.floor(ah / s));
     if (fw !== cvs.width || fh !== cvs.height) { try { full.set(fw, fh); } catch (e) {} }
@@ -2312,7 +2315,22 @@ function cabPadIcon(g, r, kind, col) {
 // CAB.full: the touchpad floats over the game screen, see-through: a band along
 // the bottom (portrait) or the two bottom corners (landscape)
 let cabOv = null;
-const CAB_SEE = 0.22, CAB_SEE_ICON = 0.5;           // how much the pad panels and their icons show
+const CAB_SEE = 0.16, CAB_SEE_ICON = 0.2;           // how much the controls' outlines and icons show (almost invisible)
+// one see-through control: a thin rounded outline, matching for the pad, the button and the slots
+function cabSeeFrame(g, r, color) {
+  const { x, y, w, h } = r;
+  g.fillStyle = color;
+  g.fillRect(x + 2, y, w - 4, 1); g.fillRect(x + 2, y + h - 1, w - 4, 1); g.fillRect(x, y + 2, 1, h - 4); g.fillRect(x + w - 1, y + 2, 1, h - 4);
+  g.fillRect(x + 1, y + 1, 1, 1); g.fillRect(x + w - 2, y + 1, 1, 1); g.fillRect(x + 1, y + h - 2, 1, 1); g.fillRect(x + w - 2, y + h - 2, 1, 1);
+}
+// an icon as an outline only: every lit pixel of the art, in one colour
+function cabSeeIcon(g, r, art, color, k) {
+  const iw = art[0].length * k, ih = art.length * k;
+  if (iw + 6 > r.w || ih + 6 > r.h) return;
+  const ix = Math.round(r.x + (r.w - iw) / 2), iy = Math.round(r.y + (r.h - ih) / 2);
+  g.fillStyle = color;
+  art.forEach((row, ry) => [...row].forEach((ch, rx) => { if (ch !== "." && ch !== "D") g.fillRect(ix + rx * k, iy + ry * k, k, k); }));
+}
 function cabDrawFull(G, col, halves, slots, dpr) {
   const B = cabBg.getContext("2d");
   B.setTransform(1, 0, 0, 1, 0, 0); B.fillStyle = "#000000"; B.fillRect(0, 0, cabBg.width, cabBg.height);
@@ -2351,17 +2369,27 @@ function cabDrawFull(G, col, halves, slots, dpr) {
     const sw = Math.floor((host.w - gap * (n - 1)) / n);
     const sh = Math.max(10, Math.min(sw, Math.round(host.h * 0.3), 40));
     if (sw >= 10 && host.h - sh - gap > 24) {
-      g.globalAlpha = 0.65;
-      slots.forEach((a, i) => cabSlotDraw(g, { x: host.x + i * (sw + gap), y: host.y, w: i === n - 1 ? host.w - i * (sw + gap) : sw, h: sh }, a, i, u, col));
-      g.globalAlpha = 1;
+      slots.forEach((a, i) => {
+        const r = { x: host.x + i * (sw + gap), y: host.y, w: i === n - 1 ? host.w - i * (sw + gap) : sw, h: sh };
+        const ready = a && a.ready !== false;
+        g.globalAlpha = CAB_SEE; cabSeeFrame(g, r, "#ffffff");
+        if (a && Array.isArray(a.icon) && a.icon.length) {
+          g.globalAlpha = ready ? 0.45 : CAB_SEE_ICON;
+          cabSeeIcon(g, r, a.icon, ready ? col.c : "#ffffff", Math.max(1, Math.floor(Math.min((r.w - 6) / a.icon[0].length, (r.h - 6) / a.icon.length))));
+        }
+        if (a && !ready && a.charge != null) { g.globalAlpha = 0.35; g.fillStyle = col.c; g.fillRect(r.x + 2, r.y + r.h - 3, Math.round((r.w - 4) * clamp(a.charge, 0, 1)), 1); }
+        if (a && a.count > 1) { g.globalAlpha = 0.45; cabText(g, String(a.count), r.x + r.w - 3 - cabTextW(String(a.count), 1), r.y + 3, "#ffffff", 1); }
+        g.globalAlpha = 1;
+        cabButtons.push({ x: r.x * u, y: r.y * u, w: r.w * u, h: r.h * u, on: a ? () => cabUseSlot(i) : () => {}, off: !ready });
+      });
       host.y += sh + gap; host.h -= sh + gap;
     }
   }
   const whole = { x: rects[0].x, y: rects[0].y, w: rects[1].x + rects[1].w - rects[0].x, h: rects[0].h };
   const shown = cabJoined ? [whole] : rects.map((r, i) => G.land ? r : { x: r.x + (i ? 2 : 0), y: r.y, w: r.w - 2, h: r.h });
   shown.forEach((r, i) => {
-    g.globalAlpha = CAB_SEE; cabPadPanel(g, r, col);
-    g.globalAlpha = CAB_SEE_ICON; cabPadIcon(g, r, halves[i], col);
+    g.globalAlpha = CAB_SEE; cabSeeFrame(g, r, "#ffffff");
+    g.globalAlpha = CAB_SEE_ICON; cabSeeIcon(g, r, halves[i] === "fire" ? CAB_FIRE_ICON : CAB_ICON, "#ffffff", Math.min(r.w, r.h) > 70 ? 3 : 2);
     g.globalAlpha = 1;
     Object.assign(cabGlow[i].style, { display: "block", left: r.x * u + "px", top: r.y * u + "px",
       width: r.w * u + "px", height: r.h * u + "px", borderRadius: (2 * u) + "px",
