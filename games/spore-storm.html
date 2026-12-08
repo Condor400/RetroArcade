@@ -2374,11 +2374,11 @@ const cabGlow = [0, 1].map(() => {               // lights a half while a finger
   document.body.appendChild(d);
   return d;
 });
-let cabJoined = false;
+let cabJoined = false, cabGlowMax = "1";       // full screen: the touch glow stays dim
 function cabLight() {
   const on = [false, false];
   for (const i of padDown.values()) if (i >= 0) on[cabJoined ? 0 : i] = true;
-  cabGlow.forEach((d, i) => { d.style.opacity = on[i] ? "1" : "0"; });
+  cabGlow.forEach((d, i) => { d.style.opacity = on[i] ? cabGlowMax : "0"; });
 }
 const padTouch = e => {
   if (e.type === "touchstart" && !window.arcadeMenuOpen)
@@ -2517,21 +2517,13 @@ function cabPadIcon(g, r, kind, col) {
 // CAB.full: the touchpad floats over the game screen, see-through: a band along
 // the bottom (portrait) or the two bottom corners (landscape)
 let cabOv = null;
-const CAB_SEE = 0.16, CAB_SEE_ICON = 0.2;           // how much the controls' outlines and icons show (almost invisible)
+const CAB_SEE = 0.16, CAB_SEE_READY = 0.3, CAB_GLOW_FULL = 0.3;  // outline strength (almost invisible), a ready slot's outline, touch glow
 // one see-through control: a thin rounded outline, matching for the pad, the button and the slots
 function cabSeeFrame(g, r, color) {
   const { x, y, w, h } = r;
   g.fillStyle = color;
   g.fillRect(x + 2, y, w - 4, 1); g.fillRect(x + 2, y + h - 1, w - 4, 1); g.fillRect(x, y + 2, 1, h - 4); g.fillRect(x + w - 1, y + 2, 1, h - 4);
   g.fillRect(x + 1, y + 1, 1, 1); g.fillRect(x + w - 2, y + 1, 1, 1); g.fillRect(x + 1, y + h - 2, 1, 1); g.fillRect(x + w - 2, y + h - 2, 1, 1);
-}
-// an icon as an outline only: every lit pixel of the art, in one colour
-function cabSeeIcon(g, r, art, color, k) {
-  const iw = art[0].length * k, ih = art.length * k;
-  if (iw + 6 > r.w || ih + 6 > r.h) return;
-  const ix = Math.round(r.x + (r.w - iw) / 2), iy = Math.round(r.y + (r.h - ih) / 2);
-  g.fillStyle = color;
-  art.forEach((row, ry) => [...row].forEach((ch, rx) => { if (ch !== "." && ch !== "D") g.fillRect(ix + rx * k, iy + ry * k, k, k); }));
 }
 function cabDrawFull(G, col, halves, slots, dpr) {
   const B = cabBg.getContext("2d");
@@ -2564,6 +2556,7 @@ function cabDrawFull(G, col, halves, slots, dpr) {
     rects = [{ x: left, y: py, w: wl, h: ph }, { x: right - wr, y: py, w: wr, h: ph }];
   }
   cabJoined = !G.land && halves[0] !== "fire" && halves[1] !== "fire";
+  cabGlowMax = String(CAB_GLOW_FULL);
   cabGlow.forEach(d => { d.style.display = "none"; d.style.zIndex = "2"; });
   const fi = halves.indexOf("fire");
   if (slots.length && fi >= 0) {                   // ability slots along the top of the fire half
@@ -2574,12 +2567,8 @@ function cabDrawFull(G, col, halves, slots, dpr) {
       slots.forEach((a, i) => {
         const r = { x: host.x + i * (sw + gap), y: host.y, w: i === n - 1 ? host.w - i * (sw + gap) : sw, h: sh };
         const ready = a && a.ready !== false;
-        g.globalAlpha = CAB_SEE; cabSeeFrame(g, r, "#ffffff");
-        if (a && Array.isArray(a.icon) && a.icon.length) {
-          g.globalAlpha = ready ? 0.45 : CAB_SEE_ICON;
-          cabSeeIcon(g, r, a.icon, ready ? col.c : "#ffffff", Math.max(1, Math.floor(Math.min((r.w - 6) / a.icon[0].length, (r.h - 6) / a.icon.length))));
-        }
-        if (a && !ready && a.charge != null) { g.globalAlpha = 0.35; g.fillStyle = col.c; g.fillRect(r.x + 2, r.y + r.h - 3, Math.round((r.w - 4) * clamp(a.charge, 0, 1)), 1); }
+        g.globalAlpha = a && ready ? CAB_SEE_READY : CAB_SEE; cabSeeFrame(g, r, a && ready ? col.c : "#ffffff");   // see-through: the border tells it is ready
+        if (a && !ready && a.charge != null) { g.globalAlpha = CAB_SEE_READY; g.fillStyle = col.c; g.fillRect(r.x + 2, r.y + r.h - 1, Math.round((r.w - 4) * clamp(a.charge, 0, 1)), 1); }   // recharge fills the bottom border
         if (a && a.count > 1) { g.globalAlpha = 0.45; cabText(g, String(a.count), r.x + r.w - 3 - cabTextW(String(a.count), 1), r.y + 3, "#ffffff", 1); }
         g.globalAlpha = 1;
         cabButtons.push({ x: r.x * u, y: r.y * u, w: r.w * u, h: r.h * u, on: a ? () => cabUseSlot(i) : () => {}, off: !ready });
@@ -2590,8 +2579,7 @@ function cabDrawFull(G, col, halves, slots, dpr) {
   const whole = { x: rects[0].x, y: rects[0].y, w: rects[1].x + rects[1].w - rects[0].x, h: rects[0].h };
   const shown = cabJoined ? [whole] : rects.map((r, i) => G.land ? r : { x: r.x + (i ? 2 : 0), y: r.y, w: r.w - 2, h: r.h });
   shown.forEach((r, i) => {
-    g.globalAlpha = CAB_SEE; cabSeeFrame(g, r, "#ffffff");
-    g.globalAlpha = CAB_SEE_ICON; cabSeeIcon(g, r, halves[i] === "fire" ? CAB_FIRE_ICON : CAB_ICON, "#ffffff", Math.min(r.w, r.h) > 70 ? 3 : 2);
+    g.globalAlpha = CAB_SEE; cabSeeFrame(g, r, "#ffffff");                       // border only, nothing inside
     g.globalAlpha = 1;
     Object.assign(cabGlow[i].style, { display: "block", left: r.x * u + "px", top: r.y * u + "px",
       width: r.w * u + "px", height: r.h * u + "px", borderRadius: (2 * u) + "px",
@@ -2683,6 +2671,7 @@ function cabDraw() {
   }
   const hasPad = !cabTall && rects.every(r => r.w > 16 && r.h > 16);   // How to Play covers the pad while it is open
   cabJoined = !G.land && halves[0] !== "fire" && halves[1] !== "fire";   // two touch halves read as one pad
+  cabGlowMax = "1";
   cabGlow.forEach(d => { d.style.display = "none"; d.style.zIndex = "0"; });
   if (hasPad && deck) cabDeckDraw(g, deck, whole, 0, u, col);
   else if (hasPad) {

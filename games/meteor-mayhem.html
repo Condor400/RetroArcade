@@ -72,14 +72,21 @@ const SHOT_MAX = 4;              // shots on screen at once
 const FIRE_GAP = 0.15;           // seconds between shots while holding
 
 // meteors
-const ROCK_SIZES = [24, 13, 7];               // big, medium, small (pixels across)
-const ROCK_POINTS = [25, 50, 100];
-const ROCK_SPEED = [[12, 24], [18, 32], [24, 40]];   // px/s per size (Connor 2026-12-08: no field of fast debris; was [[14,30],[26,46],[38,66]])
-const ROCK_SPEED_WAVE = 0.03, ROCK_SPEED_WAVES = 12; // +3% speed per wave, for 12 waves (up to +36%)
-const START_ROCKS = 3, ROCKS_EVERY = 2, MAX_ROCKS = 8;   // big meteors: 3, +1 every 2 waves, up to 8 (was 4, +1 a wave, up to 11)
+// size index: 0 big, 1 medium, 2 small, 3 XL (XL is last so older saves still load)
+const ROCK_SIZES = [24, 13, 7, 36];           // pixels across
+const ROCK_POINTS = [25, 50, 100, 20];
+const ROCK_SPEED = [[14, 30], [26, 46], [38, 66], [8, 18]];   // px/s per size (the original speeds, back by Connor's ask)
+const ROCK_NAMES = ["big", "mid", "small", "xl"];
+const SMALL = 2, XL = 3;
+const rockKid = size => size === XL ? 0 : size + 1;          // what a meteor splits into (XL: two bigs)
+const rockTier = size => size === XL ? -1 : size;            // 0 big ... 2 small, XL -1 (bigger blast)
+const START_ROCKS = 4, MAX_ROCKS = 11;        // big meteors: 4, +1 a wave, up to 11 (the original count)
+// XL meteors from wave 3: they take the place of a big one (1, +1 every 4 waves, up to 3)
+const XL_WAVE = 3, XL_EVERY = 4, XL_MAX = 3;
+// small meteors don't wrap: they fly off the edge and are gone (faster waves)
 // iron meteors: darker and tougher, from wave 5 (1, +1 every 2 waves); they make later waves harder without more debris
 const IRON_WAVE = 5;
-const IRON_HP = [3, 2, 1];                    // hits each size takes
+const IRON_HP = [3, 2, 1, 4];                 // hits each size takes (XL is never iron)
 const IRON_MULT = 2;                          // points x2
 // speed bonus: meteors and Flitters you break while flying fast pay more
 const SPEED_BONUS = [[102, 2], [60, 1.5]];    // [ship speed in px/s, points multiplier], fastest first
@@ -154,7 +161,7 @@ const wdy = d => d - PH * Math.round(d / PH);
 const wdist = (ax, ay, bx, by) => Math.hypot(wdx(bx - ax), wdy(by - ay));
 
 // ---------- palettes (change every wave) ----------
-// rock / rockHi / rockLo shade the meteors (always a shade of orange); star tints the background.
+// rock / rockHi / rockLo shade the meteors (always a shade of orange). The stars always keep wave 1's colour (STAR_COLOR, Connor).
 const PALETTES = [
   { rock:"#ff8a1e", rockHi:"#ffd08a", rockLo:"#a84a08", crater:"#5a2400", pl:"#ffffff", plHi:"#4fd8ff", star:"#6a7cff", manta:"#ff4f9a", mantaHi:"#ffe14f", needle:"#7dff4f", gem:"#4fffe0", hud:"#ffb04f", flit:"#d890ff" },
   { rock:"#ffa030", rockHi:"#ffe0a0", rockLo:"#b05a10", crater:"#602c04", pl:"#ffffff", plHi:"#ff9a3c", star:"#ff7ad0", manta:"#ffe14f", mantaHi:"#ff4f4f", needle:"#ff4f9a", gem:"#ff9aff", hud:"#7ac8ff", flit:"#7dff4f" },
@@ -164,6 +171,7 @@ const PALETTES = [
   { rock:"#ff9850", rockHi:"#ffd8b0", rockLo:"#b0582a", crater:"#5e2c12", pl:"#ffffff", plHi:"#ff4f4f", star:"#ff9a3c", manta:"#7dff4f", mantaHi:"#c27dff", needle:"#ff4f4f", gem:"#7affff", hud:"#c8d4e8", flit:"#c27dff" },
 ];
 PALETTES.forEach((p, i) => p.id = i);
+const STAR_COLOR = PALETTES[0].star;              // wave 1 background stars, kept every wave
 
 // ---------- original pixel sprites ----------
 // Ship faces up; it is turned to 32 headings when drawn.
@@ -1604,14 +1612,14 @@ function doWarp() {
 // ---------- meteors ----------
 function makeRock(size, x, y, dirHint, iron) {
   const [lo, hi2] = ROCK_SPEED[size];
-  const boost = 1 + Math.min(wave - 1, ROCK_SPEED_WAVES) * ROCK_SPEED_WAVE;
   const a = dirHint != null ? dirHint + rnd(-0.9, 0.9) : Math.random() * Math.PI * 2;
-  const v = rnd(lo, hi2) * boost;
+  const v = rnd(lo, hi2);
   return { size, x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, seed: (Math.random() * 6) | 0,
-    spin: rnd(0, SPIN_FRAMES), spinV: rnd(-6, 6) * (size + 1) * 0.6, nv: nova ? nova.id : 0, bump: 0,
+    spin: rnd(0, SPIN_FRAMES), spinV: rnd(-6, 6) * (rockTier(size) + 1.5) * 0.6, nv: nova ? nova.id : 0, bump: 0,
     iron: !!iron, hp: iron ? IRON_HP[size] : 1, flash: 0 };
 }
-const bigRocks = w => Math.min(START_ROCKS + Math.floor((w - 1) / ROCKS_EVERY), MAX_ROCKS);
+const bigRocks = w => Math.min(START_ROCKS + w - 1, MAX_ROCKS);
+const xlRocks = w => w < XL_WAVE ? 0 : Math.min(1 + Math.floor((w - XL_WAVE) / XL_EVERY), XL_MAX);
 // a bigger screen (iPad) has a much bigger field at the same pixel size: more of everything, same crowding
 const FIELD_REF = 272 * 516;                   // a big phone's field (logical px): phones play at 1
 const fieldK = () => clamp(FW * PH / FIELD_REF, 1, 4);
@@ -1636,13 +1644,14 @@ const flitFlocks = w => w < FLITTER_WAVE ? 0 : (w >= 12 ? 3 : w >= 8 ? 2 : 1) + 
 function spawnWave() {
   rocks = [];
   const n = Math.round(bigRocks(wave) * fieldK()), nIron = Math.round(ironRocks(wave) * fieldK());
+  const nXL = Math.min(Math.round(xlRocks(wave) * fieldK()), n - nIron);   // the last few bigs come as XL
   for (let i = 0; i < n; i++) {
     let x, y, tries = 0;
     do {                                            // start along the edges, away from the ship
       if (Math.random() < 0.5) { x = Math.random() < 0.5 ? rnd(0, 20) : rnd(FW - 20, FW); y = rnd(0, PH); }
       else { y = Math.random() < 0.5 ? rnd(0, 20) : rnd(PH - 20, PH); x = rnd(0, FW); }
     } while (ship && wdist(x, y, ship.x, ship.y) < 70 && tries++ < 30);
-    rocks.push(makeRock(0, wrapX(x), wrapY(y), null, i < nIron));
+    rocks.push(i >= n - nXL ? makeRock(XL, wrapX(x), wrapY(y), null, false) : makeRock(0, wrapX(x), wrapY(y), null, i < nIron));
   }
   enemyTimer = enemyDelay(); cometTimer = cometDelay(); guardUp = !!hullNow().guard && state !== "title";
   boss = null; bossT = state !== "title" && isBossWave(wave) ? 2.5 : 0;   // the Harrow comes 2.5 s into every 5th wave
@@ -1654,12 +1663,13 @@ function breakRock(i, hitVX, hitVY) {
   const r = rocks[i];
   rocks.splice(i, 1);
   const p = pal(), kids = [];
-  explode(r.x, r.y, p.rock, 8 + (2 - r.size) * 6, 30 + r.size * 15);
-  explode(r.x, r.y, p.rockHi, 4 + (2 - r.size) * 3, 20 + r.size * 10);
-  if (r.size === 0) sfx.big(); else if (r.size === 1) sfx.mid(); else sfx.small();
-  if (r.size < 2) {
+  const t = rockTier(r.size);
+  explode(r.x, r.y, p.rock, 8 + (2 - t) * 6, 30 + Math.max(t, 0) * 15);
+  explode(r.x, r.y, p.rockHi, 4 + (2 - t) * 3, 20 + Math.max(t, 0) * 10);
+  if (t <= 0) sfx.big(); else if (t === 1) sfx.mid(); else sfx.small();
+  if (r.size !== SMALL) {
     const dir = Math.atan2(r.vy + (hitVY || 0) * 0.08, r.vx + (hitVX || 0) * 0.08);
-    for (let k = 0; k < 2; k++) { const c = makeRock(r.size + 1, r.x, r.y, dir + (k ? 0.8 : -0.8), r.iron); rocks.push(c); kids.push(c); }
+    for (let k = 0; k < 2; k++) { const c = makeRock(rockKid(r.size), r.x, r.y, dir + (k ? 0.8 : -0.8), r.iron); rocks.push(c); kids.push(c); }
   } else if (Math.random() < gemChance()) {
     gems.push({ x: r.x, y: r.y, vx: r.vx * 0.3, vy: r.vy * 0.3, life: gemLife() });
   }
@@ -1669,7 +1679,7 @@ function breakRock(i, hitVX, hitVY) {
 function scoreBreak(i, vx, vy, how) {
   const r = rocks[i], sz = r.size, mul = speedMul();
   const pts = Math.round(ROCK_POINTS[sz] * (r.iron ? IRON_MULT : 1) * mul);
-  addScore(pts); if (mul > 1 || r.iron) popup(r.x, r.y - 6, pts); statKill(["big", "mid", "small"][sz] + " meteor"); prXP(1);
+  addScore(pts); if (mul > 1 || r.iron) popup(r.x, r.y - 6, pts); statKill(ROCK_NAMES[sz] + " meteor"); prXP(1);
   if (how !== "nova" && how !== "storm") chargeSlot1(1);   // an ability never charges itself
   breakTimes.push(time); while (breakTimes.length && breakTimes[0] < time - SLIDE_SECS) breakTimes.shift();
   if (breakTimes.length >= SLIDE_COUNT) unlock("slide");
@@ -1679,7 +1689,7 @@ function scoreBreak(i, vx, vy, how) {
     const k = rocks.indexOf(kids[0]);
     if (k >= 0) scoreBreak(k, 0, 0, how === "nova" ? "nova" : "chain");
   }
-  if (sz === 2 && ch("shatter") && how !== "spark") {        // Shatter Shot charm: 2 sparks that break small pieces
+  if (sz === SMALL && ch("shatter") && how !== "spark") {        // Shatter Shot charm: 2 sparks that break small pieces
     const a0 = rnd(0, Math.PI * 2);
     for (let k = 0; k < 2; k++) { const a = a0 + k * Math.PI + rnd(-0.3, 0.3);
       shots.push({ x: r.x, y: r.y, vx: Math.cos(a) * 160, vy: Math.sin(a) * 160, life: 0.3, o: 1, sp: 1 }); }
@@ -1687,16 +1697,21 @@ function scoreBreak(i, vx, vy, how) {
   return sz;
 }
 function updateRocks(dt) {
-  for (const r of rocks) {
+  for (let i = rocks.length - 1; i >= 0; i--) {
+    const r = rocks[i];
     if (r.flash > 0) r.flash -= dt;
-    r.x = wrapX(r.x + r.vx * dt); r.y = wrapY(r.y + r.vy * dt);
+    if (r.size === SMALL) {                         // small meteors leave the field instead of wrapping
+      r.x += r.vx * dt; r.y += r.vy * dt;
+      const m = ROCK_SIZES[SMALL] / 2 + 1;
+      if (r.x < -m || r.x > FW + m || r.y < -m || r.y > PH + m) { rocks.splice(i, 1); continue; }
+    } else { r.x = wrapX(r.x + r.vx * dt); r.y = wrapY(r.y + r.vy * dt); }
     r.spin = ((r.spin + r.spinV * dt) % SPIN_FRAMES + SPIN_FRAMES) % SPIN_FRAMES;
   }
 }
 
 // ---------- raiders (alien ships; several at once from wave 4) ----------
 // Manta: big, slow, sprays shots every way. Needle: small, quick, aims at you.
-// Skimmer (wave 3): weaves and fires a fan of 3. Lancer (wave 5): no gun, blinks,
+// Skimmer (wave 3): weaves and fires one aimed shot. Lancer (wave 5): no gun, blinks,
 // then dashes at you. Layer (wave 7): crawls across and drops mines.
 const RAIDERS = {
   manta:   { r: 7, spd: 40, pts: MANTA_POINTS, xp: 3 },
@@ -2125,10 +2140,10 @@ function collide() {
   for (const s of shots) {
     if (s.life <= 0) continue;
     const i = hitRock(s.x, s.y, 1);
-    if (i >= 0 && (!s.sp || rocks[i].size === 2)) {
+    if (i >= 0 && (!s.sp || rocks[i].size === SMALL)) {
       if (chipRock(i)) { s.life = 0; continue; }       // an iron meteor takes more than one hit
       const sz = scoreBreak(i, s.vx, s.vy, s.sp ? "spark" : "shot");
-      if (!(sz === 2 && rank >= PIERCE_RANK && !s.o)) s.life = 0;   // rank 3: your shots go through small meteors
+      if (!(sz === SMALL && rank >= PIERCE_RANK && !s.o)) s.life = 0;   // rank 3: your shots go through small meteors
       continue;
     }
     const e = raiders.find(e => raiderSafe(e) && wdist(s.x, s.y, e.x, e.y) < enemyRadius(e) + 1);
@@ -2209,11 +2224,11 @@ function collide() {
   const i = hitRock(ship.x, ship.y, shipR() - 1);
   if (i >= 0) {
     const sz = rocks[i].size;
-    if (sz > 0 && ch("iron") && !ironUsed) {      // Iron Nose: once a wave, ram a medium or small meteor
+    if ((sz === 1 || sz === SMALL) && ch("iron") && !ironUsed) {      // Iron Nose: once a wave, ram a medium or small meteor
       ironUsed = true; ship.inv = 0.6; scoreBreak(i, ship.vx, ship.vy, "ram"); statPower("iron nose");
       popup(ship.x, ship.y - 10, "IRON NOSE"); return;
     }
-    scoreBreak(i, ship.vx, ship.vy, "ram"); return hurt(["big", "mid", "small"][sz] + " meteor");
+    scoreBreak(i, ship.vx, ship.vy, "ram"); return hurt(ROCK_NAMES[sz] + " meteor");
   }
   const sr = shipR();
   const e = raiders.find(e => raiderSafe(e) && wdist(ship.x, ship.y, e.x, e.y) < enemyRadius(e) + sr - 1);
@@ -2414,6 +2429,9 @@ function update(dt) {
 function panel(x, y, w, h) { ctx.fillStyle = "rgba(0,0,0,0.75)"; ctx.fillRect(x, y, w, h); }
 
 // draw an image centered at (x, y) in play space, with copies across the wrap edges
+function drawAt(img, x, y) {                  // no wrap copy (small meteors fly off the edge)
+  ctx.drawImage(img, Math.round(x - img.width / 2), Math.round(y - img.height / 2) + TOP);
+}
 function drawWrapped(img, x, y) {
   const w = img.width, h = img.height;
   const left = Math.round(x - w / 2), top = Math.round(y - h / 2) + TOP;
@@ -2482,10 +2500,10 @@ function draw() {
   for (const s of stars) {
     const on = Math.sin(time * 2 + s.tw) > -0.6;
     if (!on) continue;
-    ctx.fillStyle = s.b ? "#ffffff" : p.star;
+    ctx.fillStyle = s.b ? "#ffffff" : STAR_COLOR;
     ctx.fillRect(s.x, s.y + TOP, 1, 1);
   }
-  for (const r of rocks) drawWrapped(rockSprite(ROCK_SIZES[r.size], r.seed, Math.floor(r.spin), r.iron && r.flash <= 0 ? ironPal(p) : p), r.x, r.y);
+  for (const r of rocks) (r.size === SMALL ? drawAt : drawWrapped)(rockSprite(ROCK_SIZES[r.size], r.seed, Math.floor(r.spin), r.iron && r.flash <= 0 ? ironPal(p) : p), r.x, r.y);
   if (anchorT > 0 && (anchorT > 1 || Math.floor(time * 8) % 2))       // Slow Field: a faint pull line under every meteor
     for (const r of rocks) { ctx.fillStyle = p.plHi; ctx.fillRect(Math.round(r.x) - 1, Math.round(r.y + ROCK_SIZES[r.size] / 2 + 2) + TOP, 3, 1); }
   for (const g of gems) {
@@ -2925,11 +2943,11 @@ const cabGlow = [0, 1].map(() => {               // lights a half while a finger
   document.body.appendChild(d);
   return d;
 });
-let cabJoined = false;
+let cabJoined = false, cabGlowMax = "1";       // full screen: the touch glow stays dim
 function cabLight() {
   const on = [false, false];
   for (const i of padDown.values()) if (i >= 0) on[cabJoined ? 0 : i] = true;
-  cabGlow.forEach((d, i) => { d.style.opacity = on[i] ? "1" : "0"; });
+  cabGlow.forEach((d, i) => { d.style.opacity = on[i] ? cabGlowMax : "0"; });
 }
 const padTouch = e => {
   if (e.type === "touchstart" && !window.arcadeMenuOpen)
@@ -3068,21 +3086,13 @@ function cabPadIcon(g, r, kind, col) {
 // CAB.full: the touchpad floats over the game screen, see-through: a band along
 // the bottom (portrait) or the two bottom corners (landscape)
 let cabOv = null;
-const CAB_SEE = 0.16, CAB_SEE_ICON = 0.2;           // how much the controls' outlines and icons show (almost invisible)
+const CAB_SEE = 0.16, CAB_SEE_READY = 0.3, CAB_GLOW_FULL = 0.3;  // outline strength (almost invisible), a ready slot's outline, touch glow
 // one see-through control: a thin rounded outline, matching for the pad, the button and the slots
 function cabSeeFrame(g, r, color) {
   const { x, y, w, h } = r;
   g.fillStyle = color;
   g.fillRect(x + 2, y, w - 4, 1); g.fillRect(x + 2, y + h - 1, w - 4, 1); g.fillRect(x, y + 2, 1, h - 4); g.fillRect(x + w - 1, y + 2, 1, h - 4);
   g.fillRect(x + 1, y + 1, 1, 1); g.fillRect(x + w - 2, y + 1, 1, 1); g.fillRect(x + 1, y + h - 2, 1, 1); g.fillRect(x + w - 2, y + h - 2, 1, 1);
-}
-// an icon as an outline only: every lit pixel of the art, in one colour
-function cabSeeIcon(g, r, art, color, k) {
-  const iw = art[0].length * k, ih = art.length * k;
-  if (iw + 6 > r.w || ih + 6 > r.h) return;
-  const ix = Math.round(r.x + (r.w - iw) / 2), iy = Math.round(r.y + (r.h - ih) / 2);
-  g.fillStyle = color;
-  art.forEach((row, ry) => [...row].forEach((ch, rx) => { if (ch !== "." && ch !== "D") g.fillRect(ix + rx * k, iy + ry * k, k, k); }));
 }
 function cabDrawFull(G, col, halves, slots, dpr) {
   const B = cabBg.getContext("2d");
@@ -3115,6 +3125,7 @@ function cabDrawFull(G, col, halves, slots, dpr) {
     rects = [{ x: left, y: py, w: wl, h: ph }, { x: right - wr, y: py, w: wr, h: ph }];
   }
   cabJoined = !G.land && halves[0] !== "fire" && halves[1] !== "fire";
+  cabGlowMax = String(CAB_GLOW_FULL);
   cabGlow.forEach(d => { d.style.display = "none"; d.style.zIndex = "2"; });
   const fi = halves.indexOf("fire");
   if (slots.length && fi >= 0) {                   // ability slots along the top of the fire half
@@ -3125,12 +3136,8 @@ function cabDrawFull(G, col, halves, slots, dpr) {
       slots.forEach((a, i) => {
         const r = { x: host.x + i * (sw + gap), y: host.y, w: i === n - 1 ? host.w - i * (sw + gap) : sw, h: sh };
         const ready = a && a.ready !== false;
-        g.globalAlpha = CAB_SEE; cabSeeFrame(g, r, "#ffffff");
-        if (a && Array.isArray(a.icon) && a.icon.length) {
-          g.globalAlpha = ready ? 0.45 : CAB_SEE_ICON;
-          cabSeeIcon(g, r, a.icon, ready ? col.c : "#ffffff", Math.max(1, Math.floor(Math.min((r.w - 6) / a.icon[0].length, (r.h - 6) / a.icon.length))));
-        }
-        if (a && !ready && a.charge != null) { g.globalAlpha = 0.35; g.fillStyle = col.c; g.fillRect(r.x + 2, r.y + r.h - 3, Math.round((r.w - 4) * clamp(a.charge, 0, 1)), 1); }
+        g.globalAlpha = a && ready ? CAB_SEE_READY : CAB_SEE; cabSeeFrame(g, r, a && ready ? col.c : "#ffffff");   // see-through: the border tells it is ready
+        if (a && !ready && a.charge != null) { g.globalAlpha = CAB_SEE_READY; g.fillStyle = col.c; g.fillRect(r.x + 2, r.y + r.h - 1, Math.round((r.w - 4) * clamp(a.charge, 0, 1)), 1); }   // recharge fills the bottom border
         if (a && a.count > 1) { g.globalAlpha = 0.45; cabText(g, String(a.count), r.x + r.w - 3 - cabTextW(String(a.count), 1), r.y + 3, "#ffffff", 1); }
         g.globalAlpha = 1;
         cabButtons.push({ x: r.x * u, y: r.y * u, w: r.w * u, h: r.h * u, on: a ? () => cabUseSlot(i) : () => {}, off: !ready });
@@ -3141,8 +3148,7 @@ function cabDrawFull(G, col, halves, slots, dpr) {
   const whole = { x: rects[0].x, y: rects[0].y, w: rects[1].x + rects[1].w - rects[0].x, h: rects[0].h };
   const shown = cabJoined ? [whole] : rects.map((r, i) => G.land ? r : { x: r.x + (i ? 2 : 0), y: r.y, w: r.w - 2, h: r.h });
   shown.forEach((r, i) => {
-    g.globalAlpha = CAB_SEE; cabSeeFrame(g, r, "#ffffff");
-    g.globalAlpha = CAB_SEE_ICON; cabSeeIcon(g, r, halves[i] === "fire" ? CAB_FIRE_ICON : CAB_ICON, "#ffffff", Math.min(r.w, r.h) > 70 ? 3 : 2);
+    g.globalAlpha = CAB_SEE; cabSeeFrame(g, r, "#ffffff");                       // border only, nothing inside
     g.globalAlpha = 1;
     Object.assign(cabGlow[i].style, { display: "block", left: r.x * u + "px", top: r.y * u + "px",
       width: r.w * u + "px", height: r.h * u + "px", borderRadius: (2 * u) + "px",
@@ -3234,6 +3240,7 @@ function cabDraw() {
   }
   const hasPad = !cabTall && rects.every(r => r.w > 16 && r.h > 16);   // How to Play covers the pad while it is open
   cabJoined = !G.land && halves[0] !== "fire" && halves[1] !== "fire";   // two touch halves read as one pad
+  cabGlowMax = "1";
   cabGlow.forEach(d => { d.style.display = "none"; d.style.zIndex = "0"; });
   if (hasPad && deck) cabDeckDraw(g, deck, whole, 0, u, col);
   else if (hasPad) {
@@ -3409,7 +3416,7 @@ const MENU = {
     slot2Cd = clamp(+s.cd || 0, 0, ANCHOR_RECHARGE); lastUsed = !!s.last; ironUsed = !!s.iron; gemsGot = Math.max(0, s.gems | 0);
     orbiters = []; for (let k = clamp(s.orb | 0, 0, MAX_ORBITERS); k > 0; k--) addOrbiter();
     spawnWave();
-    if (s.rocks) rocks = s.rocks.map(([size, x, y, vx, vy, seed, ih]) => ({ size, x, y, vx, vy, seed, spin: rnd(0, SPIN_FRAMES), spinV: rnd(-6, 6) * (size + 1) * 0.6, nv: 0, bump: 0,
+    if (s.rocks) rocks = s.rocks.map(([sz, x, y, vx, vy, seed, ih], size) => (size = clamp(sz | 0, 0, XL), { size, x, y, vx, vy, seed, spin: rnd(0, SPIN_FRAMES), spinV: rnd(-6, 6) * (rockTier(size) + 1.5) * 0.6, nv: 0, bump: 0,
       iron: ih > 0, hp: ih > 0 ? clamp(ih | 0, 1, IRON_HP[size]) : 1, flash: 0 }));
   },
   saveLine: s => "WAVE " + s.wave + "   SCORE " + String(s.score).padStart(6, "0"),
@@ -3430,7 +3437,7 @@ const MENU = {
     ] },
     { title: "HOW TO PLAY", text: [
       "#GOAL",
-      "Meteors drift across a sky that wraps around at every edge. Shoot them all to clear the wave.",
+      "Meteors drift across a sky that wraps around at every edge. Small pieces fly off the edge for good. Shoot the rest to clear the wave.",
       "Big meteors split into two medium ones, medium into two small ones, and small ones crumble away.",
       "#CONTROLS",
       "The game fills the whole screen. The see-through pad and FIRE button float over the bottom of it.",
@@ -3451,9 +3458,10 @@ const MENU = {
       "Meteors and Flitters you break while flying fast pay more: x1.5 at half speed, x2 near top speed. The SPEED bar at the top shows it; the two marks are where each bonus starts.",
     ] },
     { title: "METEORS", cards: [
+      { name: "XL METEOR", pts: "20   FROM WAVE 3", fps: 8, scale: 1, art: () => menuSpin(XL), lines: ["HUGE AND SLOW. SPLITS INTO TWO BIG METEORS. NEVER IRON."] },
       { name: "BIG METEOR", pts: "25", fps: 10, scale: 2, art: () => menuSpin(0), lines: ["SLOW. SPLITS INTO TWO MEDIUM METEORS."] },
       { name: "MEDIUM METEOR", pts: "50", fps: 12, scale: 2, art: () => menuSpin(1), lines: ["FASTER. SPLITS INTO TWO SMALL METEORS."] },
-      { name: "SMALL METEOR", pts: "100", fps: 14, scale: 2, art: () => menuSpin(2), lines: ["QUICK AND HARD TO HIT. CRUMBLES AWAY, SOMETIMES LEAVING A GEM."] },
+      { name: "SMALL METEOR", pts: "100", fps: 14, scale: 2, art: () => menuSpin(2), lines: ["QUICK AND HARD TO HIT. CRUMBLES AWAY, SOMETIMES LEAVING A GEM. IT DOES NOT WRAP: ONCE IT FLIES OFF THE EDGE IT IS GONE."] },
       { name: "IRON METEOR", pts: "X2   FROM WAVE 5", fps: 10, scale: 2, art: () => menuSpin(0, true), lines: ["DARKER AND TOUGHER: BIG ONES TAKE 3 HITS, MEDIUM 2, SMALL 1. WORTH DOUBLE."] },
       { name: "GEM", pts: "150", scale: 2, art: () => sprite("gem", pal()), lines: ["FLY INTO IT BEFORE IT FADES AFTER 6 SECONDS."] },
     ] },
