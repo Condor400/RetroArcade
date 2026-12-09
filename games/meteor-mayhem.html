@@ -80,7 +80,8 @@ const ROCK_NAMES = ["big", "mid", "small", "xl"];
 const SMALL = 2, XL = 3;
 const rockKid = size => size === XL ? 0 : size + 1;          // what a meteor splits into (XL: two bigs)
 const rockTier = size => size === XL ? -1 : size;            // 0 big ... 2 small, XL -1 (bigger blast)
-const START_ROCKS = 4, MAX_ROCKS = 11;        // big meteors: 4, +1 a wave, up to 11 (the original count)
+const START_ROCKS = 4, MAX_ROCKS = 7, ROCKS_EVERY = 3;   // big meteors on the field: 4, +1 every 3 waves, up to 7 (obstacles, not the goal)
+const ROCK_REFILL = 6;                        // seconds between new big meteors drifting in while the field is thin
 // XL meteors from wave 3: they take the place of a big one (1, +1 every 4 waves, up to 3)
 const XL_WAVE = 3, XL_EVERY = 4, XL_MAX = 3;
 // small meteors don't wrap: they fly off the edge and are gone (faster waves)
@@ -90,24 +91,31 @@ const IRON_HP = [3, 2, 1, 4];                 // hits each size takes (XL is nev
 const IRON_MULT = 2;                          // points x2
 // speed bonus: meteors and Flitters you break while flying fast pay more
 const SPEED_BONUS = [[102, 2], [60, 1.5]];    // [ship speed in px/s, points multiplier], fastest first
-const GEM_CHANCE = 0.14;                      // small meteors sometimes leave a gem
+const GEM_CHANCE = 0.3;                       // small meteors often leave a gem (meteors are the gem farm)
+const GEM_ORE = 1;                            // each gem you pick up also gives Star Ore
 const GEM_POINTS = 150, GEM_LIFE = 6;
 
 // raiders (the alien ships)
 const MANTA_POINTS = 250, NEEDLE_POINTS = 1000;
 const SKIMMER_POINTS = 400, LANCER_POINTS = 500, LAYER_POINTS = 600, MINE_POINTS = 50;
 const SKIMMER_WAVE = 3, LANCER_WAVE = 5, LAYER_WAVE = 7;   // first wave each new raider can come
-const RAIDERS_2_WAVE = 4, RAIDERS_3_WAVE = 8;  // up to 3 raiders at once from wave 4, 4 from wave 8 (1 before)
+// PvE (Connor 2026-12-09): a wave ends once you down its raiders; meteors are obstacles and a gem farm
+const WAVE_RAIDERS = 6, WAVE_RAIDERS_STEP = 2, WAVE_RAIDERS_MAX = 40;   // raiders to down: 6, +2 a wave (x crowdK), up to 40
+const RAIDERS_AT_ONCE = [[12, 6], [8, 5], [4, 4], [2, 3], [1, 2]];      // [from wave, raiders on screen at once]
+const ENEMY_SHOTS_MAX = 4;                    // enemy shots on screen at once (+1 every 4 waves, up to 7): more raiders, not a bullet storm
+const WARDEN_HP = 3;                          // the Warden takes 3 shots
 const GROUP_WAVE = 3, GROUP3_WAVE = 6, GROUP_CHANCE = 0.45;   // Mantas and Skimmers may come as a group of 2 (wave 3), or 2-3 (wave 6)
 const RAIDER_SAFE = 0.4;                      // seconds after entering before a raider can hit or be hit
 const LANCER_AIM = 0.6, LANCER_DASH = 150, LANCER_DASH_SECS = 0.7, LANCER_STAY = 11;   // blink, then dash (px/s) for this long
-const MINE_LIFE = 9, MINE_MAX = 8, MINE_ARM = 0.5; // a Layer's mines: seconds they last, most at once, seconds before armed
+const MINE_LIFE = 9, MINE_MAX = 8, MINE_ARM = 0.5; // old mines (nothing lays them any more: no mines, Connor 2026-12-09)
 const ENEMY_SHOT_SPEED = 105, ENEMY_SHOT_LIFE = 1.5;
 
-// the Harrow, a boss ship every 5th wave (the wave clears once it and every meteor are gone)
-const BOSS_EVERY = 5, BOSS_HP = 40, BOSS_HP_STEP = 15;   // hits: 40, +15 each time it comes back
+// the Harrow, a boss ship every 5th wave (the wave clears once it is down). Fair (Connor 2026-12-09):
+// few hits, one aimed shot at a time, no mines
+const BOSS_EVERY = 5, BOSS_HP = 14, BOSS_HP_STEP = 5;   // hits: 14, +5 each time it comes back
+const BOSS_SHOT_GAP = [1.5, 1.1];             // seconds between its single shots (calm, angry)
 const BOSS_W = 28, BOSS_H = 12, BOSS_POINTS = 5000, BOSS_GEMS = 5, BOSS_FEAT = 5;   // points x (wave / 5); Star Ore feat
-const BOSS_NOVA = 8;                          // hits a Nova Ring does to it (shots 1, Shard Rain 2)
+const BOSS_NOVA = 5;                          // hits a Nova Ring does to it (shots 1, Shard Rain 2)
 
 // comets: a fast meteor streaks straight across once (not part of the wave)
 const COMET_WAVE = 2, COMET_GAP = [14, 26];   // first wave; seconds between comets (sooner in later waves)
@@ -1471,6 +1479,7 @@ let scores = loadScores(), hi = scores[0] || 0, isBest = false;
 let ship = null, rocks = [], shots = [], eshots = [], raiders = [], mines = [], comets = [], boss = null, gems = [];
 let particles = [], popups = [];
 let fireTimer = 0, warpTimer = 0, enemyTimer = 0, bossT = 0, cometTimer = 0, guardUp = false;
+let raidersLeft = 0, rockTimer = 0;
 let clearing = false, clearTimer = 0, bannerText = "", bannerText2 = "", bannerTimer = 0, curText = "";
 let dieTimer = 0, goTimer = 0, respawnWait = 0;
 let beatTimer = 0, beatFlip = false, thrustSnd = 0;
@@ -1618,7 +1627,7 @@ function makeRock(size, x, y, dirHint, iron) {
     spin: rnd(0, SPIN_FRAMES), spinV: rnd(-6, 6) * (rockTier(size) + 1.5) * 0.6, nv: nova ? nova.id : 0, bump: 0,
     iron: !!iron, hp: iron ? IRON_HP[size] : 1, flash: 0 };
 }
-const bigRocks = w => Math.min(START_ROCKS + w - 1, MAX_ROCKS);
+const bigRocks = w => Math.min(START_ROCKS + Math.floor((w - 1) / ROCKS_EVERY), MAX_ROCKS);
 const xlRocks = w => w < XL_WAVE ? 0 : Math.min(1 + Math.floor((w - XL_WAVE) / XL_EVERY), XL_MAX);
 // a bigger screen (iPad) has a much bigger field at the same pixel size: more of everything, same crowding
 const FIELD_REF = 272 * 516;                   // a big phone's field (logical px): phones play at 1
@@ -1644,22 +1653,37 @@ function chipRock(i) {
   return true;
 }
 const flitFlocks = w => w < FLITTER_WAVE ? 0 : (w >= 12 ? 3 : w >= 8 ? 2 : 1) + Math.floor(crowdK() - 1);
-function spawnWave() {
-  rocks = [];
-  const n = Math.round(bigRocks(wave) * crowdK()), nIron = Math.round(ironRocks(wave) * crowdK());
-  const nXL = Math.min(Math.round(xlRocks(wave) * crowdK()), n - nIron);   // the last few bigs come as XL
-  for (let i = 0; i < n; i++) {
-    let x, y, tries = 0;
-    do {                                            // start along the edges, away from the ship
-      if (Math.random() < 0.5) { x = Math.random() < 0.5 ? rnd(0, 20) : rnd(FW - 20, FW); y = rnd(0, PH); }
-      else { y = Math.random() < 0.5 ? rnd(0, 20) : rnd(PH - 20, PH); x = rnd(0, FW); }
-    } while (ship && wdist(x, y, ship.x, ship.y) < 70 && tries++ < 30);
-    rocks.push(i >= n - nXL ? makeRock(XL, wrapX(x), wrapY(y), null, false) : makeRock(0, wrapX(x), wrapY(y), null, i < nIron));
-  }
-  enemyTimer = enemyDelay(); cometTimer = cometDelay(); guardUp = !!hullNow().guard && state !== "title";
+// one meteor along the edges, away from the ship
+function edgeRock(size, iron) {
+  let x, y, tries = 0;
+  do {
+    if (Math.random() < 0.5) { x = Math.random() < 0.5 ? rnd(0, 20) : rnd(FW - 20, FW); y = rnd(0, PH); }
+    else { y = Math.random() < 0.5 ? rnd(0, 20) : rnd(PH - 20, PH); x = rnd(0, FW); }
+  } while (ship && wdist(x, y, ship.x, ship.y) < 70 && tries++ < 30);
+  rocks.push(makeRock(size, wrapX(x), wrapY(y), null, iron));
+}
+const rockTarget = () => Math.round(bigRocks(wave) * crowdK());
+const bigsOnField = () => rocks.filter(r => r.size === 0 || r.size === XL).length;
+const waveRaiders = w => isBossWave(w) ? 0 : Math.min(Math.round((WAVE_RAIDERS + WAVE_RAIDERS_STEP * (w - 1)) * crowdK()), WAVE_RAIDERS_MAX);
+// a new wave: the meteors left over stay, and the field is topped up with big ones
+function spawnWave(fresh) {
+  if (fresh !== false) rocks = [];               // a new game (or the title screen) starts with a fresh field
+  const n = rockTarget(), nIron = Math.round(ironRocks(wave) * crowdK());
+  const nXL = Math.min(Math.round(xlRocks(wave) * crowdK()), n - nIron);   // a few come as XL
+  for (let i = bigsOnField(); i < n; i++) edgeRock(i >= n - nXL ? XL : 0, i < nIron && i < n - nXL);
+  raidersLeft = waveRaiders(wave); rockTimer = ROCK_REFILL;
+  enemyTimer = Math.min(enemyDelay(), 1.5); cometTimer = cometDelay(); guardUp = !!hullNow().guard && state !== "title";
   boss = null; bossT = state !== "title" && isBossWave(wave) ? 2.5 : 0;   // the Harrow comes 2.5 s into every 5th wave
   flitQ = state === "title" ? 0 : flitFlocks(wave); flitTimer = rnd(FLITTER_GAP[0], FLITTER_GAP[1]);
-  bannerText = "WAVE " + wave; bannerText2 = ""; bannerTimer = 1.4;
+  bannerText = "WAVE " + wave; bannerText2 = raidersLeft ? "DOWN " + raidersLeft + " RAIDERS" : ""; bannerTimer = 1.6;
+}
+// keep some meteors around: a big one drifts in now and then while the field is thin
+function updateRockField(dt) {
+  if (state !== "play" || clearing) return;
+  rockTimer -= dt;
+  if (rockTimer > 0) return;
+  rockTimer = ROCK_REFILL;
+  if (bigsOnField() < Math.ceil(rockTarget() / 2) && rocks.length < rockTarget() * 7) edgeRock(wave >= XL_WAVE && Math.random() < 0.25 ? XL : 0, wave >= IRON_WAVE && Math.random() < 0.3);
 }
 // break meteor i into its two pieces (or crumble a small one); returns the new pieces
 function breakRock(i, hitVX, hitVY) {
@@ -1715,7 +1739,8 @@ function updateRocks(dt) {
 // ---------- raiders (alien ships; several at once from wave 4) ----------
 // Manta: big, slow, sprays shots every way. Needle: small, quick, aims at you.
 // Skimmer (wave 3): weaves and fires one aimed shot. Lancer (wave 5): no gun, blinks,
-// then dashes at you. Layer (wave 7): crawls across and drops mines.
+// then dashes at you. Warden (wave 7, id "layer"): slow, takes 3 shots, fires one slow shot.
+// No enemy fires fan or split shots, and nothing lays mines (Connor).
 const RAIDERS = {
   manta:   { r: 7, spd: 40, pts: MANTA_POINTS, xp: 3 },
   needle:  { r: 4, spd: 62, pts: NEEDLE_POINTS, xp: 6 },
@@ -1723,8 +1748,9 @@ const RAIDERS = {
   lancer:  { r: 4, spd: 44, pts: LANCER_POINTS, xp: 4, wave: LANCER_WAVE },
   layer:   { r: 6, spd: 30, pts: LAYER_POINTS, xp: 5, wave: LAYER_WAVE },
 };
-const raiderMax = () => boss || bossT > 0 ? 0 : (wave >= RAIDERS_3_WAVE ? 4 : wave >= RAIDERS_2_WAVE ? 3 : 1) + Math.floor(crowdK() - 1);
-function enemyDelay() { return (Math.max(5, 16 - wave * 1.0) + rnd(0, 5)) * (ch("bait") ? 0.6 : 1); }
+const raiderMax = () => boss || bossT > 0 ? 0 : Math.min(RAIDERS_AT_ONCE.find(([w]) => wave >= w)[1] + Math.floor(crowdK() - 1), Math.max(raiders.length, raidersLeft));   // never more than the wave still needs
+function enemyDelay() { return (Math.max(1.2, 3.5 - wave * 0.15) + rnd(0, 1.5)) * (ch("bait") ? 0.6 : 1); }
+const enemyShotsMax = () => Math.min(ENEMY_SHOTS_MAX + Math.floor((wave - 1) / 4), 7);
 function raiderKind() {
   const needleOdds = clamp(0.1 + (wave - 1) * 0.06 + runScore() / 60000, 0.1, 0.5);
   if (Math.random() < needleOdds) return "needle";
@@ -1743,17 +1769,19 @@ function spawnEnemy(kind) {
   const grp = n > 1 ? { turn: rnd(0.8, 1.8), vy: 0, t: -1 } : null;
   for (let k = 0; k < n; k++)
     raiders.push({ kind, x: (left ? -10 - k * 16 : FW + 10 + k * 16), y: wrapY(y0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 16), vx: (left ? 1 : -1) * spd, vy: 0,
-      turn: rnd(0.8, 1.8), shoot: rnd(0.6, 1.2) + k * 0.4, age: -k * 16 / spd, dash: 0, aim: 0, leave: false, snd: k * 0.1, grp });
+      turn: rnd(0.8, 1.8), shoot: rnd(0.6, 1.2) + k * 0.4, age: -k * 16 / spd, dash: 0, aim: 0, leave: false, snd: k * 0.1, grp, hp: kind === "layer" ? WARDEN_HP : 1, flash: 0 });
 }
 const enemyRadius = e => RAIDERS[e.kind].r;
 const raiderOn = e => e.x > -8 && e.x < FW + 8;
 const raiderSafe = e => raiderOn(e) && e.age > RAIDER_SAFE;          // fairness: nothing hits or is hit on the way in
-function raiderShot(e, a, spd = ENEMY_SHOT_SPEED) {
+function raiderShot(e, a, spd = ENEMY_SHOT_SPEED) {   // always one shot; none while the sky already holds enough
+  if (eshots.length >= enemyShotsMax()) return;
+  sfx.eshot();
   eshots.push({ x: e.x, y: e.y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, life: ENEMY_SHOT_LIFE, k: e.kind });
 }
 function updateEnemy(dt) {
   if (state === "play" && !clearing && raiders.length < raiderMax()) {
-    enemyTimer -= dt * (rocks.length <= 3 ? 2 : 1);      // fewer rocks left: raiders come sooner
+    enemyTimer -= dt;
     if (enemyTimer <= 0) { spawnEnemy(); enemyTimer = enemyDelay() * (raiders.length > 1 ? 0.7 : 1); }
   }
   const live = ship && ship.alive && state === "play";
@@ -1786,18 +1814,17 @@ function updateEnemy(dt) {
         if (e.kind === "needle") {
           e.shoot = rnd(0.7, 1.1);
           const err = Math.max(0.05, 0.45 - wave * 0.04 - runScore() / 60000);
-          raiderShot(e, toShip + rnd(-err, err)); sfx.eshot();
+          raiderShot(e, toShip + rnd(-err, err));
         } else if (e.kind === "skimmer") {             // one shot at you (no enemy fires a fan or split shot)
           e.shoot = rnd(1.1, 1.5);
           raiderShot(e, toShip + rnd(-0.12, 0.12), ENEMY_SHOT_SPEED * 0.9);
-          sfx.eshot();
-        } else if (e.kind === "layer") {
-          e.shoot = rnd(1.3, 1.8);
-          if (mines.length < MINE_MAX) mines.push({ x: wrapX(e.x), y: wrapY(e.y), t: 0 });
-          sfx.mine();
-        } else { e.shoot = rnd(1.0, 1.6); raiderShot(e, Math.random() * Math.PI * 2); sfx.eshot(); }
+        } else if (e.kind === "layer") {              // Warden: one slow shot at you
+          e.shoot = rnd(1.8, 2.4);
+          raiderShot(e, toShip + rnd(-0.1, 0.1), ENEMY_SHOT_SPEED * 0.7);
+        } else { e.shoot = rnd(1.2, 1.8); raiderShot(e, Math.random() * Math.PI * 2); }
       }
     }
+    if (e.flash > 0) e.flash -= dt;
     e.snd -= dt;
     if (e.snd <= 0 && raiderOn(e)) {
       e.snd = e.kind === "needle" ? 0.12 : 0.2;
@@ -1818,13 +1845,14 @@ function killEnemy(e, byPlayer) {
   if (byPlayer) {
     let pts = e.kind === "needle" && ch("bait") ? 1500 : R.pts;
     if (bl("bounty")) { pts = Math.round(pts * 1.5); gems.push({ x: wrapX(e.x), y: wrapY(e.y), vx: 0, vy: 0, life: gemLife() }); }
-    addScore(pts); popup(e.x, e.y - 6, pts); statKill(e.kind);
+    addScore(pts); popup(e.x, e.y - 6, pts); statKill(e.kind === "layer" ? "warden" : e.kind);
     if (e.kind === "needle") { unlock("needle"); prFeat(FEAT_NEEDLE); } else if (e.kind === "manta") prFeat(FEAT_MANTA);
     prXP(R.xp);
     chargeSlot1(3);
   }
   raiders = raiders.filter(x => x !== e);
-  if (enemyTimer < 2) enemyTimer = enemyDelay() * 0.5;
+  if (state === "play" && raidersLeft > 0) raidersLeft--;
+  if (enemyTimer > 1) enemyTimer = 1;
 }
 const raiderCol = (kind, p) => ({ needle: p.needle, manta: p.manta, skimmer: p.mantaHi, lancer: p.needle, layer: p.flit, boss: p.manta }[kind] || p.manta);
 function killMine(m, byPlayer) {
@@ -1833,8 +1861,8 @@ function killMine(m, byPlayer) {
 }
 
 // ---------- the Harrow (boss ship, every 5th wave) ----------
-// Slides in from the top, drifts side to side and takes many hits. It fires a
-// fan at you, then a ring, and calls in Flitters; faster once it's half broken.
+// Slides in from the top and drifts side to side. It fires one aimed shot at a time
+// and sometimes calls 2 Flitters; a little quicker once it's half broken.
 const isBossWave = w => w % BOSS_EVERY === 0;
 function spawnBoss() {
   const n = wave / BOSS_EVERY;
@@ -1854,24 +1882,12 @@ function updateBoss(dt) {
     b.x = FW / 2 + Math.sin(b.ph) * (FW / 2 - 30); b.y = home + Math.sin(b.ph * 2.6) * 10;
   }
   if (!b.ph || !(ship && ship.alive && state === "play")) return;
-  bossBurst(dt);
   b.atk -= dt;
   if (b.atk > 0) return;
-  b.atk = rage ? 1.6 : 2.3;
-  const move = b.step++ % 3;
-  // no fans or rings: a burst of single shots aimed at you, mines, or Flitters
-  if (move === 0) b.burst = rage ? 5 : 3;
-  else if (move === 1) { for (let k = 0; k < (rage ? 4 : 3) && mines.length < MINE_MAX; k++) mines.push({ x: wrapX(b.x + (k - 1) * 12), y: wrapY(b.y + 8), t: 0 }); sfx.mine(); }
-  else { for (let k = 0; k < (rage ? 4 : 3); k++) flitters.push({ x: b.x + rnd(-10, 10), y: b.y + 6, vx: 0, vy: 20, ph: rnd(0, 6), age: 0, dead: false }); }
-}
-function bossBurst(dt) {                           // the Harrow's burst: one aimed shot at a time
-  const b = boss;
-  if (!b || !b.burst || !(ship && ship.alive && state === "play")) return;
-  b.burstT = (b.burstT || 0) - dt;
-  if (b.burstT > 0) return;
-  b.burstT = 0.18; b.burst--;
-  raiderShot({ x: b.x, y: b.y + 4, kind: "boss" }, Math.atan2(wdy(ship.y - b.y - 4), wdx(ship.x - b.x)), ENEMY_SHOT_SPEED);
-  sfx.eshot();
+  b.atk = BOSS_SHOT_GAP[rage ? 1 : 0];
+  // one aimed shot at a time (no bursts, fans, rings or mines); every 4th move calls 2 Flitters instead
+  if (b.step++ % 4 === 3) { for (let k = 0; k < 2; k++) flitters.push({ x: b.x + rnd(-10, 10), y: b.y + 6, vx: 0, vy: 20, ph: rnd(0, 6), age: 0, dead: false }); }
+  else raiderShot({ x: b.x, y: b.y + 4, kind: "boss" }, Math.atan2(wdy(ship.y - b.y - 4), wdx(ship.x - b.x)), ENEMY_SHOT_SPEED * 0.9);
 }
 function hitBoss(dmg, x, y) {
   if (!boss || boss.y < 4) return false;
@@ -2150,7 +2166,7 @@ function collide() {
       continue;
     }
     const e = raiders.find(e => raiderSafe(e) && wdist(s.x, s.y, e.x, e.y) < enemyRadius(e) + 1);
-    if (e) { killEnemy(e, true); s.life = 0; continue; }
+    if (e) { s.life = 0; if (--e.hp > 0) { e.flash = 0.1; tone(700, 0.04, "square", 0.03); } else killEnemy(e, true); continue; }
     if (bossRect(s.x, s.y, 1) && hitBoss(1, s.x, s.y)) { s.life = 0; continue; }
     const c = comets.find(c => cometOn(c) && Math.hypot(s.x - c.x, s.y - c.y) < 6);
     if (c) { killComet(c, true); s.life = 0; continue; }
@@ -2186,6 +2202,7 @@ function collide() {
     if (wdist(ship.x, ship.y, g.x, g.y) < 7) {
       const pts = gemPoints();
       g.life = 0; addScore(pts); statPower("gem"); popup(g.x, g.y - 6, pts); sfx.gem(); achCount("gems", 20, "gems");
+      prFeat(GEM_ORE);
       if (++gemsGot === 20) prFeat(FEAT_GEMS);
       explode(g.x, g.y, pal().gem, 8, 30);
     }
@@ -2386,10 +2403,11 @@ function update(dt) {
   updateEnemy(dt);
   updateBoss(dt);
   updateComets(dt);
+  updateRockField(dt);
   subStepShots(dt);
   if (state !== "play") return;
 
-  if (!rocks.length && !boss && bossT <= 0 && !clearing) {
+  if (raidersLeft <= 0 && !boss && bossT <= 0 && !clearing) {
     clearing = true; clearTimer = 2; sfx.wave(); bannerText2 = ""; curText = "";
     if (!achStat.thrust) { unlock("still"); prFeat(FEAT_STILL); }
     if (!waveLost) {                                 // a clean wave: weapon rank up, and an orbiter every 2nd one
@@ -2413,15 +2431,15 @@ function update(dt) {
       achStat.thrust = 0; waveLost = false; ironUsed = false;
       if (wave >= 10) unlock("wave10");
       if (wave >= 20) unlock("wave20");
-      spriteCache.size > 3000 && spriteCache.clear(); spawnWave();
+      spriteCache.size > 3000 && spriteCache.clear(); spawnWave(false);
     }
   }
 
-  // two-note pulse that speeds up as the sky empties
-  if (rocks.length) {
+  // two-note pulse that speeds up as the wave's raiders run out
+  if (raidersLeft > 0 || boss) {
     beatTimer -= dt;
     if (beatTimer <= 0) {
-      beatTimer = clamp(0.25 + rocks.length * 0.035, 0.28, 0.9);
+      beatTimer = clamp(0.25 + (boss ? 3 : raidersLeft) * 0.06, 0.28, 0.9);
       beatFlip = !beatFlip;
       tone(beatFlip ? 73 : 65, 0.1, "triangle", 0.16);
     }
@@ -2476,6 +2494,7 @@ function drawHUD(p) {
     const by = TOP + 3;
     text("RANK", 3, by - 1, "#888888");
     for (let k = 0; k < RANK_MAX; k++) { ctx.fillStyle = k < rank ? p.hud : "#333333"; ctx.fillRect(21 + k * 5, by, 4, 3); }
+    if (raidersLeft > 0) text("RAIDERS " + raidersLeft, 42, by - 1, "#888888");
     // speed meter, bottom middle: the bar fills with speed; the marks are the x1.5 and x2 bonus speeds
     const mx = Math.round(FW / 2) - 24, mw = 40, top = MAX_SPEED * thrustMul(), mul = speedMul();
     ctx.fillStyle = "#333333"; ctx.fillRect(mx, by, mw, 3);
@@ -2524,7 +2543,9 @@ function draw() {
     if (e.kind === "lancer" && e.aim > 0 && Math.floor(time * 16) % 2) continue;      // blinks before it dashes
     if (e.age < RAIDER_SAFE && Math.floor(time * 16) % 2) continue;
     const img = sprite(e.kind + anim, p, e.kind === "lancer" ? e.vx < 0 : false);
+    if (e.flash > 0) ctx.globalAlpha = 0.4;            // a Warden flickers when a shot dents it
     ctx.drawImage(img, Math.round(e.x - img.width / 2), Math.round(wrapY(e.y) - img.height / 2) + TOP);
+    ctx.globalAlpha = 1;
   }
   for (const c of comets) {
     if (c.warn > 0) {                              // warning: a blinking arrow at the edge it comes from
@@ -3405,8 +3426,9 @@ const MENU = {
     if (lv <= 0) return null;
     const s = { score, lives: lv, wave, nextLife, rank: lost ? Math.max(0, rank - 1) : rank, run: lost ? 0 : cleanRun, lost: lost || waveLost,
       s1: s1Charges, s1Kills, cd: Math.ceil(slot2Cd), orb: orbiters.length, last: lastUsed, iron: ironUsed, gems: gemsGot, pr: prSaveRun() };
-    if (clearing || (!rocks.length && !boss && bossT <= 0)) { s.wave = wave + 1; s.lost = false; s.iron = false; }
-    else s.rocks = rocks.map(r => [r.size, Math.round(r.x), Math.round(r.y), +r.vx.toFixed(1), +r.vy.toFixed(1), r.seed, r.iron ? r.hp : 0]);
+    if (clearing || (raidersLeft <= 0 && !boss && bossT <= 0)) { s.wave = wave + 1; s.lost = false; s.iron = false; }
+    else s.left = raidersLeft;
+    s.rocks = rocks.map(r => [r.size, Math.round(r.x), Math.round(r.y), +r.vx.toFixed(1), +r.vy.toFixed(1), r.seed, r.iron ? r.hp : 0]);
     return s;
   },
   load: s => {
@@ -3421,6 +3443,7 @@ const MENU = {
     spawnWave();
     if (s.rocks) rocks = s.rocks.map(([sz, x, y, vx, vy, seed, ih], size) => (size = clamp(sz | 0, 0, XL), { size, x, y, vx, vy, seed, spin: rnd(0, SPIN_FRAMES), spinV: rnd(-6, 6) * (rockTier(size) + 1.5) * 0.6, nv: 0, bump: 0,
       iron: ih > 0, hp: ih > 0 ? clamp(ih | 0, 1, IRON_HP[size]) : 1, flash: 0 }));
+    if (s.left != null) raidersLeft = clamp(s.left | 0, 0, waveRaiders(wave));
   },
   saveLine: s => "WAVE " + s.wave + "   SCORE " + String(s.score).padStart(6, "0"),
   howTo: [
@@ -3440,7 +3463,7 @@ const MENU = {
     ] },
     { title: "HOW TO PLAY", text: [
       "#GOAL",
-      "Meteors drift across a sky that wraps around at every edge. Small pieces fly off the edge for good. Shoot the rest to clear the wave.",
+      "Each wave sends raiders at you: down the number shown under RANK to clear it. Meteors drift across a sky that wraps around at every edge. They are in your way, and breaking them is how you farm gems: every gem gives points and Star Ore. Small pieces fly off the edge for good.",
       "Big meteors split into two medium ones, medium into two small ones, and small ones crumble away.",
       "#CONTROLS",
       "The game fills the whole screen. The see-through pad and FIRE button float over the bottom of it.",
@@ -3469,17 +3492,17 @@ const MENU = {
       { name: "GEM", pts: "150", scale: 2, art: () => sprite("gem", pal()), lines: ["FLY INTO IT BEFORE IT FADES AFTER 6 SECONDS."] },
     ] },
     { title: "RAIDERS", cards: [
-      { name: "MANTA", boss: true, pts: "250", art: () => [sprite("manta0", pal()), sprite("manta1", pal())], lines: ["A BIG ALIEN SHIP. CRUISES ACROSS AND SPRAYS SHOTS IN EVERY DIRECTION."] },
+      { name: "MANTA", boss: true, pts: "250", art: () => [sprite("manta0", pal()), sprite("manta1", pal())], lines: ["A BIG ALIEN SHIP. CRUISES ACROSS AND FIRES SINGLE SHOTS IN RANDOM DIRECTIONS."] },
       { name: "NEEDLE", boss: true, pts: "1000", fps: 8, art: () => [sprite("needle0", pal()), sprite("needle1", pal())], lines: ["SMALL AND QUICK. AIMS STRAIGHT AT YOU, AND GETS SHARPER AS YOU SCORE."] },
       { name: "FLITTER", pts: "60   FROM WAVE 4", fps: 6, scale: 3, art: () => [sprite("flit0", pal()), sprite("flit1", pal())], lines: ["TINY MOTHS OF LIGHT THAT FLUTTER AT YOU IN FLOCKS. ONE HIT EACH. A METEOR SWATS THEM TOO. THEY CHARGE YOUR NOVA RING."] },
     ] },
     { title: "MORE RAIDERS", cards: [
       { name: "SKIMMER", pts: "400   FROM WAVE 3", fps: 6, scale: 3, art: () => [sprite("skimmer0", pal()), sprite("skimmer1", pal())], lines: ["WEAVES UP AND DOWN AND SHOOTS AT YOU. MANTAS AND SKIMMERS CAN COME IN GROUPS OF 2 OR 3."] },
       { name: "LANCER", pts: "500   FROM WAVE 5", fps: 6, scale: 3, art: () => [sprite("lancer0", pal()), sprite("lancer1", pal())], lines: ["NO GUN. IT BLINKS, THEN DASHES STRAIGHT AT YOU. MOVE WHEN IT BLINKS."] },
-      { name: "LAYER", pts: "600   FROM WAVE 7", fps: 4, scale: 3, art: () => [sprite("layer0", pal()), sprite("layer1", pal())], lines: ["CRAWLS ACROSS DROPPING MINES THAT FLOAT FOR 9 SECONDS. SHOOT A MINE FOR 50."] },
+      { name: "WARDEN", pts: "600   FROM WAVE 7", fps: 4, scale: 3, art: () => [sprite("layer0", pal()), sprite("layer1", pal())], lines: ["A SLOW ARMORED SHIP. TAKES 3 SHOTS AND FIRES ONE SLOW SHOT AT YOU."] },
     ] },
     { title: "THE HARROW", cards: [
-      { name: "THE HARROW", boss: true, pts: "5000 X WAVE / 5", fps: 4, art: () => [sprite("harrow0", pal()), sprite("harrow1", pal())], lines: ["A BOSS SHIP EVERY 5TH WAVE. IT TAKES MANY HITS (A NOVA RING DOES 8). IT FIRES BURSTS OF SHOTS AT YOU, DROPS MINES AND CALLS FLITTERS. THE WAVE ENDS ONCE IT AND EVERY METEOR ARE GONE."] },
+      { name: "THE HARROW", boss: true, pts: "5000 X WAVE / 5", fps: 4, art: () => [sprite("harrow0", pal()), sprite("harrow1", pal())], lines: ["A BOSS SHIP EVERY 5TH WAVE. IT TAKES 14 HITS (MORE EACH TIME IT RETURNS; A NOVA RING DOES 5). IT FIRES ONE AIMED SHOT AT A TIME AND SOMETIMES CALLS 2 FLITTERS. THE WAVE ENDS ONCE IT IS DOWN."] },
       { name: "COMET", pts: "400   FROM WAVE 2", scale: 3, art: () => rockSprite(8, 77, 0, pal()), lines: ["A FAST METEOR THAT STREAKS STRAIGHT ACROSS ONCE. A BLINKING DOT AT THE EDGE WARNS YOU FIRST. IT SMASHES METEORS IN ITS WAY."] },
     ] },
     { title: "YOUR SHIP", cards: [
