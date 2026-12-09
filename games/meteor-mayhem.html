@@ -67,9 +67,9 @@ const SENS = 0.77;               // stick drag, × the shared scale (cabDrag): s
 
 // shots
 const SHOT_SPEED = 230;
-const SHOT_LIFE = 0.8;           // seconds
+const SHOT_LIFE = 0.9;           // seconds (range; Connor 2026-12-09: a bit longer, was 0.8)
 const SHOT_MAX = 4;              // shots on screen at once
-const FIRE_GAP = 0.15;           // seconds between shots while holding
+const FIRE_GAP = 0.17;           // seconds between shots while holding (Connor 2026-12-09: a bit slower, was 0.15)
 
 // meteors
 // size index: 0 big, 1 medium, 2 small, 3 XL (XL is last so older saves still load)
@@ -86,7 +86,7 @@ const ROCK_REFILL = 6;                        // seconds between new big meteors
 const XL_WAVE = 3, XL_EVERY = 4, XL_MAX = 3;
 // small meteors don't wrap: they fly off the edge and are gone (faster waves)
 // iron meteors: darker and tougher, from wave 5 (1, +1 every 2 waves); they make later waves harder without more debris
-const IRON_WAVE = 5;
+const IRON_WAVE = Infinity;     // iron meteors removed (Connor 2026-12-09); the code stays for old saves
 const IRON_HP = [3, 2, 1, 4];                 // hits each size takes (XL is never iron)
 const IRON_MULT = 2;                          // points x2
 // speed bonus: meteors and Flitters you break while flying fast pay more
@@ -102,7 +102,7 @@ const SKIMMER_WAVE = 3, LANCER_WAVE = 5, LAYER_WAVE = 7;   // first wave each ne
 // PvE (Connor 2026-12-09): a wave ends once you down its raiders; meteors are obstacles and a gem farm
 const WAVE_RAIDERS = 6, WAVE_RAIDERS_STEP = 2, WAVE_RAIDERS_MAX = 40;   // raiders to down: 6, +2 a wave (x crowdK), up to 40
 const RAIDERS_AT_ONCE = [[12, 6], [8, 5], [4, 4], [2, 3], [1, 2]];      // [from wave, raiders on screen at once]
-const ENEMY_SHOTS_MAX = 4;                    // enemy shots on screen at once (+1 every 4 waves, up to 7): more raiders, not a bullet storm
+const ENEMY_SHOTS_MAX = 4, ENEMY_SHOTS_TOP = 6;   // on screen at once: 4, +1 every 4 waves, up to 6                    // enemy shots on screen at once (+1 every 4 waves, up to 7): more raiders, not a bullet storm
 const WARDEN_HP = 3;                          // the Warden takes 3 shots
 const GROUP_WAVE = 3, GROUP3_WAVE = 6, GROUP_CHANCE = 0.45;   // Mantas and Skimmers may come as a group of 2 (wave 3), or 2-3 (wave 6)
 const RAIDER_SAFE = 0.4;                      // seconds after entering before a raider can hit or be hit
@@ -141,7 +141,7 @@ const ANCHOR_SECS = 4, ANCHOR_RECHARGE = 30, ANCHOR_SLOW = 0.3;   // every meteo
 // weapon rank: +1 for each wave cleared without losing a ship, -1 for each ship lost
 const RANK_MAX = 3;
 const RANK_SHOT_MAX = [SHOT_MAX, 5, 5, 5];    // shots (volleys) on screen at rank 0-3
-const RANK_FIRE_GAP = [FIRE_GAP, FIRE_GAP, 0.13, 0.12];   // seconds between shots at rank 0-3
+const RANK_FIRE_GAP = [FIRE_GAP, FIRE_GAP, 0.15, 0.14];   // seconds between shots at rank 0-3
 const PIERCE_RANK = 3;                        // from rank 3 your shots go through small meteors
 // (Connor, 2026-12-08: no range upgrades and no twin shots; shot range is always SHOT_LIFE)
 // orbiters: drones that circle your ship, fire at nearby pieces and take one hit for you
@@ -1496,7 +1496,9 @@ let clearing = false, clearTimer = 0, bannerText = "", bannerText2 = "", bannerT
 let dieTimer = 0, goTimer = 0, respawnWait = 0;
 let beatTimer = 0, beatFlip = false, thrustSnd = 0;
 let ptr = null;                     // the steering finger: { id, ax, ay, x, y } in logical px
-let warpRequest = false;
+let warpRequest = false;                       // true (keyboard: safest spot) or {x, y} (double tap: right there)
+let fieldTap = null;                           // the last single tap on the field, for a double tap
+const DOUBLE_TAP_SECS = 0.35, DOUBLE_TAP_PX = 30;   // a double tap: 2 taps this close in time and place
 const keys = {};
 let stars = [];
 // abilities, weapon rank, orbiters and Flitters
@@ -1508,7 +1510,7 @@ let breakTimes = [], gemsGot = 0;
 
 const pal = () => PALETTES[(wave - 1) % PALETTES.length];
 // what weapon rank, the shop, charms and boons add (see "RPG progress")
-const fireGap = () => Math.max(0.11, RANK_FIRE_GAP[rank] * Math.pow(0.98, tr("coil")) * Math.pow(0.95, bl("rapid")));
+const fireGap = () => Math.max(0.125, RANK_FIRE_GAP[rank] * Math.pow(0.98, tr("coil")) * Math.pow(0.95, bl("rapid")));
 const shotMax = () => RANK_SHOT_MAX[rank] + bl("barrel");
 const s1Need = () => NOVA_BREAKS - 3 * tr("core");
 const s1Max = () => SLOT1_MAX + bl("novac");
@@ -1590,7 +1592,7 @@ function updateShip(dt) {
     return;
   }
   steer(dt);
-  if (warpRequest && warpTimer <= 0) doWarp();
+  if (warpRequest && warpTimer <= 0) doWarp(warpRequest);
   warpRequest = false;
   fireTimer -= dt;
   if (((ptr && ptr.fire) || cabFireHeld() || keys.Space) && fireTimer <= 0) fire();
@@ -1609,11 +1611,11 @@ function fire() {
   add(0, 0);
   sfx.shoot();
 }
-// Warp lands at the safest of a dozen random spots.
-function doWarp() {
+// Warp: a double tap lands where you tapped; the keyboard lands at the safest of a dozen random spots.
+function doWarp(at) {
   const s = ship;
-  let best = null, bestD = -1;
-  for (let i = 0; i < 12; i++) {
+  let best = at && at.x != null ? { x: wrapX(at.x), y: wrapY(at.y) } : null, bestD = best ? 999 : -1;
+  for (let i = 0; i < (best ? 0 : 12); i++) {
     const x = rnd(16, FW - 16), y = rnd(16, PH - 16);
     let d = 999;
     for (const r of rocks) d = Math.min(d, wdist(x, y, r.x, r.y) - ROCK_SIZES[r.size] / 2);
@@ -1762,7 +1764,10 @@ const RAIDERS = {
 };
 const raiderMax = () => boss || bossT > 0 ? 0 : Math.min(RAIDERS_AT_ONCE.find(([w]) => wave >= w)[1] + Math.floor(crowdK() - 1), Math.max(raiders.length, raidersLeft));   // never more than the wave still needs
 function enemyDelay() { return (Math.max(1.2, 3.5 - wave * 0.15) + rnd(0, 1.5)) * (ch("bait") ? 0.6 : 1); }
-const enemyShotsMax = () => Math.min(ENEMY_SHOTS_MAX + Math.floor((wave - 1) / 4), 7);
+const enemyShotsMax = () => Math.min(ENEMY_SHOTS_MAX + Math.floor((wave - 1) / 4), ENEMY_SHOTS_TOP);
+// from wave 11 raiders fire less often (Connor 2026-12-09: too much fire in 11+)
+const LATE_FIRE_WAVE = 11, LATE_FIRE_SLOW = 1.35;
+const fireSlow = () => wave >= LATE_FIRE_WAVE ? LATE_FIRE_SLOW : 1;
 function raiderKind() {
   const needleOdds = clamp(0.1 + (wave - 1) * 0.06 + runScore() / 60000, 0.1, 0.5);
   if (Math.random() < needleOdds) return "needle";
@@ -1804,7 +1809,7 @@ function updateEnemy(dt) {
       if (e.dash > 0) { e.dash -= dt; if (e.dash <= 0) { e.vx = Math.sign(e.vx || 1) * RAIDERS.lancer.spd; e.vy = 0; } }
       else if (e.aim > 0) { e.aim -= dt; e.vx *= 0.9; e.vy *= 0.9;
         if (e.aim <= 0 && live) { e.dash = LANCER_DASH_SECS; e.vx = Math.cos(toShip) * LANCER_DASH; e.vy = Math.sin(toShip) * LANCER_DASH; sfx.dash(); } }
-      else if (!e.leave && raiderOn(e) && e.age > 1.2) { e.shoot -= dt; if (e.shoot <= 0 && live) { e.shoot = rnd(1.6, 2.4); e.aim = LANCER_AIM; } }
+      else if (!e.leave && raiderOn(e) && e.age > 1.2) { e.shoot -= dt; if (e.shoot <= 0 && live) { e.shoot = rnd(1.6, 2.4) * fireSlow(); e.aim = LANCER_AIM; } }
       if (e.age > LANCER_STAY && !e.leave && e.dash <= 0 && e.aim <= 0) { e.leave = true; e.vx = Math.sign(e.vx || 1) * 70; e.vy = 0; }
       e.x += e.vx * dt; e.y = wrapY(e.y + e.vy * dt);
       if (!e.leave && e.age > 1.2) e.x = wrapX(e.x);
@@ -1824,16 +1829,16 @@ function updateEnemy(dt) {
       e.shoot -= dt;
       if (e.shoot <= 0 && live && raiderOn(e)) {
         if (e.kind === "needle") {
-          e.shoot = rnd(0.7, 1.1);
+          e.shoot = rnd(0.7, 1.1) * fireSlow();
           const err = Math.max(0.05, 0.45 - wave * 0.04 - runScore() / 60000);
           raiderShot(e, toShip + rnd(-err, err));
         } else if (e.kind === "skimmer") {             // one shot at you (no enemy fires a fan or split shot)
-          e.shoot = rnd(1.1, 1.5);
+          e.shoot = rnd(1.1, 1.5) * fireSlow();
           raiderShot(e, toShip + rnd(-0.12, 0.12), ENEMY_SHOT_SPEED * 0.9);
         } else if (e.kind === "layer") {              // Warden: one slow shot at you
-          e.shoot = rnd(1.8, 2.4);
+          e.shoot = rnd(1.8, 2.4) * fireSlow();
           raiderShot(e, toShip + rnd(-0.1, 0.1), ENEMY_SHOT_SPEED * 0.7);
-        } else { e.shoot = rnd(1.2, 1.8); raiderShot(e, Math.random() * Math.PI * 2); }
+        } else { e.shoot = rnd(1.2, 1.8) * fireSlow(); raiderShot(e, Math.random() * Math.PI * 2); }
       }
     }
     if (e.flash > 0) e.flash -= dt;
@@ -2679,7 +2684,7 @@ function draw() {
 // ---------- input ----------
 // Touch: the first finger is a thumb stick anchored where it lands. Drag a
 // little to point the ship that way, drag farther to thrust. The
-// FIRE button fires. A second finger tapping the pad warps. The ability
+// FIRE button fires. Double tap the field to warp right there. The ability
 // slots on the touchpad (or keys 1 and 2) are read by the cabinet frame.
 function toggleMute() {
   muted = !muted;
@@ -2709,8 +2714,14 @@ window.addEventListener("pointerdown", e => {
   if (prTap(bq, ready())) return;
   if (ready()) startGame();
   const role = cabRole(e);                       // only touches on the touchpad play
+  if (!role && state === "play" && !prChoice && lp.y >= TOP + 10 && lp.y < FH) {   // double tap the field: warp right there
+    const now = performance.now() / 1000, at = { x: lp.x, y: lp.y - TOP };
+    if (fieldTap && now - fieldTap.t < DOUBLE_TAP_SECS && Math.hypot(at.x - fieldTap.x, at.y - fieldTap.y) < DOUBLE_TAP_PX) { warpRequest = at; fieldTap = null; }
+    else fieldTap = { t: now, x: at.x, y: at.y };
+    return;
+  }
   if (!role || role === "fire") return;          // a fire button is read by cabFireHeld()
-  if (ptr && e.pointerId !== ptr.id) { if (state === "play" && !prChoice) warpRequest = true; return; }
+  if (ptr && e.pointerId !== ptr.id) return;
   ptr = { id: e.pointerId, cx: e.clientX, cy: e.clientY, ax: lp.x, ay: lp.y, x: lp.x, y: lp.y, fire: role === "both" };
 }, { passive: false });
 window.addEventListener("pointermove", e => {
@@ -3481,7 +3492,7 @@ const MENU = {
       "The game fills the whole screen. The see-through pad and FIRE button float over the bottom of it.",
       "Put a finger down on the pad and drag a little: your ship turns to point the way you dragged.",
       "Drag farther to fire the engine. Lift your finger to coast.",
-      "Hold the FIRE button beside the pad to keep firing. Tap a second finger on the pad to warp to the safest spot nearby (every 4 seconds).",
+      "Hold the FIRE button beside the pad to keep firing. Double tap anywhere on the field (off the touchpad) to warp right to that spot (every 4 seconds).",
       "The small slot above the FIRE button holds your ability (Nova Ring at first; pick another in the shop). Tap it to use it.",
       "Keyboard: left and right turn, up thrusts, Space fires, 1 uses the ability, down or Shift warps, P pauses, Esc opens this menu, M mutes.",
       "#EARN YOUR POWER",
@@ -3496,11 +3507,10 @@ const MENU = {
       "Meteors and Flitters you break while flying fast pay more: x1.5 at half speed, x2 near top speed. The SPEED bar at the top shows it; the two marks are where each bonus starts.",
     ] },
     { title: "METEORS", cards: [
-      { name: "XL METEOR", pts: "20   FROM WAVE 3", fps: 8, scale: 1, art: () => menuSpin(XL), lines: ["HUGE AND SLOW. SPLITS INTO TWO BIG METEORS. NEVER IRON."] },
+      { name: "XL METEOR", pts: "20   FROM WAVE 3", fps: 8, scale: 1, art: () => menuSpin(XL), lines: ["HUGE AND SLOW. SPLITS INTO TWO BIG METEORS."] },
       { name: "BIG METEOR", pts: "25", fps: 10, scale: 2, art: () => menuSpin(0), lines: ["SLOW. SPLITS INTO TWO MEDIUM METEORS."] },
       { name: "MEDIUM METEOR", pts: "50", fps: 12, scale: 2, art: () => menuSpin(1), lines: ["FASTER. SPLITS INTO TWO SMALL METEORS."] },
       { name: "SMALL METEOR", pts: "100", fps: 14, scale: 2, art: () => menuSpin(2), lines: ["QUICK AND HARD TO HIT. CRUMBLES AWAY, SOMETIMES LEAVING A GEM. IT DOES NOT WRAP: ONCE IT FLIES OFF THE EDGE IT IS GONE."] },
-      { name: "IRON METEOR", pts: "X2   FROM WAVE 5", fps: 10, scale: 2, art: () => menuSpin(0, true), lines: ["DARKER AND TOUGHER: BIG ONES TAKE 3 HITS, MEDIUM 2, SMALL 1. WORTH DOUBLE."] },
       { name: "GEM", pts: "150", scale: 2, art: () => sprite("gem", pal()), lines: ["FLY INTO IT BEFORE IT FADES AFTER 6 SECONDS."] },
     ] },
     { title: "RAIDERS", cards: [
