@@ -172,13 +172,25 @@ const wdist = (ax, ay, bx, by) => Math.hypot(wdx(bx - ax), wdy(by - ay));
 // rock / rockHi / rockLo shade the meteors (always a shade of orange). The stars always keep wave 1's colour (STAR_COLOR, Connor).
 const PALETTES = [
   { rock:"#ff8a1e", rockHi:"#ffd08a", rockLo:"#a84a08", crater:"#5a2400", pl:"#ffffff", plHi:"#4fd8ff", star:"#6a7cff", manta:"#ff4f9a", mantaHi:"#ffe14f", needle:"#7dff4f", gem:"#4fffe0", hud:"#ffb04f", flit:"#d890ff" },
-  { rock:"#ffa030", rockHi:"#ffe0a0", rockLo:"#b05a10", crater:"#602c04", pl:"#ffffff", plHi:"#ff9a3c", star:"#ff7ad0", manta:"#ffe14f", mantaHi:"#ff4f4f", needle:"#ff4f9a", gem:"#ff9aff", hud:"#7ac8ff", flit:"#7dff4f" },
-  { rock:"#ff6a28", rockHi:"#ffb890", rockLo:"#a03410", crater:"#561a06", pl:"#ffffff", plHi:"#ff4f9a", star:"#ffe14f", manta:"#c27dff", mantaHi:"#4fd8ff", needle:"#ff4fff", gem:"#ffe14f", hud:"#a8e05a", flit:"#4fffe0" },
-  { rock:"#e07020", rockHi:"#ffc080", rockLo:"#8a3c0c", crater:"#4a1e04", pl:"#ffffff", plHi:"#7dff4f", star:"#4fd8ff", manta:"#ff5fd0", mantaHi:"#ffffff", needle:"#4fd8ff", gem:"#7dff4f", hud:"#d890ff", flit:"#ffe14f" },
-  { rock:"#ff7c10", rockHi:"#ffc870", rockLo:"#b04400", crater:"#5c2200", pl:"#ffffff", plHi:"#ffe14f", star:"#7dff4f", manta:"#4fd8ff", mantaHi:"#ff4f9a", needle:"#ffe14f", gem:"#4fd8ff", hud:"#ff8a7a", flit:"#ff7ad0" },
-  { rock:"#ff9850", rockHi:"#ffd8b0", rockLo:"#b0582a", crater:"#5e2c12", pl:"#ffffff", plHi:"#ff4f4f", star:"#ff9a3c", manta:"#7dff4f", mantaHi:"#c27dff", needle:"#ff4f4f", gem:"#7affff", hud:"#c8d4e8", flit:"#c27dff" },
+  { rock:"#ffa030", rockHi:"#ffe0a0", rockLo:"#b05a10", crater:"#602c04", pl:"#ffffff", plHi:"#4fd8ff", star:"#ff7ad0", manta:"#ffe14f", mantaHi:"#ff4f4f", needle:"#ff4f9a", gem:"#4fffe0", hud:"#7ac8ff", flit:"#7dff4f" },
+  { rock:"#ff6a28", rockHi:"#ffb890", rockLo:"#a03410", crater:"#561a06", pl:"#ffffff", plHi:"#4fd8ff", star:"#ffe14f", manta:"#c27dff", mantaHi:"#4fd8ff", needle:"#ff4fff", gem:"#4fffe0", hud:"#a8e05a", flit:"#4fffe0" },
+  { rock:"#e07020", rockHi:"#ffc080", rockLo:"#8a3c0c", crater:"#4a1e04", pl:"#ffffff", plHi:"#4fd8ff", star:"#4fd8ff", manta:"#ff5fd0", mantaHi:"#ffffff", needle:"#4fd8ff", gem:"#4fffe0", hud:"#d890ff", flit:"#ffe14f" },
+  { rock:"#ff7c10", rockHi:"#ffc870", rockLo:"#b04400", crater:"#5c2200", pl:"#ffffff", plHi:"#4fd8ff", star:"#7dff4f", manta:"#4fd8ff", mantaHi:"#ff4f9a", needle:"#ffe14f", gem:"#4fffe0", hud:"#ff8a7a", flit:"#ff7ad0" },
+  { rock:"#ff9850", rockHi:"#ffd8b0", rockLo:"#b0582a", crater:"#5e2c12", pl:"#ffffff", plHi:"#4fd8ff", star:"#ff9a3c", manta:"#7dff4f", mantaHi:"#c27dff", needle:"#ff4f4f", gem:"#4fffe0", hud:"#c8d4e8", flit:"#c27dff" },
 ];
 PALETTES.forEach((p, i) => p.id = i);
+// fixed colours (Connor 2026-12-09): your ship and shots never change colour, and each enemy type keeps
+// one colour of its own that stands out from the black sky, the blue stars and the orange meteors
+const PLAYER_COL = "#4fd8ff";                   // your ship's accents, shots, sparks, orbiters, rings
+const ENEMY_COL = {                             // main colour and a darker shade of it; never orange
+  manta:   ["#ff4fd8", "#a02a88"],              // magenta
+  needle:  ["#7dff4f", "#3a9a1e"],              // lime
+  skimmer: ["#ffe14f", "#a08a1e"],              // yellow
+  lancer:  ["#5a8cff", "#2a4aa8"],              // blue
+  layer:   ["#d8e0f0", "#7a8498"],              // the Warden: silver
+  flitter: ["#c27dff", "#6a3aa8"],              // violet
+  boss:    ["#ff3b5c", "#a01a34"],              // the Harrow: crimson
+};
 const STAR_COLOR = PALETTES[0].star;              // wave 1 background stars, kept every wave
 
 // ---------- original pixel sprites ----------
@@ -191,40 +203,40 @@ const SPR = {
   mini: { rows: ["..W..", ".AWA.", ".ACA.", "AA.AA"], colors: p => ({ A:p.pl, W:"#ffffff", C:p.plHi }) },
   manta0: {
     rows: ["......AAAA......", "....AABBBBAA....", ".AAAAAWKKWAAAAA.", "AAA.AAAAAAAA.AAA", "A....AA..AA....A", ".......BB......."],
-    colors: p => ({ A:p.manta, B:p.mantaHi, W:"#ffffff", K:"#000000" }),
+    colors: p => ({ A:ENEMY_COL.manta[0], B:ENEMY_COL.manta[1], W:"#ffffff", K:"#000000" }),
   },
   manta1: {
     rows: ["A.....AAAA.....A", "AA..AABBBBAA..AA", ".AAAAAWKKWAAAAA.", "....AAAAAAAA....", ".....AA..AA.....", "......B..B......"],
-    colors: p => ({ A:p.manta, B:p.mantaHi, W:"#ffffff", K:"#000000" }),
+    colors: p => ({ A:ENEMY_COL.manta[0], B:ENEMY_COL.manta[1], W:"#ffffff", K:"#000000" }),
   },
   needle0: {
     rows: ["...AA...", "..ABBA..", "AAAWWAAA", "..ABBA..", "...AA..."],
-    colors: p => ({ A:p.needle, B:"#ffffff", W:"#000000" }),
+    colors: p => ({ A:ENEMY_COL.needle[0], B:"#ffffff", W:"#000000" }),
   },
   needle1: {
     rows: ["...AA...", "A.ABBA.A", ".AAWWAA.", "A.ABBA.A", "...AA..."],
-    colors: p => ({ A:p.needle, B:"#ffffff", W:"#000000" }),
+    colors: p => ({ A:ENEMY_COL.needle[0], B:"#ffffff", W:"#000000" }),
   },
-  skimmer0: { rows: ["...AAAA...", ".AABWWBAA.", "AAAAAAAAAA", ".B.B..B.B."], colors: p => ({ A:p.mantaHi, B:p.needle, W:"#ffffff" }) },
-  skimmer1: { rows: ["...AAAA...", ".AAWWBBAA.", "AAAAAAAAAA", "B.B.BB.B.B"], colors: p => ({ A:p.mantaHi, B:p.needle, W:"#ffffff" }) },
-  lancer0: { rows: ["A.....", "AAA...", "ABBAAA", "ABBAAA", "AAA...", "A....."], colors: p => ({ A:p.needle, B:"#ffffff" }) },
-  lancer1: { rows: ["A.....", "AAAW..", "ABBAAA", "ABBAAA", "AAAW..", "A....."], colors: p => ({ A:p.needle, B:"#ffffff", W:"#ffffff" }) },
-  layer0: { rows: ["..AAAAAA..", ".ABBBBBBA.", "AAKAAAAKAA", "AAAAAAAAAA", ".A.A..A.A.", ".....W...."], colors: p => ({ A:p.flit, B:"#ffffff", K:"#000000", W:"#ffffff" }) },
-  layer1: { rows: ["..AAAAAA..", ".ABBBBBBA.", "AAAKAAKAAA", "AAAAAAAAAA", "A.A....A.A", "....W....."], colors: p => ({ A:p.flit, B:"#ffffff", K:"#000000", W:"#ffffff" }) },
+  skimmer0: { rows: ["...AAAA...", ".AABWWBAA.", "AAAAAAAAAA", ".B.B..B.B."], colors: p => ({ A:ENEMY_COL.skimmer[0], B:ENEMY_COL.skimmer[1], W:"#ffffff" }) },
+  skimmer1: { rows: ["...AAAA...", ".AAWWBBAA.", "AAAAAAAAAA", "B.B.BB.B.B"], colors: p => ({ A:ENEMY_COL.skimmer[0], B:ENEMY_COL.skimmer[1], W:"#ffffff" }) },
+  lancer0: { rows: ["A.....", "AAA...", "ABBAAA", "ABBAAA", "AAA...", "A....."], colors: p => ({ A:ENEMY_COL.lancer[0], B:"#ffffff" }) },
+  lancer1: { rows: ["A.....", "AAAW..", "ABBAAA", "ABBAAA", "AAAW..", "A....."], colors: p => ({ A:ENEMY_COL.lancer[0], B:"#ffffff", W:"#ffffff" }) },
+  layer0: { rows: ["..AAAAAA..", ".ABBBBBBA.", "AAKAAAAKAA", "AAAAAAAAAA", ".A.A..A.A.", ".....W...."], colors: p => ({ A:ENEMY_COL.layer[0], B:ENEMY_COL.layer[1], K:"#000000", W:"#ffffff" }) },
+  layer1: { rows: ["..AAAAAA..", ".ABBBBBBA.", "AAAKAAKAAA", "AAAAAAAAAA", "A.A....A.A", "....W....."], colors: p => ({ A:ENEMY_COL.layer[0], B:ENEMY_COL.layer[1], K:"#000000", W:"#ffffff" }) },
   harrow0: {
     rows: ["..........AAAAAAAA..........", "......AAAABBBBBBBBAAAA......", "...AAAAKKAAWWWWWWAAKKAAAA...", ".AAAAAAAAAAAAAAAAAAAAAAAAAA.",
            "AACCAAAACCAAAAAAAAAACCAAAACCA", "AAAAAAAAAAAAAAAAAAAAAAAAAAAA", ".AA..AA..AA..AAAA..AA..AA..A.", "..C...C...C...CC...C...C..C..",
            "...........AAAAAA...........", "............BBBB............", ".............CC.............", ".............C.............."],
-    colors: p => ({ A:p.manta, B:p.mantaHi, C:p.needle, W:"#ffffff", K:"#000000" }),
+    colors: p => ({ A:ENEMY_COL.boss[0], B:ENEMY_COL.boss[1], C:"#ffffff", W:"#ffffff", K:"#000000" }),
   },
   harrow1: {
     rows: ["..........AAAAAAAA..........", "......AAAABBBBBBBBAAAA......", "...AAAAKKAAWWWWWWAAKKAAAA...", ".AAAAAAAAAAAAAAAAAAAAAAAAAA.",
            "AAAACCAAAACCAAAAAACCAAAACCAA", "AAAAAAAAAAAAAAAAAAAAAAAAAAAA", "A..AA..AA..AAAA..AA..AA..AA.", ".C...C...C...CC...C...C...C.",
            "...........AAAAAA...........", "............BBBB............", "............CCCC............", ".............CC............."],
-    colors: p => ({ A:p.manta, B:p.mantaHi, C:p.needle, W:"#ffffff", K:"#000000" }),
+    colors: p => ({ A:ENEMY_COL.boss[0], B:ENEMY_COL.boss[1], C:"#ffffff", W:"#ffffff", K:"#000000" }),
   },
-  flit0: { rows: ["AA.AA", "ABWBA", ".AWA.", "..A.."], colors: p => ({ A:p.flit, B:"#ffffff", W:"#000000" }) },
-  flit1: { rows: [".....", "AAWAA", "ABWBA", "A...A"], colors: p => ({ A:p.flit, B:"#ffffff", W:"#000000" }) },
+  flit0: { rows: ["AA.AA", "ABWBA", ".AWA.", "..A.."], colors: p => ({ A:ENEMY_COL.flitter[0], B:"#ffffff", W:"#000000" }) },
+  flit1: { rows: [".....", "AAWAA", "ABWBA", "A...A"], colors: p => ({ A:ENEMY_COL.flitter[0], B:"#ffffff", W:"#000000" }) },
   orbiter: { rows: [".W.", "WCW", ".W."], colors: p => ({ W:"#ffffff", C:p.plHi }) },
   gem: {
     rows: ["...W...", "..WAA..", ".WAAAA.", "WAAAAAB", ".AAAAB.", "..ABB..", "...B..."],
@@ -1558,7 +1570,7 @@ function steer(dt) {
     if (Math.random() < 0.6) {
       const bx = s.x - Math.sin(s.a) * 5, by = s.y + Math.cos(s.a) * 5;
       particles.push({ x: bx, y: by, vx: s.vx * 0.5 - Math.sin(s.a + rnd(-0.4, 0.4)) * 50, vy: s.vy * 0.5 + Math.cos(s.a + rnd(-0.4, 0.4)) * 50,
-        life: 0.12 + Math.random() * 0.12, color: Math.random() < 0.5 ? pal().plHi : "#ffe14f" });
+        life: 0.12 + Math.random() * 0.12, color: Math.random() < 0.5 ? PLAYER_COL : "#ffffff" });
     }
   }
   const sp = Math.hypot(s.vx, s.vy);
@@ -1854,9 +1866,9 @@ function killEnemy(e, byPlayer) {
   if (state === "play" && raidersLeft > 0) raidersLeft--;
   if (enemyTimer > 1) enemyTimer = 1;
 }
-const raiderCol = (kind, p) => ({ needle: p.needle, manta: p.manta, skimmer: p.mantaHi, lancer: p.needle, layer: p.flit, boss: p.manta }[kind] || p.manta);
+const raiderCol = kind => (ENEMY_COL[kind] || ENEMY_COL.manta)[0];
 function killMine(m, byPlayer) {
-  m.t = MINE_LIFE; explode(m.x, m.y, pal().flit, 6, 30);
+  m.t = MINE_LIFE; explode(m.x, m.y, ENEMY_COL.flitter[0], 6, 30);
   if (byPlayer) { addScore(MINE_POINTS); popup(m.x, m.y - 6, MINE_POINTS); }
 }
 
@@ -1899,7 +1911,7 @@ function hitBoss(dmg, x, y) {
 }
 function killBoss() {
   const b = boss, p = pal(), n = wave / BOSS_EVERY, pts = BOSS_POINTS * n;
-  for (let k = 0; k < 4; k++) explode(b.x + rnd(-10, 10), b.y + rnd(-4, 4), k % 2 ? "#ffffff" : p.manta, 26, 70);
+  for (let k = 0; k < 4; k++) explode(b.x + rnd(-10, 10), b.y + rnd(-4, 4), k % 2 ? "#ffffff" : ENEMY_COL.boss[0], 26, 70);
   for (let k = 0; k < BOSS_GEMS; k++) gems.push({ x: wrapX(b.x + rnd(-12, 12)), y: wrapY(b.y + rnd(-4, 6)), vx: rnd(-25, 25), vy: rnd(-10, 30), life: gemLife() + 3 });
   addScore(pts); popup(b.x, b.y - 8, pts); statKill("harrow");
   prFeat(BOSS_FEAT); prXP(30); chargeSlot1(10);
@@ -1978,7 +1990,7 @@ function updateFlitters(dt) {
 function killFlitter(f, byPlayer) {
   if (f.dead) return;
   f.dead = true;
-  explode(f.x, f.y, pal().flit, 6, 30);
+  explode(f.x, f.y, ENEMY_COL.flitter[0], 6, 30);
   if (byPlayer) { const pts = Math.round(FLITTER_POINTS * speedMul()); addScore(pts); if (pts > FLITTER_POINTS) popup(f.x, f.y - 5, pts); statKill("flitter"); prXP(1); chargeSlot1(1); sfx.flit(); }
 }
 const flitHit = (f, x, y, r) => !f.dead && f.age > FLIT_SAFE && wdist(x, y, f.x, f.y) < r;
@@ -2385,7 +2397,7 @@ function update(dt) {
       respawnWait += dt;
       if (centerClear() || respawnWait > 3) {      // wait for a clear spot in the middle
         lives--; ship = newShip(); shots = []; fireTimer = 0.2;
-        for (const f of flitters) explode(f.x, f.y, pal().flit, 4, 20);
+        for (const f of flitters) explode(f.x, f.y, ENEMY_COL.flitter[0], 4, 20);
         flitters = [];                             // the flock scatters while you were gone
         state = "play";
       }
@@ -2570,7 +2582,7 @@ function draw() {
     drawWrapped(sprite("flit" + (Math.floor(f.ph * 1.5) % 2), p, f.vx < 0), f.x, f.y);
   }
   for (const s of shots) {
-    ctx.fillStyle = s.sp ? "#ffe14f" : s.o ? p.plHi : "#ffffff";
+    ctx.fillStyle = s.sp || s.o ? PLAYER_COL : "#ffffff";   // your shots: white with a cyan trail; sparks and orbiter shots cyan
     ctx.fillRect(Math.round(s.x), Math.round(s.y) + TOP, 1, 1);
     if (!s.o) { ctx.fillStyle = p.plHi; ctx.fillRect(Math.round(s.x - s.vx * 0.008), Math.round(s.y - s.vy * 0.008) + TOP, 1, 1); }
   }
@@ -2600,8 +2612,8 @@ function draw() {
   if (boss && state !== "title") {               // the Harrow's hull bar, under the second row
     const bw = 100, bx = Math.round(FW / 2 - bw / 2), by = TOP + 10;
     ctx.fillStyle = "#333333"; ctx.fillRect(bx, by, bw, 3);
-    ctx.fillStyle = boss.hp < boss.max / 2 ? "#ffffff" : p.manta; ctx.fillRect(bx, by, Math.round(bw * clamp(boss.hp / boss.max, 0, 1)), 3);
-    text("HARROW", bx - 26, by - 1, p.manta);
+    ctx.fillStyle = boss.hp < boss.max / 2 ? "#ffffff" : ENEMY_COL.boss[0]; ctx.fillRect(bx, by, Math.round(bw * clamp(boss.hp / boss.max, 0, 1)), 3);
+    text("HARROW", bx - 26, by - 1, ENEMY_COL.boss[0]);
   }
   // warp cooldown bar under the HUD
   if (state === "play" && ship && warpTimer > 0) {
