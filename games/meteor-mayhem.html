@@ -272,17 +272,21 @@ function sprite(name, p, flip) {
 // Traits: speed (thrust and top speed), turn, drag (coasting), r (hit size), guard
 // (a shield that takes the first hit each wave), gem (+points per gem) and gemLife.
 const SHIPS = [
-  { id: "hull_arrow", name: "ARROWHEAD", cost: 0, lines: ["BALANCED.", "YOUR FIRST SHIP"], rows: SPR.ship.rows },
-  { id: "hull_dart", name: "DART", cost: 700, lines: ["15% FASTER,", "TURNS 10% FASTER"], speed: 1.15, turn: 1.1,
-    rows: ["....W....", "....W....", "...WCW...", "...ACA...", "..AACAA..", "..AAAAA..", ".AA.A.AA.", "AA..B..AA", "A.......A"] },
-  { id: "hull_glider", name: "GLIDER", cost: 900, lines: ["COASTS 2X AS FAR,", "TURNS 15% FASTER"], drag: 0.5, turn: 1.15,
-    rows: ["....W....", "...WCW...", "...ACA...", "..AACAA..", "AAAAAAAAA", "AAAABAAAA", ".A..A..A.", "....A....", "........."] },
-  { id: "hull_wisp", name: "WISP", cost: 1200, lines: ["SMALLER:", "HARDER TO HIT"], r: 3,
-    rows: [".........", ".........", "....W....", "...WCW...", "...ACA...", "..AAAAA..", "..A.B.A..", ".........", "........."] },
-  { id: "hull_bulwark", name: "BULWARK", cost: 1500, lines: ["SHIELD TAKES THE", "1ST HIT EACH WAVE", "10% SLOWER"], guard: true, speed: 0.9,
-    rows: ["...WWW...", "..WCCCW..", "..ACCCA..", ".AAAAAAA.", "AAAAAAAAA", "AABAAABAA", "AA.AAA.AA", "A..B.B..A", "........."] },
-  { id: "hull_hauler", name: "HAULER", cost: 1800, lines: ["GEMS +100 AND", "LAST 4 S LONGER"], gem: 100, gemLife: 4,
-    rows: ["....W....", "...WCW...", "..AACAA..", ".AAAAAAA.", ".ABABABA.", ".AAAAAAA.", ".AA...AA.", ".B.....B.", "........."] },
+  // Ship classes (Connor 2026-12-09): the in-game boons now live on the ships.
+  // LIGHT: agile, short range. BALANCED: long range. HEAVY: slower, shield (armor), normal range,
+  // shots break through small meteors. boons: {id: level} as the old boon cards gave them.
+  { id: "hull_arrow", name: "ARROWHEAD", cost: 0, cls: "BALANCED", lines: ["LONG RANGE", "BRAKE, ORBITER"],
+    range: 1.2, orbit: 1, boons: { brake: 1 }, rows: SPR.ship.rows },
+  { id: "hull_dart", name: "DART", cost: 700, cls: "LIGHT", lines: ["FAST, RAPID FIRE", "SHORT RANGE"],
+    speed: 1.15, turn: 1.1, range: 0.75, boons: { gyro: 2, rapid: 2 }, rows: ["....W....", "....W....", "...WCW...", "...ACA...", "..AACAA..", "..AAAAA..", ".AA.A.AA.", "AA..B..AA", "A.......A"] },
+  { id: "hull_glider", name: "GLIDER", cost: 900, cls: "BALANCED", lines: ["+1 SHOT, COASTS", "RAIDERS X1.5"],
+    drag: 0.5, turn: 1.15, range: 1.2, boons: { barrel: 1, bounty: 1 }, rows: ["....W....", "...WCW...", "...ACA...", "..AACAA..", "AAAAAAAAA", "AAAABAAAA", ".A..A..A.", "....A....", "........."] },
+  { id: "hull_wisp", name: "WISP", cost: 1200, cls: "LIGHT", lines: ["TINY, NOVA CHARGE", "SHORT RANGE"],
+    r: 3, range: 0.75, boons: { gyro: 1, novac: 1 }, rows: [".........", ".........", "....W....", "...WCW...", "...ACA...", "..AAAAA..", "..A.B.A..", ".........", "........."] },
+  { id: "hull_bulwark", name: "BULWARK", cost: 1500, cls: "HEAVY", lines: ["SHIELD, PIERCES", "CHAIN BREAK"],
+    guard: true, pierce: true, speed: 0.85, boons: { chain: 1 }, rows: ["...WWW...", "..WCCCW..", "..ACCCA..", ".AAAAAAA.", "AAAAAAAAA", "AABAAABAA", "AA.AAA.AA", "A..B.B..A", "........."] },
+  { id: "hull_hauler", name: "HAULER", cost: 1800, cls: "HEAVY", lines: ["SHIELD, PIERCES", "GEMS +100, LUCK"],
+    guard: true, pierce: true, speed: 0.85, gem: 100, gemLife: 4, boons: { gemluck: 2 }, rows: ["....W....", "...WCW...", "..AACAA..", ".AAAAAAA.", ".ABABABA.", ".AAAAAAA.", ".AA...AA.", ".B.....B.", "........."] },
 ];
 const SHIP_IDS = SHIPS.map(h => h.id);
 const shipOwned = id => id === SHIPS[0].id || (SHIP_IDS.includes(id) && typeof prShop !== "undefined" && !!prShop && prShop.own.includes(id));
@@ -755,7 +759,7 @@ function drawAchToast() {
 const PROG = {
   cur: "STAR ORE", curIcon: "ore", curCol: "#ffc94a", shop: "THE SALVAGE DOCK", rankName: "HAULER RANK", unit: "WAVE",
   div: 120,                               // 1 Star Ore per 120 points, plus feats (see FEAT_*); was 200 before the meteor rework
-  lvAt: { x: 198, y: 10 }, lvCol: "#9cf27a", goY: 168,
+  lvAt: null,                                  // no LV readout: levels gave boon cards, which are gone lvCol: "#9cf27a", goY: 168,
   ach: { first: "salvage", max: "fullsalvage" },
   tracks: [
     { id: "life",  name: "SPARE HULL",    desc: "A PERMANENT 3RD SPARE SHIP",  max: 1, life: true, icon: "heart" },
@@ -780,7 +784,8 @@ const PROG = {
           { id: "anchor", name: "SLOW FIELD", icon: "anchor", rank: 12, desc: "EVERY METEOR SLOWS DOWN FOR 4 SECONDS" }],
   slot2: [{ id: "bumper", name: "BUMP FIELD", icon: "shield", desc: "METEORS BOUNCE OFF AND BREAK FOR 6 SECONDS" },
           { id: "anchor", name: "SLOW FIELD", icon: "anchor", desc: "EVERY METEOR SLOWS DOWN FOR 4 SECONDS" }],
-  boons: [
+  boons: [],                                   // no boon cards in a run: the ships carry them (SHIPS)
+  shipBoons: [
     { id: "rapid",  name: "RAPID COIL",   lines: ["FIRE 5%", "FASTER"],            max: 2, rar: 0, icon: "gap" },
     { id: "barrel", name: "EXTRA BARREL", lines: ["+1 SHOT", "ON SCREEN"],         max: 2, rar: 0, icon: "plus" },
     { id: "novac",  name: "NOVA CHARGE",  lines: ["NOVA OR RAIN: +1", "CHARGE, HOLD 1 MORE"], max: 1, rar: 1, icon: "nova", take: () => { s1Charges = Math.min(s1Max(), s1Charges + 1); }, ok: () => slotCharged() },
@@ -1086,7 +1091,7 @@ const prRank = () => prRankInfo().rank;
 function prUnlocks() {
   const u = [{ rank: PR_CHARM_RANK, text: "CHARMS FOR SALE" }];
   PROG.warp.forEach(w => u.push({ rank: w.rank, text: "WARP START: " + PROG.unit + " " + w.wave }));
-  u.push({ rank: PR_BOON_RANK, text: "2 NEW BOON CARDS" }, { rank: PR_ALT1_RANK, text: PROG.slot1[2].name + " ABILITY" },
+  u.push({ rank: PR_ALT1_RANK, text: PROG.slot1[2].name + " ABILITY" },
     { rank: PR_SOCKET2_RANK, text: "SECOND CHARM SOCKET" }, { rank: PR_ALT2_RANK, text: PROG.slot1[3].name + " ABILITY" });
   return u.sort((a, b) => a.rank - b.rank);
 }
@@ -1094,7 +1099,7 @@ const prNextUnlock = () => prUnlocks().find(u => u.rank > prRank());
 // what the game reads
 const tr = id => (prShop.r[id] | 0);                          // shop rank of a track
 const ch = id => prRun.charms.includes(id);                   // charm equipped for this run
-const bl = id => (prRun.boons[id] | 0);                       // boon level this run
+const bl = id => ((hullNow().boons || {})[id] | 0);            // boon level: from the ship you fly (no boon cards since 2026-12-09)
 const prSlot = n => n === 1 ? prRun.s1 : prRun.s2;            // the ability in slot 1 or 2
 const prSockets = () => prRank() >= PR_SOCKET2_RANK ? 2 : 1;
 const prAllMaxed = () => PROG.tracks.every(t => tr(t.id) >= t.max);
@@ -1427,6 +1432,7 @@ Object.assign(PR_ICONS, {
 
 // ---------- the Hangar: more ships to fly, bought with Star Ore (title screen) ----------
 let hangarOpen = false, hangSel = -1;
+const HG_CLS_COL = { LIGHT: "#7dff4f", BALANCED: "#4fd8ff", HEAVY: "#d8e0f0" };
 const HG_CARD = i => ({ x: 6 + (i % 3) * 77, y: 26 + Math.floor(i / 3) * 92, w: 74, h: 88 });
 const HG_BACK = { x: 6, y: 234, w: 64, h: 16 }, HG_GO = { x: 170, y: 234, w: 64, h: 16 };
 const PR_T_HANG = { x: 66, y: 152, w: 108, h: 13 };
@@ -1473,7 +1479,8 @@ function drawHangar(p) {
     ctx.fillStyle = "#06060a"; ctx.fillRect(b.x + 17, b.y + 4, 40, 40);
     ctx.drawImage(shipSprite(p, sel || on ? time * 1.2 : 0, h.id), b.x + 17, b.y + 4, 39, 39);   // 13 px at 3x
     text(h.name, b.x + b.w / 2, b.y + 48, "#ffffff", 1, "center");
-    h.lines.forEach((l, j) => text(l, b.x + b.w / 2, b.y + 57 + j * 7, "#9a98b8", 1, "center"));   // up to 3 lines of 17 letters
+    text(h.cls, b.x + b.w / 2, b.y + 57, HG_CLS_COL[h.cls] || "#9a98b8", 1, "center");   // the class, then 2 lines of up to 17 letters
+    h.lines.forEach((l, j) => text(l, b.x + b.w / 2, b.y + 64 + j * 7, "#9a98b8", 1, "center"));
     text(on ? "FLYING" : own ? "OWNED" : String(h.cost), b.x + b.w / 2, b.y + b.h - 8, on ? "#ffd23f" : own ? "#cccccc" : prBankN >= h.cost ? PROG.curCol : "#666666", 1, "center");
   });
   if (prMsgT > 0) { text(prMsg, W / 2, 212, "#ffd23f", 1, "center"); if (prMsg2) text(prMsg2, W / 2, 221, "#cccccc", 1, "center"); }
@@ -1602,7 +1609,7 @@ function fire() {
   const s = ship;
   if (shots.filter(x => !x.o).length >= shotMax()) return;
   fireTimer = fireGap();
-  const life = SHOT_LIFE;
+  const life = SHOT_LIFE * (hullNow().range || 1);   // light ships shoot shorter, balanced ones longer
   const add = (da, side) => {
     const a = s.a + da, px = Math.cos(s.a) * side, py = Math.sin(s.a) * side;
     shots.push({ x: wrapX(s.x + Math.sin(a) * 6 + px), y: wrapY(s.y - Math.cos(a) * 6 + py),
@@ -2179,7 +2186,7 @@ function collide() {
     if (i >= 0 && (!s.sp || rocks[i].size === SMALL)) {
       if (chipRock(i)) { s.life = 0; continue; }       // an iron meteor takes more than one hit
       const sz = scoreBreak(i, s.vx, s.vy, s.sp ? "spark" : "shot");
-      if (!(sz === SMALL && rank >= PIERCE_RANK && !s.o)) s.life = 0;   // rank 3: your shots go through small meteors
+      if (!(sz === SMALL && (rank >= PIERCE_RANK || hullNow().pierce) && !s.o)) s.life = 0;   // rank 3 or a heavy ship: shots go through small meteors
       continue;
     }
     const e = raiders.find(e => raiderSafe(e) && wdist(s.x, s.y, e.x, e.y) < enemyRadius(e) + 1);
@@ -2359,6 +2366,7 @@ function startGame() {
   const warp = prStart();                            // shop, charms and loadout for this run
   lives = START_LIVES + tr("life");
   if (tr("bay") >= 5) addOrbiter();
+  if (hullNow().orbit) addOrbiter();                 // the Arrowhead starts with an orbiter
   if (warp) {                                        // warp start: later wave, bonus points, rank 1, an orbiter
     wave = warp.wave; score = warp.bonus; hi = Math.max(hi, score); rank = 1; addOrbiter();
   }
@@ -2529,7 +2537,7 @@ function placeBox() {
     oy = Math.min(oy, padTop - H - 2);
   }
   OY = Math.max(0, oy);
-  PROG.lvAt.x = FW - 42 - OX; PROG.lvAt.y = TOP + 2 - OY;   // LV sits on the second row, top right (drawn with the offset)
+  if (PROG.lvAt) { PROG.lvAt.x = FW - 42 - OX; PROG.lvAt.y = TOP + 2 - OY; }   // LV sits on the second row, top right (drawn with the offset)
 }
 function draw() {
   const p = pal();
@@ -2836,7 +2844,7 @@ const CAB_DECK_MIN = 0.30;       // portrait: keep at least this share of the he
 function setScreenSize(w, h) {
   FW = w; FH = h; PH = FH - TOP; OX = Math.floor((FW - W) / 2); OY = Math.floor((FH - H) / 2);
   cvs.width = FW; cvs.height = FH; ctx.imageSmoothingEnabled = false;
-  PROG.lvAt.x = FW - 42 - OX; PROG.lvAt.y = TOP + 2 - OY;   // LV sits on the second row, top right (drawn with the offset)
+  if (PROG.lvAt) { PROG.lvAt.x = FW - 42 - OX; PROG.lvAt.y = TOP + 2 - OY; }   // LV sits on the second row, top right (drawn with the offset)
   makeStars();
 }
 // canvas buttons (shop, cards, title) sit OX, OY in on the bigger screen
@@ -3475,14 +3483,14 @@ const MENU = {
       "Everything you score earns Star Ore: 1 for every 120 points, plus extra for clean waves, Needles, Mantas, waves cleared without thrusting and 20 gems in a game. Nothing drops it: you earn it by playing.",
       "It is saved at the end of every wave and at game over, so losing a ship never loses it.",
       "#THE SALVAGE DOCK",
-      "Tap HANGAR on the title screen to buy and pick other ships, each with its own trait.",
+      "Tap HANGAR on the title screen to buy and pick other ships. Each is LIGHT, BALANCED or HEAVY and has its own boons.",
       "Tap SHOP on the title or game-over screen. Tap an upgrade once to see it, again to buy it. Upgrades last forever. Under ABILITIES, pick the one ability your slot holds.",
       "CHARMS are items: buy one once, then equip it (tap it). One at a time, two from Hauler Rank 10.",
       "#HAULER RANK",
-      "Every piece you break also fills your Hauler Rank, which never goes down. It unlocks charms (rank 2), warp starts (rank 4, 15, 20), new boon cards (6), and the Shard Rain (8) and Slow Field (12) abilities.",
-      "WARP START begins a game at wave 6, 11 or 16 with bonus points, rank 1, an orbiter and a free boon card. Each needs its rank and a best wave that high.",
-      "#BOON CARDS",
-      "Breaks fill your level (LV, top right). Each level gives a card to pick from 3, opened only between waves. Boons last the whole game, even when you lose a ship. You get one reroll per game.",
+      "Every piece you break also fills your Hauler Rank, which never goes down. It unlocks charms (rank 2), warp starts (rank 4, 15, 20), and the Shard Rain (8) and Slow Field (12) abilities.",
+      "WARP START begins a game at wave 6, 11 or 16 with bonus points, rank 1 and an orbiter. Each needs its rank and a best wave that high.",
+      "#SHIPS",
+      "There are no boon cards in a game: each ship carries its own. LIGHT ships (Dart, Wisp) are fast and agile with short range. BALANCED ships (Arrowhead, Glider) shoot farthest. HEAVY ships (Bulwark, Hauler) are slower, have a shield each wave, and their shots go through small meteors.",
     ] },
     { title: "HOW TO PLAY", text: [
       "#GOAL",
