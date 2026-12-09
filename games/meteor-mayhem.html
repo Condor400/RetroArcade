@@ -185,7 +185,7 @@ const PLAYER_COL = "#4fd8ff";                   // your ship's accents, shots, s
 const ENEMY_COL = {                             // main colour and a darker shade of it; never orange
   manta:   ["#ff4fd8", "#a02a88"],              // magenta
   needle:  ["#7dff4f", "#3a9a1e"],              // lime
-  skimmer: ["#ffe14f", "#a08a1e"],              // yellow
+  skimmer: ["#2fffa0", "#16995e"],              // spring green (no yellow: too close to the orange meteors)
   lancer:  ["#5a8cff", "#2a4aa8"],              // blue
   layer:   ["#d8e0f0", "#7a8498"],              // the Warden: silver
   flitter: ["#c27dff", "#6a3aa8"],              // violet
@@ -2159,7 +2159,7 @@ function hurt(cause) {
   }
   if (lives <= 1 && ch("lucky") && !lastUsed) {
     lastUsed = true; ship.inv = 1.5; statPower("lucky star");
-    explode(ship.x, ship.y, "#ffe14f", 20, 50); sfx.lucky();
+    explode(ship.x, ship.y, PLAYER_COL, 20, 50); sfx.lucky();
     bannerText = "LUCKY STAR!"; bannerText2 = ""; bannerTimer = 1.2;
     return;
   }
