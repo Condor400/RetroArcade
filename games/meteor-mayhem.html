@@ -146,7 +146,7 @@ const PIERCE_RANK = 3;                        // from rank 3 your shots go throu
 // (Connor, 2026-12-08: no range upgrades and no twin shots; shot range is always SHOT_LIFE)
 // orbiters: drones that circle your ship, fire at nearby pieces and take one hit for you
 const MAX_ORBITERS = 2;                       // one is earned on every 2nd clean wave in a row
-const ORBIT_R = 14, ORBIT_SPIN = 2.2;         // circle radius (px) and turn speed (rad/s)
+const ORBIT_R = 12, ORBIT_SPIN = 2.2;         // circle radius (px) and turn speed (rad/s)
 const ORBITER_GAP = 1.2, ORBITER_RANGE = 70;  // seconds between shots, reach in px
 const SLIDE_SECS = 1, SLIDE_COUNT = 6;        // "Rock Slide" achievement: pieces broken this fast
 const NOVA_ACH = 10;                          // "Nova Burst": pieces broken by one Nova Ring
@@ -275,17 +275,17 @@ const SHIPS = [
   // Ship classes (Connor 2026-12-09): the in-game boons now live on the ships.
   // LIGHT: agile, short range. BALANCED: long range. HEAVY: slower, shield (armor), normal range,
   // shots break through small meteors. boons: {id: level} as the old boon cards gave them.
-  { id: "hull_arrow", name: "ARROWHEAD", cost: 0, cls: "BALANCED", lines: ["LONG RANGE", "BRAKE, ORBITER"],
-    range: 1.2, orbit: 1, boons: { brake: 1 }, rows: SPR.ship.rows },
-  { id: "hull_dart", name: "DART", cost: 700, cls: "LIGHT", lines: ["FAST, RAPID FIRE", "SHORT RANGE"],
-    speed: 1.15, turn: 1.1, range: 0.75, boons: { gyro: 2, rapid: 2 }, rows: ["....W....", "....W....", "...WCW...", "...ACA...", "..AACAA..", "..AAAAA..", ".AA.A.AA.", "AA..B..AA", "A.......A"] },
-  { id: "hull_glider", name: "GLIDER", cost: 900, cls: "BALANCED", lines: ["+1 SHOT, COASTS", "RAIDERS X1.5"],
+  { id: "hull_arrow", name: "ARROWHEAD", cost: 0, cls: "BALANCED", lines: ["LONG RANGE ORBITER"],
+    range: 1.4, orbit: 2, boons: { brake: 1, gyro: 1, chain: 1 }, rows: SPR.ship.rows },
+  { id: "hull_dart", name: "DART", cost: 8000, cls: "LIGHT", lines: ["FAST, RAPID FIRE", "SHORT RANGE"],
+    speed: 1.4, turn: 1.1, range: 0.75, boons: { gyro: 2, rapid: 2 }, rows: ["....W....", "....W....", "...WCW...", "...ACA...", "..AACAA..", "..AAAAA..", ".AA.A.AA.", "AA..B..AA", "A.......A"] },
+  { id: "hull_glider", name: "GLIDER", cost: 8000, cls: "BALANCED", lines: ["+1 SHOT, COASTS", "RAIDERS X1.5"],
     drag: 0.5, turn: 1.15, range: 1.2, boons: { barrel: 1, bounty: 1 }, rows: ["....W....", "...WCW...", "...ACA...", "..AACAA..", "AAAAAAAAA", "AAAABAAAA", ".A..A..A.", "....A....", "........."] },
-  { id: "hull_wisp", name: "WISP", cost: 1200, cls: "LIGHT", lines: ["TINY, NOVA CHARGE", "SHORT RANGE"],
-    r: 3, range: 0.75, boons: { gyro: 1, novac: 1 }, rows: [".........", ".........", "....W....", "...WCW...", "...ACA...", "..AAAAA..", "..A.B.A..", ".........", "........."] },
-  { id: "hull_bulwark", name: "BULWARK", cost: 1500, cls: "HEAVY", lines: ["SHIELD, PIERCES", "CHAIN BREAK"],
+  { id: "hull_wisp", name: "WISP", cost: 10000, cls: "LIGHT", lines: ["EXTREMELY AGILE"],
+    r: 3, range: 0.75, boons: { gyro: 2, novac: 1 }, rows: [".........", ".........", "....W....", "...WCW...", "...ACA...", "..AAAAA..", "..A.B.A..", ".........", "........."] },
+  { id: "hull_bulwark", name: "BULWARK", cost: 6000, cls: "HEAVY", lines: ["SHIELD, PIERCES", "CHAIN BREAK"],
     guard: true, pierce: true, speed: 0.85, boons: { chain: 1 }, rows: ["...WWW...", "..WCCCW..", "..ACCCA..", ".AAAAAAA.", "AAAAAAAAA", "AABAAABAA", "AA.AAA.AA", "A..B.B..A", "........."] },
-  { id: "hull_hauler", name: "HAULER", cost: 1800, cls: "HEAVY", lines: ["SHIELD, PIERCES", "GEMS +100, LUCK"],
+  { id: "hull_hauler", name: "HAULER", cost: 7500, cls: "HEAVY", lines: ["SHIELD, PIERCES", "GEMS +100, LUCK"],
     guard: true, pierce: true, speed: 0.85, gem: 100, gemLife: 4, boons: { gemluck: 2 }, rows: ["....W....", "...WCW...", "..AACAA..", ".AAAAAAA.", ".ABABABA.", ".AAAAAAA.", ".AA...AA.", ".B.....B.", "........."] },
 ];
 const SHIP_IDS = SHIPS.map(h => h.id);
