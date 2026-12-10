@@ -67,8 +67,8 @@ const SENS = 0.77;               // stick drag, × the shared scale (cabDrag): s
 
 // shots
 const SHOT_SPEED = 230;
-const SHOT_LIFE = 1.1;           // seconds (range; Connor 2026-12-09: a bit longer, was 0.8)
-const SHOT_MAX = 3;              // shots on screen at once
+const SHOT_LIFE = 0.9;           // seconds (range; Connor 2026-12-09: a bit longer, was 0.8)
+const SHOT_MAX = 4;              // shots on screen at once
 const FIRE_GAP = 0.17;           // seconds between shots while holding (Connor 2026-12-09: a bit slower, was 0.15)
 
 // meteors
@@ -146,7 +146,7 @@ const PIERCE_RANK = 3;                        // from rank 3 your shots go throu
 // (Connor, 2026-12-08: no range upgrades and no twin shots; shot range is always SHOT_LIFE)
 // orbiters: drones that circle your ship, fire at nearby pieces and take one hit for you
 const MAX_ORBITERS = 1;                       // one is earned on every 2nd clean wave in a row
-const ORBIT_R = 10, ORBIT_SPIN = 2.2;         // circle radius (px) and turn speed (rad/s)
+const ORBIT_R = 8, ORBIT_SPIN = 2.2;         // circle radius (px) and turn speed (rad/s)
 const ORBITER_GAP = 1.2, ORBITER_RANGE = 70;  // seconds between shots, reach in px
 const SLIDE_SECS = 1, SLIDE_COUNT = 6;        // "Rock Slide" achievement: pieces broken this fast
 const NOVA_ACH = 10;                          // "Nova Burst": pieces broken by one Nova Ring
@@ -276,13 +276,13 @@ const SHIPS = [
   // LIGHT: agile, short range. BALANCED: long range. HEAVY: slower, shield (armor), normal range,
   // shots break through small meteors. boons: {id: level} as the old boon cards gave them.
   { id: "hull_arrow", name: "ARROWHEAD", cost: 0, cls: "BALANCED", lines: ["LONG RANGE ORBITER"],
-    speed: 1.2, drag: 0.75, range: 1.8, orbit: 3, boons: { barrel: 1, brake: 1, gyro: 1 }, rows: SPR.ship.rows },
+    speed: 1.2, range: 1.2, turn: 1.1, orbit: 1, boons: { novac: 1, barrel: 1, }, rows: SPR.ship.rows },
   { id: "hull_dart", name: "DART", cost: 8000, cls: "LIGHT", lines: ["FAST, RAPID FIRE", "SHORT RANGE"],
-    speed: 2.0, drag: 0.75, turn: 1.1, range: 1.1, boons: { gyro: 2, rapid: 2 }, rows: ["....W....", "....W....", "...WCW...", "...ACA...", "..AACAA..", "..AAAAA..", ".AA.A.AA.", "AA..B..AA", "A.......A"] },
+    speed: 1.4, turn: 1.1, range: 1.1, boons: { gyro: 2, rapid: 2 }, rows: ["....W....", "....W....", "...WCW...", "...ACA...", "..AACAA..", "..AAAAA..", ".AA.A.AA.", "AA..B..AA", "A.......A"] },
   { id: "hull_glider", name: "GLIDER", cost: 8000, cls: "BALANCED", lines: ["+1 SHOT, COASTS", "RAIDERS X1.5"],
-    drag: 0.5, turn: 1.15, range: 1.2, boons: { barrel: 1, bounty: 1 }, rows: ["....W....", "...WCW...", "...ACA...", "..AACAA..", "AAAAAAAAA", "AAAABAAAA", ".A..A..A.", "....A....", "........."] },
+    drag: 0.35, turn: 1.15, range: 1.2, boons: { barrel: 1, bounty: 1 }, rows: ["....W....", "...WCW...", "...ACA...", "..AACAA..", "AAAAAAAAA", "AAAABAAAA", ".A..A..A.", "....A....", "........."] },
   { id: "hull_wisp", name: "WISP", cost: 10000, cls: "LIGHT", lines: ["EXTREMELY AGILE"],
-    r: 3, speed: 1.2, range: 0.75, boons: { gyro: 2, brake:1, novac: 1 }, rows: [".........", ".........", "....W....", "...WCW...", "...ACA...", "..AAAAA..", "..A.B.A..", ".........", "........."] },
+    r: 3, speed: 1.1, range: 0.75, boons: { gyro: 2, brake:1, novac: 1 }, rows: [".........", ".........", "....W....", "...WCW...", "...ACA...", "..AAAAA..", "..A.B.A..", ".........", "........."] },
   { id: "hull_bulwark", name: "BULWARK", cost: 6000, cls: "HEAVY", lines: ["SHIELD, PIERCES", "CHAIN BREAK"],
     guard: true, pierce: true, speed: 0.85, boons: { chain: 1 }, rows: ["...WWW...", "..WCCCW..", "..ACCCA..", ".AAAAAAA.", "AAAAAAAAA", "AABAAABAA", "AA.AAA.AA", "A..B.B..A", "........."] },
   { id: "hull_hauler", name: "HAULER", cost: 7500, cls: "HEAVY", lines: ["SHIELD, PIERCES", "GEMS +100, LUCK"],
