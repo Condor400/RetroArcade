@@ -2020,6 +2020,8 @@ function chargeSlot1(n) {
 }
 
 
+
+
 // Nova Ring: an expanding energy shockwave that breaks rocks one size down
 // and destroys or clears everything caught in its expanding front.
 
@@ -2139,41 +2141,120 @@ function updateNova(dt) {
 }
 
 
-// Shard Rain (slot 1 from Hauler Rank 8): seeking shots fly at the nearest pieces
+
+
+// Shard Rain: staggered homing barrage with balanced target allocation
+
+function stormPickTarget(x, y, exclude = null) {
+  let best = null, bestCount = Infinity, bestDist = Infinity;
+
+  for (const r of rocks) {
+    let count = 0;
+    for (const s of seekers) {
+      if (s !== exclude && s.life > 0 && s.tgt === r) count++;
+    }
+
+    const d = wdist(x, y, r.x, r.y);
+    if (count < bestCount || (count === bestCount && d < bestDist)) {
+      best = r;
+      bestCount = count;
+      bestDist = d;
+    }
+  }
+
+  return best;
+}
 
 function useStorm() {
   if (!canAct() || s1Charges <= 0 || nova || seekers.length) return;
+
   s1Charges--; statPower("shard rain");
-  const near = rocks.slice().sort((a, b) => wdist(ship.x, ship.y, a.x, a.y) - wdist(ship.x, ship.y, b.x, b.y));
+
   for (let k = 0; k < STORM_SHOTS; k++) {
     const a = k / STORM_SHOTS * Math.PI * 2;
-    seekers.push({ x: ship.x, y: ship.y, vx: Math.cos(a) * STORM_SPEED, vy: Math.sin(a) * STORM_SPEED, tgt: near.length ? near[k % near.length] : null, life: 2.2 });
+
+    seekers.push({
+      x: ship.x,
+      y: ship.y,
+      vx: Math.cos(a) * STORM_SPEED,
+      vy: Math.sin(a) * STORM_SPEED,
+      tgt: stormPickTarget(ship.x, ship.y),
+      life: 2.2,
+      wait: k * 0.05
+    });
   }
+
   sfx.storm();
 }
+
 function updateSeekers(dt) {
   if (!seekers.length) return;
+
   for (let step = 0; step < 2; step++) {
     const h = dt / 2;
+
     for (const s of seekers) {
       if (s.life <= 0) continue;
-      if (!s.tgt || !rocks.includes(s.tgt)) {      // its piece is gone: pick the nearest one
-        s.tgt = null; let bd = 1e9;
-        for (const r of rocks) { const d = wdist(s.x, s.y, r.x, r.y); if (d < bd) { bd = d; s.tgt = r; } }
+
+      // Wait for this projectile's scheduled launch
+      let moveH = h;
+      if (s.wait > 0) {
+        const delay = Math.min(h, s.wait);
+        s.wait -= delay;
+        moveH -= delay;
+        if (moveH <= 0) continue;
       }
+
+      // Target is gone: allocate the least-targeted remaining rock
+      if (!s.tgt || !rocks.includes(s.tgt)) {
+        s.tgt = stormPickTarget(s.x, s.y, s);
+      }
+
+      // Homing and steering
       if (s.tgt) {
-        const a = Math.atan2(wdy(s.tgt.y - s.y), wdx(s.tgt.x - s.x)), k = Math.min(1, h * 7);
-        s.vx += (Math.cos(a) * STORM_SPEED - s.vx) * k; s.vy += (Math.sin(a) * STORM_SPEED - s.vy) * k;
+        const a = Math.atan2(
+          wdy(s.tgt.y - s.y),
+          wdx(s.tgt.x - s.x)
+        ), k = Math.min(1, moveH * 7);
+
+        s.vx += (Math.cos(a) * STORM_SPEED - s.vx) * k;
+        s.vy += (Math.sin(a) * STORM_SPEED - s.vy) * k;
       }
-      s.x = wrapX(s.x + s.vx * h); s.y = wrapY(s.y + s.vy * h); s.life -= h;
+
+      // Movement and lifetime
+      s.x = wrapX(s.x + s.vx * moveH);
+      s.y = wrapY(s.y + s.vy * moveH);
+      s.life -= moveH;
+
+      // Rock collision
       const i = hitRock(s.x, s.y, 1);
-      if (i >= 0) { if (!chipRock(i)) scoreBreak(i, s.vx, s.vy, "storm"); s.life = 0; continue; }
-      for (const f of flitters) if (flitHit(f, s.x, s.y, 4)) { killFlitter(f, true); s.life = 0; break; }
-      if (s.life > 0 && bossRect(s.x, s.y, 1) && hitBoss(2, s.x, s.y)) s.life = 0;
+      if (i >= 0) {
+        if (!chipRock(i)) scoreBreak(i, s.vx, s.vy, "storm");
+        s.life = 0;
+        continue;
+      }
+
+      // Flitter collision
+      for (const f of flitters) {
+        if (flitHit(f, s.x, s.y, 4)) {
+          killFlitter(f, true);
+          s.life = 0;
+          break;
+        }
+      }
+
+      // Boss collision
+      if (s.life > 0 && bossRect(s.x, s.y, 1) && hitBoss(2, s.x, s.y))
+        s.life = 0;
     }
   }
+
   seekers = seekers.filter(s => s.life > 0);
 }
+
+
+
+
 // Bump Field: meteors that touch it bounce off and break; raider shots are soaked
 function useBumper() {
   if (!canAct() || slot2Cd > 0 || bumperT > 0 || anchorT > 0) return;
@@ -2694,10 +2775,55 @@ function draw() {
     ctx.fillRect(Math.round(s.x), Math.round(s.y) + TOP, 1, 1);
     if (!s.o) { ctx.fillStyle = p.plHi; ctx.fillRect(Math.round(s.x - s.vx * 0.008), Math.round(s.y - s.vy * 0.008) + TOP, 1, 1); }
   }
-  for (const s of seekers) {
-    ctx.fillStyle = Math.floor(time * 20) % 2 ? "#ffffff" : p.gem;
-    ctx.fillRect(Math.round(s.x) - 1, Math.round(s.y) + TOP, 2, 2);
-  }
+  
+
+// Shard Rain: directional energy shards
+for (const s of seekers) {
+  if (s.wait > 0) continue;
+
+  const x = Math.round(s.x);
+  const y = Math.round(s.y) + TOP;
+
+  // Normalize projectile velocity
+  const len = Math.hypot(s.vx, s.vy) || 1;
+  const dx = s.vx / len;
+  const dy = s.vy / len;
+
+  // Perpendicular direction
+  const px = -dy;
+  const py = dx;
+
+  // Animated energy intensity
+  const flash = Math.floor(time * 20) % 2;
+
+  // Trailing energy glow
+  ctx.fillStyle = p.gem;
+  ctx.fillRect(
+    Math.round(x - dx * 2),
+    Math.round(y - dy * 2),
+    2, 2
+  );
+
+  // Directional shard body
+  ctx.fillStyle = flash ? "#ffffff" : p.gem;
+  ctx.beginPath();
+  ctx.moveTo(x + dx * 3, y + dy * 3);
+  ctx.lineTo(x + px, y + py);
+  ctx.lineTo(x - dx * 2, y - dy * 2);
+  ctx.lineTo(x - px, y - py);
+  ctx.closePath();
+  ctx.fill();
+
+  // Bright leading tip
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(
+    Math.round(x + dx * 2),
+    Math.round(y + dy * 2),
+    1, 1
+  );
+}
+
+
   for (const s of eshots) {
     ctx.fillStyle = Math.floor(time * 16) % 2 ? "#ffffff" : raiderCol(s.k, p);
     ctx.fillRect(Math.round(s.x) - 1, Math.round(s.y) + TOP, 3, 1);
