@@ -66,10 +66,10 @@ const STICK_MAX = 40;            // the anchor follows the finger beyond this
 const SENS = 0.77;               // stick drag, × the shared scale (cabDrag): same thumb travel on every device
 
 // shots
-const SHOT_SPEED = 190;
-const SHOT_LIFE = 0.9;           // seconds (range; Connor 2026-12-09: a bit longer, was 0.8)
-const SHOT_MAX = 4;              // shots on screen at once
-const FIRE_GAP = 0.17;           // seconds between shots while holding (Connor 2026-12-09: a bit slower, was 0.15)
+const SHOT_SPEED = 230;
+const SHOT_LIFE = 0.75;           // seconds (range; Connor 2026-12-09: a bit longer, was 0.8)
+const SHOT_MAX = 3;              // shots on screen at once
+const FIRE_GAP = 0.25;           // seconds between shots while holding (Connor 2026-12-09: a bit slower, was 0.15)
 
 // meteors
 // size index: 0 big, 1 medium, 2 small, 3 XL (XL is last so older saves still load)
@@ -100,9 +100,9 @@ const MANTA_POINTS = 250, NEEDLE_POINTS = 1000;
 const SKIMMER_POINTS = 400, LANCER_POINTS = 500, LAYER_POINTS = 600, MINE_POINTS = 50;
 const SKIMMER_WAVE = 3, LANCER_WAVE = 5, LAYER_WAVE = 7;   // first wave each new raider can come
 // PvE (Connor 2026-12-09): a wave ends once you down its raiders; meteors are obstacles and a gem farm
-const WAVE_RAIDERS = 6, WAVE_RAIDERS_STEP = 2, WAVE_RAIDERS_MAX = 40;   // raiders to down: 6, +2 a wave (x crowdK), up to 40
-const RAIDERS_AT_ONCE = [[12, 6], [8, 5], [4, 4], [2, 3], [1, 2]];      // [from wave, raiders on screen at once]
-const ENEMY_SHOTS_MAX = 3, ENEMY_SHOTS_TOP = 4;   // on screen at once: 4, +1 every 4 waves, up to 6                    // enemy shots on screen at once (+1 every 4 waves, up to 7): more raiders, not a bullet storm
+const WAVE_RAIDERS = 4, WAVE_RAIDERS_STEP = 2, WAVE_RAIDERS_MAX = 40;   // raiders to down: 6, +2 a wave (x crowdK), up to 40
+const RAIDERS_AT_ONCE = [[12, 5], [8, 4], [4, 3], [2, 2], [1, 1]];      // [from wave, raiders on screen at once]
+const ENEMY_SHOTS_MAX = 1, ENEMY_SHOTS_TOP = 3;   // on screen at once: 4, +1 every 4 waves, up to 6                    // enemy shots on screen at once (+1 every 4 waves, up to 7): more raiders, not a bullet storm
 const WARDEN_HP = 2;                          // the Warden takes 2 shots
 const GROUP_WAVE = 3, GROUP3_WAVE = 6, GROUP_CHANCE = 0.45;   // Mantas and Skimmers may come as a group of 2 (wave 3), or 2-3 (wave 6)
 const RAIDER_SAFE = 0.4;                      // seconds after entering before a raider can hit or be hit
@@ -119,10 +119,10 @@ const BOSS_NOVA = 5;                          // hits a Nova Ring does to it (sh
 
 // comets: a fast meteor streaks straight across once (not part of the wave)
 const COMET_WAVE = 2, COMET_GAP = [14, 26];   // first wave; seconds between comets (sooner in later waves)
-const COMET_SPEED = 135, COMET_SPEED_MAX = 190, COMET_WARN = 1, COMET_POINTS = 400;
+const COMET_SPEED = 155, COMET_SPEED_MAX = 200, COMET_WARN = 1, COMET_POINTS = 1000;
 
 const START_LIVES = 2;                        // ships at the start (the one you fly + 2 spares); the shop sells a 3rd spare
-const EXTRA_LIFE_EVERY = 20000;                   // points per extra ship; added back in 12-10-26
+const EXTRA_LIFE_EVERY = 50000;                   // points per extra ship; added back in 12-10-26
 
 // flitters: tiny one-hit moths of light that drift at you in flocks
 const FLITTER_WAVE = 6;                       // first wave with Flitters (2 flocks from wave 8, 3 from wave 12)
@@ -140,14 +140,14 @@ const BUMPER_SECS = 6, BUMPER_RECHARGE = 25;  // meteors that touch the field bo
 const ANCHOR_SECS = 4, ANCHOR_RECHARGE = 30, ANCHOR_SLOW = 0.3;   // every meteor slows to 30%
 // weapon rank: +1 for each wave cleared without losing a ship, -1 for each ship lost
 const RANK_MAX = 3;
-const RANK_SHOT_MAX = [SHOT_MAX, 5, 6, 6];    // shots (volleys) on screen at rank 0-3
-const RANK_FIRE_GAP = [FIRE_GAP, FIRE_GAP, 0.15, 0.14];   // seconds between shots at rank 0-3
-const PIERCE_RANK = 2;                        // from rank 3 your shots go through small meteors
+const RANK_SHOT_MAX = [SHOT_MAX, SHOT_MAX, SHOT_MAX, 6];    // shots (volleys) on screen at rank 0-3
+const RANK_FIRE_GAP = [FIRE_GAP, FIRE_GAP, FIRE_GAP, 0.16];   // seconds between shots at rank 0-3
+const PIERCE_RANK = 1;                        // from rank 3 your shots go through small meteors
 // (Connor, 2026-12-08: no range upgrades and no twin shots; shot range is always SHOT_LIFE)
 // orbiters: drones that circle your ship, fire at nearby pieces and take one hit for you
-const MAX_ORBITERS = 3;                       // one is earned on every 2nd clean wave in a row
-const ORBIT_R = 9, ORBIT_SPIN = 1.6;         // circle radius (px) and turn speed (rad/s)
-const ORBITER_GAP = 0.75, ORBITER_RANGE = 110;  // seconds between shots, reach in px
+const MAX_ORBITERS = 4;                       // one is earned on every 2nd clean wave in a row
+const ORBIT_R = 10, ORBIT_SPIN = 1.2;         // circle radius (px) and turn speed (rad/s)
+const ORBITER_GAP = 1, ORBITER_RANGE = 95;  // seconds between shots, reach in px
 const SLIDE_SECS = 1, SLIDE_COUNT = 6;        // "Rock Slide" achievement: pieces broken this fast
 const NOVA_ACH = 10;                          // "Nova Burst": pieces broken by one Nova Ring
 
@@ -276,9 +276,9 @@ const SHIPS = [
   // LIGHT: agile, short range. BALANCED: long range. HEAVY: slower, shield (armor), normal range,
   // shots break through small meteors. boons: {id: level} as the old boon cards gave them.
   { id: "hull_arrow", name: "VANGUARD", cost: 0, cls: "DEFENDER", lines: ["INTERGALACTIC GUARDIAN"],
-    guard: true, pierce: true, r: 3.85, drag: 0.65, speed: 1.1, range: 1.4, turn: 1.1, orbit: 2, boons: { orbiter: 1, wind: 1, novac: 1, barrel: 1, rapid: 1, chain: 1, bounty: 1 }, rows: SPR.ship.rows },
+    guard: true, pierce: true, r: 3.85, drag: 0.75, speed: 1.1, range: 1.4, turn: 1.1, orbit: 2, boons: { orbiter: 3, wind: 1, novac: 1, barrel: 1, rapid: 1, chain: 1, bounty: 1 }, rows: SPR.ship.rows },
   { id: "hull_dart", name: "DART", cost: 8000, cls: "PROTOTYPE", lines: ["EXTREMELY FAST"],
-    pierce: true, orbit: 1, speed: 1.8, turn: 1.1, range: 1.2, boons: { gyro: 1, rapid: 2 }, rows: ["....W....", "....W....", "...WCW...", "...ACA...", "..AACAA..", "..AAAAA..", ".AA.A.AA.", "AA..B..AA", "A.......A"] },
+    pierce: true, orbit: 1, speed: 1.4, drag: 0.55, turn: 1.1, range: 1.2, boons: { gyro: 1, rapid: 2 }, rows: ["....W....", "....W....", "...WCW...", "...ACA...", "..AACAA..", "..AAAAA..", ".AA.A.AA.", "AA..B..AA", "A.......A"] },
   { id: "hull_glider", name: "PHANTOM-V", cost: 8000, cls: "PROTOTYPE", lines: ["LIGHTWEIGHT GLIDER"],
     drag: 0.45, turn: 1.15, range: 1.2, boons: { barrel: 1, bounty: 1 }, rows: ["....W....", "...WCW...", "...ACA...", "..AACAA..", "AAAAAAAAA", "AAAABAAAA", ".A..A..A.", "....A....", "........."] },
   { id: "hull_wisp", name: "SPARKY-00", cost: 10000, cls: "PROTOTYPE", lines: ["EXTREMELY AGILE"],
@@ -455,7 +455,7 @@ function noise(dur, vol = 0.12, freq = 2000) {
   src.start(t); src.stop(t + dur);
 }
 const sfx = {
-  shoot:  () => tone(1250, 0.07, "square", 0.022, 420),
+  shoot:  () => { tone(1900, 0.045, "square", 0.025, 650); tone(1250, 0.035, "square", 0.018, 500, 0.045); },
   big:    () => { noise(0.45, 0.2, 700); tone(120, 0.35, "triangle", 0.09, 45); },
   mid:    () => { noise(0.3, 0.16, 1300); tone(200, 0.22, "triangle", 0.07, 70); },
   small:  () => { noise(0.18, 0.12, 2600); tone(340, 0.12, "square", 0.03, 120); },
@@ -2839,7 +2839,7 @@ requestAnimationFrame(frame);
 // and a tap (or key 1, 2, 3) calls CAB.useAbility(i). Call cabDraw() whenever a
 // slot changes. With ONE PAD, the slot row sits along the top of the pad, and
 // only once a game has filled a slot.
-const CAB_DECK_MIN = 0.25;       // portrait: keep at least this share of the height for thumbs
+const CAB_DECK_MIN = 0.2;       // portrait: keep at least this share of the height for thumbs
 // the whole device screen: the pixels stay the base screen's size, the field fills the rest
 function setScreenSize(w, h) {
   FW = w; FH = h; PH = FH - TOP; OX = Math.floor((FW - W) / 2); OY = Math.floor((FH - H) / 2);
