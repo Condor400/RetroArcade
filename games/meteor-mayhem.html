@@ -44,7 +44,7 @@ let FW = W, FH = H;
 const TOP = CELL;                            // play area starts under the HUD row
 let PH = FH - TOP;                           // play area height
 let OX = 0, OY = 0;
-const PIXEL_CSS = 2;                      // largest size of one game pixel in css px: about a phone's (iPhone Duo outer screen); bigger screens get a bigger field
+const PIXEL_CSS = 1.75;                      // largest size of one game pixel in css px: about a phone's (iPhone Duo outer screen); bigger screens get a bigger field
 const GAME_ID = "meteor-mayhem";
 const SCORE_KEY = "arcade." + GAME_ID + ".scores";
 
@@ -66,7 +66,7 @@ const STICK_MAX = 40;            // the anchor follows the finger beyond this
 const SENS = 0.77;               // stick drag, × the shared scale (cabDrag): same thumb travel on every device
 
 // shots
-const SHOT_SPEED = 200;
+const SHOT_SPEED = 190;
 const SHOT_LIFE = 0.9;           // seconds (range; Connor 2026-12-09: a bit longer, was 0.8)
 const SHOT_MAX = 4;              // shots on screen at once
 const FIRE_GAP = 0.17;           // seconds between shots while holding (Connor 2026-12-09: a bit slower, was 0.15)
@@ -809,11 +809,11 @@ const CHAIN_CHANCE = 0.15;                    // Chain Break boon: chance a big 
 // Every kill's XP also fills a permanent rank, which unlocks charms, a second
 // charm socket, alternate abilities and warp starts. In a run, XP levels give
 // boon cards, opened only between waves. Saves: arcade.<id>.bank / .shop / .rank.
-const PR_COST = [50, 120, 250, 450, 800];            // shop ranks 1-5
+const PR_COST = [50, 120, 250, 450, 800, 1000, 1400, 2000, 2500, 3000];            // shop ranks 1-5
 const PR_LIFE_COST = [500];                          // the spare-life track: one buy (Connor, 2026-12-07)
 const PR_LIFE_REFUND = [150, 400, 900];              // what the old 3-rank life track cost: ranks above the new max are refunded
 const PR_RANK_BASE = 200, PR_RANK_STEP = 60;         // rank r needs BASE + STEP x r XP
-const PR_CHARM_RANK = 2, PR_SOCKET2_RANK = 10, PR_BOON_RANK = 6;
+const PR_CHARM_RANK = 4, PR_SOCKET2_RANK = 10, PR_BOON_RANK = 6;
 const PR_ALT1_RANK = 8, PR_ALT2_RANK = 12;
 const PR_BANK_KEY = "arcade." + GAME_ID + ".bank", PR_SHOP_KEY = "arcade." + GAME_ID + ".shop", PR_RANK_KEY = "arcade." + GAME_ID + ".rank";
 const PR_RARITY = [{ name: "COMMON", col: "#9a9aa8", w: 60 }, { name: "RARE", col: "#3fa8d8", w: 30 }, { name: "EPIC", col: "#c86cff", w: 14 }];
@@ -1764,8 +1764,8 @@ function updateRocks(dt) {
 // No enemy fires fan or split shots, and nothing lays mines (Connor).
 const RAIDERS = {
   manta:   { r: 7, spd: 40, pts: MANTA_POINTS, xp: 3 },
-  needle:  { r: 4, spd: 62, pts: NEEDLE_POINTS, xp: 6 },
-  skimmer: { r: 5, spd: 48, pts: SKIMMER_POINTS, xp: 4, wave: SKIMMER_WAVE },
+  needle:  { r: 4, spd: 64, pts: NEEDLE_POINTS, xp: 6 },
+  skimmer: { r: 5, spd: 64, pts: SKIMMER_POINTS, xp: 5, wave: SKIMMER_WAVE },
   lancer:  { r: 4, spd: 44, pts: LANCER_POINTS, xp: 4, wave: LANCER_WAVE },
   layer:   { r: 6, spd: 30, pts: LAYER_POINTS, xp: 5, wave: LAYER_WAVE },
 };
@@ -2442,7 +2442,7 @@ function update(dt) {
       if (cleanRun >= 5) unlock("streak5");
       const notes = [];
       if (rank < RANK_MAX) { rank++; notes.push("RANK " + rank); setTimeout(sfx.rankUp, 400); }
-      if (cleanRun % 2 === 0 && addOrbiter()) notes.push("NEW ORBITER");
+      if (cleanRun % 2 === 0 && addOrbiter()) notes.push("+1 ORBITER");
       bannerText2 = notes.join("  ");
     }
     const got = prBank();
@@ -2839,7 +2839,7 @@ requestAnimationFrame(frame);
 // and a tap (or key 1, 2, 3) calls CAB.useAbility(i). Call cabDraw() whenever a
 // slot changes. With ONE PAD, the slot row sits along the top of the pad, and
 // only once a game has filled a slot.
-const CAB_DECK_MIN = 0.30;       // portrait: keep at least this share of the height for thumbs
+const CAB_DECK_MIN = 0.25;       // portrait: keep at least this share of the height for thumbs
 // the whole device screen: the pixels stay the base screen's size, the field fills the rest
 function setScreenSize(w, h) {
   FW = w; FH = h; PH = FH - TOP; OX = Math.floor((FW - W) / 2); OY = Math.floor((FH - H) / 2);
