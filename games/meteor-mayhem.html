@@ -51,22 +51,22 @@ const SCORE_KEY = "arcade." + GAME_ID + ".scores";
 // ship
 const TURN_SPEED = 4.6;          // radians per second (keyboard)
 const STICK_TURN_SPEED = 9;      // radians per second when steering by touch
-const THRUST = 125;              // px/s² at full thrust
-const MAX_SPEED = 120;           // px/s
+const THRUST = 105;              // px/s² at full thrust
+const MAX_SPEED = 135;           // px/s
 const DRAG = 0.55;               // velocity lost per second (fraction, smooth)
 const SHIP_R = 4;                // hit radius
 const INVULN_TIME = 2.2;         // seconds of blinking safety after respawn
-const WARP_COOLDOWN = 30;         // seconds between warps
+const WARP_COOLDOWN = 15;         // seconds between warps
 
 // touch "thumb stick" (anchored where the finger lands, in logical px)
-const STICK_DEAD = 9;            // smaller drags do nothing
-const STICK_THRUST = 19;         // drag farther than this to thrust
+const STICK_DEAD = 10;            // smaller drags do nothing
+const STICK_THRUST = 18;         // drag farther than this to thrust
 const STICK_FULL = 36;           // full thrust here
 const STICK_MAX = 40;            // the anchor follows the finger beyond this
 const SENS = 0.77;               // stick drag, × the shared scale (cabDrag): same thumb travel on every device
 
 // shots
-const SHOT_SPEED = 230;
+const SHOT_SPEED = 200;
 const SHOT_LIFE = 0.9;           // seconds (range; Connor 2026-12-09: a bit longer, was 0.8)
 const SHOT_MAX = 4;              // shots on screen at once
 const FIRE_GAP = 0.17;           // seconds between shots while holding (Connor 2026-12-09: a bit slower, was 0.15)
@@ -90,10 +90,10 @@ const IRON_WAVE = Infinity;     // iron meteors removed (Connor 2026-12-09); the
 const IRON_HP = [3, 2, 1, 4];                 // hits each size takes (XL is never iron)
 const IRON_MULT = 2;                          // points x2
 // speed bonus: meteors and Flitters you break while flying fast pay more
-const SPEED_BONUS = [[102, 2], [60, 1.5]];    // [ship speed in px/s, points multiplier], fastest first
+const SPEED_BONUS = [[102, 4], [60, 2]];    // [ship speed in px/s, points multiplier], fastest first
 const GEM_CHANCE = 0.3;                       // small meteors often leave a gem (meteors are the gem farm)
-const GEM_ORE = 1;                            // each gem you pick up also gives Star Ore
-const GEM_POINTS = 150, GEM_LIFE = 6;
+const GEM_ORE = 50;                            // each gem you pick up also gives Star Ore
+const GEM_POINTS = 200, GEM_LIFE = 9;
 
 // raiders (the alien ships)
 const MANTA_POINTS = 250, NEEDLE_POINTS = 1000;
@@ -102,7 +102,7 @@ const SKIMMER_WAVE = 3, LANCER_WAVE = 5, LAYER_WAVE = 7;   // first wave each ne
 // PvE (Connor 2026-12-09): a wave ends once you down its raiders; meteors are obstacles and a gem farm
 const WAVE_RAIDERS = 6, WAVE_RAIDERS_STEP = 2, WAVE_RAIDERS_MAX = 40;   // raiders to down: 6, +2 a wave (x crowdK), up to 40
 const RAIDERS_AT_ONCE = [[12, 6], [8, 5], [4, 4], [2, 3], [1, 2]];      // [from wave, raiders on screen at once]
-const ENEMY_SHOTS_MAX = 4, ENEMY_SHOTS_TOP = 6;   // on screen at once: 4, +1 every 4 waves, up to 6                    // enemy shots on screen at once (+1 every 4 waves, up to 7): more raiders, not a bullet storm
+const ENEMY_SHOTS_MAX = 3, ENEMY_SHOTS_TOP = 4;   // on screen at once: 4, +1 every 4 waves, up to 6                    // enemy shots on screen at once (+1 every 4 waves, up to 7): more raiders, not a bullet storm
 const WARDEN_HP = 2;                          // the Warden takes 2 shots
 const GROUP_WAVE = 3, GROUP3_WAVE = 6, GROUP_CHANCE = 0.45;   // Mantas and Skimmers may come as a group of 2 (wave 3), or 2-3 (wave 6)
 const RAIDER_SAFE = 0.4;                      // seconds after entering before a raider can hit or be hit
@@ -114,40 +114,40 @@ const ENEMY_SHOT_SPEED = 105, ENEMY_SHOT_LIFE = 1.5;
 // few hits, one aimed shot at a time, no mines
 const BOSS_EVERY = 5, BOSS_HP = 14, BOSS_HP_STEP = 5;   // hits: 14, +5 each time it comes back
 const BOSS_SHOT_GAP = [1.5, 1.1];             // seconds between its single shots (calm, angry)
-const BOSS_W = 28, BOSS_H = 12, BOSS_POINTS = 5000, BOSS_GEMS = 5, BOSS_FEAT = 5;   // points x (wave / 5); Star Ore feat
+const BOSS_W = 28, BOSS_H = 12, BOSS_POINTS = 5000, BOSS_GEMS = 10, BOSS_FEAT = 500;   // points x (wave / 5); Star Ore feat
 const BOSS_NOVA = 5;                          // hits a Nova Ring does to it (shots 1, Shard Rain 2)
 
 // comets: a fast meteor streaks straight across once (not part of the wave)
 const COMET_WAVE = 2, COMET_GAP = [14, 26];   // first wave; seconds between comets (sooner in later waves)
 const COMET_SPEED = 135, COMET_SPEED_MAX = 190, COMET_WARN = 1, COMET_POINTS = 400;
 
-const START_LIVES = 1;                        // ships at the start (the one you fly + 2 spares); the shop sells a 3rd spare
-const EXTRA_LIFE_EVERY = 0;                   // points per extra ship; 0 = none (Connor, 2026-12-08: same rule as the other shooters; was 10000)
+const START_LIVES = 2;                        // ships at the start (the one you fly + 2 spares); the shop sells a 3rd spare
+const EXTRA_LIFE_EVERY = 20000;                   // points per extra ship; added back in 12-10-26
 
 // flitters: tiny one-hit moths of light that drift at you in flocks
-const FLITTER_WAVE = 4;                       // first wave with Flitters (2 flocks from wave 8, 3 from wave 12)
-const FLITTER_FLOCK = 4;                      // per flock, +1 every 4 waves (up to 8)
-const FLITTER_SPEED = 30;                     // px/s, +1 per wave (up to +25)
+const FLITTER_WAVE = 6;                       // first wave with Flitters (2 flocks from wave 8, 3 from wave 12)
+const FLITTER_FLOCK = 2;                      // per flock, +1 every 4 waves (up to 8)
+const FLITTER_SPEED = 20;                     // px/s, +1 per wave (up to +25)
 const FLITTER_POINTS = 60;
 const FLITTER_GAP = [6, 12];                  // seconds before each flock
 // the ability slot holds ONE ability, picked in the shop. Nova Ring and Shard Rain (rank 8) are charged by meteor breaks
-const NOVA_BREAKS = 50;                       // breaks that charge one use
-const SLOT1_MAX = 1, SLOT1_START = 1;         // charges you can hold / start with
-const NOVA_RADIUS = 256, NOVA_SECS = 1.1;     // the ring grows to this radius in this time
-const STORM_SHOTS = 12, STORM_SPEED = 250;    // Shard Rain: seeking shots and their speed
+const NOVA_BREAKS = 35;                       // breaks that charge one use
+const SLOT1_MAX = 3, SLOT1_START = 0;         // charges you can hold / start with
+const NOVA_RADIUS = 128, NOVA_SECS = 2.0;     // the ring grows to this radius in this time
+const STORM_SHOTS = 14, STORM_SPEED = 220;    // Shard Rain: seeking shots and their speed
 // Bump Field and Slow Field (rank 12) recharge over time
 const BUMPER_SECS = 6, BUMPER_RECHARGE = 25;  // meteors that touch the field bounce off and break
 const ANCHOR_SECS = 4, ANCHOR_RECHARGE = 30, ANCHOR_SLOW = 0.3;   // every meteor slows to 30%
 // weapon rank: +1 for each wave cleared without losing a ship, -1 for each ship lost
 const RANK_MAX = 3;
-const RANK_SHOT_MAX = [SHOT_MAX, 5, 5, 5];    // shots (volleys) on screen at rank 0-3
+const RANK_SHOT_MAX = [SHOT_MAX, 5, 6, 6];    // shots (volleys) on screen at rank 0-3
 const RANK_FIRE_GAP = [FIRE_GAP, FIRE_GAP, 0.15, 0.14];   // seconds between shots at rank 0-3
 const PIERCE_RANK = 3;                        // from rank 3 your shots go through small meteors
 // (Connor, 2026-12-08: no range upgrades and no twin shots; shot range is always SHOT_LIFE)
 // orbiters: drones that circle your ship, fire at nearby pieces and take one hit for you
-const MAX_ORBITERS = 1;                       // one is earned on every 2nd clean wave in a row
-const ORBIT_R = 8, ORBIT_SPIN = 2.2;         // circle radius (px) and turn speed (rad/s)
-const ORBITER_GAP = 1.2, ORBITER_RANGE = 70;  // seconds between shots, reach in px
+const MAX_ORBITERS = 3;                       // one is earned on every 2nd clean wave in a row
+const ORBIT_R = 7, ORBIT_SPIN = 3.0;         // circle radius (px) and turn speed (rad/s)
+const ORBITER_GAP = 0.75, ORBITER_RANGE = 140;  // seconds between shots, reach in px
 const SLIDE_SECS = 1, SLIDE_COUNT = 6;        // "Rock Slide" achievement: pieces broken this fast
 const NOVA_ACH = 10;                          // "Nova Burst": pieces broken by one Nova Ring
 
@@ -275,18 +275,18 @@ const SHIPS = [
   // Ship classes (Connor 2026-12-09): the in-game boons now live on the ships.
   // LIGHT: agile, short range. BALANCED: long range. HEAVY: slower, shield (armor), normal range,
   // shots break through small meteors. boons: {id: level} as the old boon cards gave them.
-  { id: "hull_arrow", name: "ARROWHEAD", cost: 0, cls: "BALANCED", lines: ["LONG RANGE ORBITER"],
-    speed: 1.2, range: 1.2, turn: 1.1, orbit: 1, boons: { novac: 1, barrel: 1, }, rows: SPR.ship.rows },
+  { id: "hull_arrow", name: "VANGUARD", cost: 0, cls: "GUARDIAN", lines: ["DEFENDER OF THE GALAXY"],
+    guard: true, pierce: true, r: 3.85, speed: 1.1, range: 1.4, turn: 1.1, orbit: 2, boons: { orbiter: 1, wind: 1, novac: 2, barrel: 2, rapid: 2, chain: 1, bounty: 1 }, rows: SPR.ship.rows },
   { id: "hull_dart", name: "DART", cost: 8000, cls: "LIGHT", lines: ["FAST, RAPID FIRE", "SHORT RANGE"],
-    speed: 1.4, turn: 1.1, range: 1.1, boons: { gyro: 2, rapid: 2 }, rows: ["....W....", "....W....", "...WCW...", "...ACA...", "..AACAA..", "..AAAAA..", ".AA.A.AA.", "AA..B..AA", "A.......A"] },
+    pierce: true, orbit: 1, speed: 1.4, turn: 1.1, range: 1.1, boons: { gyro: 1, rapid: 2 }, rows: ["....W....", "....W....", "...WCW...", "...ACA...", "..AACAA..", "..AAAAA..", ".AA.A.AA.", "AA..B..AA", "A.......A"] },
   { id: "hull_glider", name: "GLIDER", cost: 8000, cls: "BALANCED", lines: ["+1 SHOT, COASTS", "RAIDERS X1.5"],
-    drag: 0.35, turn: 1.15, range: 1.2, boons: { barrel: 1, bounty: 1 }, rows: ["....W....", "...WCW...", "...ACA...", "..AACAA..", "AAAAAAAAA", "AAAABAAAA", ".A..A..A.", "....A....", "........."] },
+    drag: 0.45, turn: 1.15, range: 1.2, boons: { barrel: 1, bounty: 1 }, rows: ["....W....", "...WCW...", "...ACA...", "..AACAA..", "AAAAAAAAA", "AAAABAAAA", ".A..A..A.", "....A....", "........."] },
   { id: "hull_wisp", name: "WISP", cost: 10000, cls: "LIGHT", lines: ["EXTREMELY AGILE"],
-    r: 3, speed: 1.1, range: 0.75, boons: { gyro: 2, brake:1, novac: 1 }, rows: [".........", ".........", "....W....", "...WCW...", "...ACA...", "..AAAAA..", "..A.B.A..", ".........", "........."] },
+    r: 2.75, speed: 1.2, range: 0.55, boons: { barrel: 1, rapid: 2, chain: 1, gyro: 2, brake: 1, novac: 1 }, rows: [".........", ".........", "....W....", "...WCW...", "...ACA...", "..AAAAA..", "..A.B.A..", ".........", "........."] },
   { id: "hull_bulwark", name: "BULWARK", cost: 6000, cls: "HEAVY", lines: ["SHIELD, PIERCES", "CHAIN BREAK"],
-    guard: true, pierce: true, speed: 0.85, boons: { chain: 1 }, rows: ["...WWW...", "..WCCCW..", "..ACCCA..", ".AAAAAAA.", "AAAAAAAAA", "AABAAABAA", "AA.AAA.AA", "A..B.B..A", "........."] },
+    guard: true, pierce: true, orbit: 2, speed: 0.95, boons: { chain: 1 }, rows: ["...WWW...", "..WCCCW..", "..ACCCA..", ".AAAAAAA.", "AAAAAAAAA", "AABAAABAA", "AA.AAA.AA", "A..B.B..A", "........."] },
   { id: "hull_hauler", name: "HAULER", cost: 7500, cls: "HEAVY", lines: ["SHIELD, PIERCES", "GEMS +100, LUCK"],
-    guard: true, pierce: true, speed: 0.85, gem: 100, gemLife: 4, boons: { gemluck: 2 }, rows: ["....W....", "...WCW...", "..AACAA..", ".AAAAAAA.", ".ABABABA.", ".AAAAAAA.", ".AA...AA.", ".B.....B.", "........."] },
+    guard: true, pierce: true, orbit: 2, speed: 0.85, gem: 100, gemLife: 4, boons: { gemluck: 2 }, rows: ["....W....", "...WCW...", "..AACAA..", ".AAAAAAA.", ".ABABABA.", ".AAAAAAA.", ".AA...AA.", ".B.....B.", "........."] },
 ];
 const SHIP_IDS = SHIPS.map(h => h.id);
 const shipOwned = id => id === SHIPS[0].id || (SHIP_IDS.includes(id) && typeof prShop !== "undefined" && !!prShop && prShop.own.includes(id));
@@ -763,11 +763,11 @@ const PROG = {
   ach: { first: "salvage", max: "fullsalvage" },
   tracks: [
     { id: "life",  name: "SPARE HULL",    desc: "A PERMANENT 3RD SPARE SHIP",  max: 1, life: true, icon: "heart" },
-    { id: "coil",  name: "HOT COILS",     desc: "-2% TIME BETWEEN SHOTS",      max: 5, icon: "gap" },
-    { id: "thrust",name: "THRUSTERS",     desc: "+6% THRUST AND TOP SPEED",    max: 5, icon: "speed" },
+    { id: "coil",  name: "HOT COILS",     desc: "-2% TIME BETWEEN SHOTS",      max: 10, icon: "gap" },
+    { id: "thrust",name: "THRUSTERS",     desc: "+6% THRUST AND TOP SPEED",    max: 6, icon: "speed" },
     { id: "core",  name: "NOVA CORE",     desc: "NOVA, RAIN: 3 FEWER BREAKS",      max: 5, icon: "nova" },
     { id: "batt",  name: "FIELD BATTERY", desc: "FIELDS: RECHARGE -1 S",        max: 5, icon: "shield" },
-    { id: "bay",   name: "ORBITER BAY",   desc: "ORBITERS +4% FIRE. 5: START", max: 5, icon: "orbit" },
+    { id: "bay",   name: "ORBITER BAY",   desc: "ORBITERS +4% FIRE. 5: START", max: 8, icon: "orbit" },
   ],
   charms: [
     { id: "magnet", name: "GEM MAGNET",   cost: 300,  icon: "gem",    desc: "GEMS DRIFT TO YOU AND LAST 10 SECONDS" },
@@ -786,9 +786,9 @@ const PROG = {
           { id: "anchor", name: "SLOW FIELD", icon: "anchor", desc: "EVERY METEOR SLOWS DOWN FOR 4 SECONDS" }],
   boons: [],                                   // no boon cards in a run: the ships carry them (SHIPS)
   shipBoons: [
-    { id: "rapid",  name: "RAPID COIL",   lines: ["FIRE 5%", "FASTER"],            max: 2, rar: 0, icon: "gap" },
-    { id: "barrel", name: "EXTRA BARREL", lines: ["+1 SHOT", "ON SCREEN"],         max: 2, rar: 0, icon: "plus" },
-    { id: "novac",  name: "NOVA CHARGE",  lines: ["NOVA OR RAIN: +1", "CHARGE, HOLD 1 MORE"], max: 1, rar: 1, icon: "nova", take: () => { s1Charges = Math.min(s1Max(), s1Charges + 1); }, ok: () => slotCharged() },
+    { id: "rapid",  name: "RAPID COIL",   lines: ["FIRE 5%", "FASTER"],            max: 3, rar: 0, icon: "gap" },
+    { id: "barrel", name: "EXTRA BARREL", lines: ["+1 SHOT", "ON SCREEN"],         max: 3, rar: 0, icon: "plus" },
+    { id: "novac",  name: "NOVA CHARGE",  lines: ["NOVA OR RAIN: +1", "CHARGE, HOLD 1 MORE"], max: 2, rar: 1, icon: "nova", take: () => { s1Charges = Math.min(s1Max(), s1Charges + 1); }, ok: () => slotCharged() },
     { id: "orbiter",name: "ORBITER",      lines: ["+1 ORBITER", "NOW"],            max: 3, rar: 0, icon: "orbit", take: () => addOrbiter(), ok: () => orbiters.length < MAX_ORBITERS },
     { id: "gyro",   name: "GYRO",         lines: ["TURN 15%", "FASTER"],           max: 2, rar: 0, icon: "orbit" },
     { id: "brake",  name: "AIR BRAKE",    lines: ["COAST TO A STOP", "30% SOONER"], max: 2, rar: 0, icon: "anchor" },
