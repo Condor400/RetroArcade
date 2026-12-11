@@ -19,7 +19,7 @@
     -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
   }
   body { display: flex; align-items: center; justify-content: center; }
-  canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
+  canvas { display: block; image-rendering: pixelated; }
 </style>
 </head>
 <body>
@@ -134,7 +134,7 @@ const FLITTER_GAP = [6, 12];                  // seconds before each flock
 const NOVA_BREAKS = 40;                       // breaks that charge one use
 const SLOT1_MAX = 2, SLOT1_START = 0;         // charges you can hold / start with
 const NOVA_RADIUS = 128, NOVA_SECS = 2.0;     // the ring grows to this radius in this time
-const STORM_SHOTS = 12, STORM_SPEED = 185;    // Shard Rain: seeking shots and their speed
+const STORM_SHOTS = 8, STORM_SPEED = 230;    // Shard Rain: seeking shots and their speed
 // Bump Field and Slow Field (rank 12) recharge over time
 const BUMPER_SECS = 6, BUMPER_RECHARGE = 25;  // meteors that touch the field bounce off and break
 const ANCHOR_SECS = 4, ANCHOR_RECHARGE = 30, ANCHOR_SLOW = 0.3;   // every meteor slows to 30%
@@ -2018,34 +2018,129 @@ function chargeSlot1(n) {
   }
   if (s1Charges >= s1Max()) s1Kills = 0;
 }
-// Nova Ring: a ring grows from the ship and breaks every piece it touches one size down
+
+
+// Nova Ring: an expanding energy shockwave that breaks rocks one size down
+// and destroys or clears everything caught in its expanding front.
+
 function useNova() {
   if (!canAct() || s1Charges <= 0 || nova || seekers.length) return;
-  s1Charges--; novaId++;
-  nova = { id: novaId, x: ship.x, y: ship.y, t: 0, n: 0 };
-  sfx.nova(); statPower("nova ring");
+
+  s1Charges--;
+  novaId++;
+
+  nova = {
+    id: novaId,
+    x: ship.x,
+    y: ship.y,
+    t: 0,
+    n: 0,
+    r: 0,
+    hit: new Set()
+  };
+
+  sfx.nova();
+  statPower("nova ring");
 }
+
 function updateNova(dt) {
   if (!nova) return;
+
   nova.t += dt;
+
+  const prevR = nova.r;
   const R = NOVA_RADIUS * Math.min(1, nova.t / NOVA_SECS);
-  const hit = rocks.filter(k => k.nv !== nova.id && wdist(nova.x, nova.y, k.x, k.y) < R + ROCK_SIZES[k.size] / 2);
-  for (const k of hit) {
+
+  // Swept shockwave collision: catches objects crossed between frames.
+  const touches = (o, x, y, size = 0) => {
+    if (nova.hit.has(o)) return false;
+
+    const d = wdist(nova.x, nova.y, x, y);
+
+    return d + size >= prevR && d - size <= R;
+  };
+
+  // ---------- rocks ----------
+  for (const k of rocks.slice()) {
+    if (!touches(k, k.x, k.y, ROCK_SIZES[k.size] / 2)) continue;
+
     const i = rocks.indexOf(k);
     if (i < 0) continue;
-    const dx = wdx(k.x - nova.x), dy = wdy(k.y - nova.y), d = Math.hypot(dx, dy) || 1;
-    scoreBreak(i, dx / d * 400, dy / d * 400, "nova"); nova.n++;
+
+    nova.hit.add(k);
+    k.nv = nova.id;
+
+    const dx = wdx(k.x - nova.x);
+    const dy = wdy(k.y - nova.y);
+    const d = Math.hypot(dx, dy) || 1;
+
+    scoreBreak(i, dx / d * 400, dy / d * 400, "nova");
+    nova.n++;
   }
+
   if (nova.n >= NOVA_ACH) unlock("nova");
-  for (const f of flitters) if (!f.dead && wdist(nova.x, nova.y, f.x, f.y) < R + 2) killFlitter(f, true);
-  for (const e of raiders.slice()) if (raiderSafe(e) && wdist(nova.x, nova.y, e.x, e.y) < R + enemyRadius(e)) killEnemy(e, true);
-  for (const c of comets) if (cometOn(c) && wdist(nova.x, nova.y, c.x, c.y) < R + 4) killComet(c, true);
-  for (const m of mines) if (m.t < MINE_LIFE && wdist(nova.x, nova.y, m.x, m.y) < R + 2) killMine(m, true);
-  if (boss && boss.nv !== nova.id && wdist(nova.x, nova.y, boss.x, boss.y) < R + BOSS_H) { boss.nv = nova.id; hitBoss(BOSS_NOVA, boss.x, boss.y); }
-  for (const s of eshots) if (wdist(nova.x, nova.y, s.x, s.y) < R) s.life = 0;
+
+  // ---------- flitters ----------
+  for (const f of flitters) {
+    if (f.dead || !touches(f, f.x, f.y, 2)) continue;
+
+    nova.hit.add(f);
+    killFlitter(f, true);
+  }
+
+  // ---------- raiders ----------
+  for (const e of raiders.slice()) {
+    if (!raiderSafe(e)) continue;
+    if (!touches(e, e.x, e.y, enemyRadius(e))) continue;
+
+    nova.hit.add(e);
+    killEnemy(e, true);
+  }
+
+  // ---------- comets ----------
+  for (const c of comets) {
+    if (!cometOn(c) || !touches(c, c.x, c.y, 4)) continue;
+
+    nova.hit.add(c);
+    killComet(c, true);
+  }
+
+  // ---------- mines ----------
+  for (const m of mines) {
+    if (m.t >= MINE_LIFE || !touches(m, m.x, m.y, 2)) continue;
+
+    nova.hit.add(m);
+    killMine(m, true);
+  }
+
+  // ---------- boss ----------
+  if (boss && boss.nv !== nova.id &&
+      touches(boss, boss.x, boss.y, BOSS_H)) {
+
+    nova.hit.add(boss);
+    boss.nv = nova.id;
+
+    hitBoss(BOSS_NOVA, boss.x, boss.y);
+  }
+
+  // ---------- enemy shots ----------
+  for (const s of eshots) {
+    if (s.life <= 0 || !touches(s, s.x, s.y)) continue;
+
+    nova.hit.add(s);
+    s.life = 0;
+  }
+
+  // Store current ring radius for the next collision sweep.
+  nova.r = R;
+
+  // ---------- cleanup ----------
   if (nova.t >= NOVA_SECS + 0.2) nova = null;
 }
+
+
 // Shard Rain (slot 1 from Hauler Rank 8): seeking shots fly at the nearest pieces
+
 function useStorm() {
   if (!canAct() || s1Charges <= 0 || nova || seekers.length) return;
   s1Charges--; statPower("shard rain");
