@@ -44,15 +44,15 @@ let FW = W, FH = H;
 const TOP = CELL;                            // play area starts under the HUD row
 let PH = FH - TOP;                           // play area height
 let OX = 0, OY = 0;
-const PIXEL_CSS = 1.15;                      // largest size of one game pixel in css px: about a phone's (iPhone Duo outer screen); bigger screens get a bigger field
+const PIXEL_CSS = 2;                      // largest size of one game pixel in css px: about a phone's (iPhone Duo outer screen); bigger screens get a bigger field
 const GAME_ID = "meteor-mayhem";
 const SCORE_KEY = "arcade." + GAME_ID + ".scores";
 
 // ship
 const TURN_SPEED = 4.6;          // radians per second (keyboard)
-const STICK_TURN_SPEED = 9;      // radians per second when steering by touch
-const THRUST = 105;              // px/s² at full thrust
-const MAX_SPEED = 135;           // px/s
+const STICK_TURN_SPEED = 6;      // radians per second when steering by touch
+const THRUST = 115;              // px/s² at full thrust
+const MAX_SPEED = 120;           // px/s
 const DRAG = 0.55;               // velocity lost per second (fraction, smooth)
 const SHIP_R = 4;                // hit radius
 const INVULN_TIME = 2.2;         // seconds of blinking safety after respawn
@@ -131,10 +131,10 @@ const FLITTER_SPEED = 20;                     // px/s, +1 per wave (up to +25)
 const FLITTER_POINTS = 60;
 const FLITTER_GAP = [6, 12];                  // seconds before each flock
 // the ability slot holds ONE ability, picked in the shop. Nova Ring and Shard Rain (rank 8) are charged by meteor breaks
-const NOVA_BREAKS = 35;                       // breaks that charge one use
-const SLOT1_MAX = 3, SLOT1_START = 0;         // charges you can hold / start with
+const NOVA_BREAKS = 40;                       // breaks that charge one use
+const SLOT1_MAX = 2, SLOT1_START = 0;         // charges you can hold / start with
 const NOVA_RADIUS = 128, NOVA_SECS = 2.0;     // the ring grows to this radius in this time
-const STORM_SHOTS = 14, STORM_SPEED = 220;    // Shard Rain: seeking shots and their speed
+const STORM_SHOTS = 12, STORM_SPEED = 185;    // Shard Rain: seeking shots and their speed
 // Bump Field and Slow Field (rank 12) recharge over time
 const BUMPER_SECS = 6, BUMPER_RECHARGE = 25;  // meteors that touch the field bounce off and break
 const ANCHOR_SECS = 4, ANCHOR_RECHARGE = 30, ANCHOR_SLOW = 0.3;   // every meteor slows to 30%
@@ -142,12 +142,12 @@ const ANCHOR_SECS = 4, ANCHOR_RECHARGE = 30, ANCHOR_SLOW = 0.3;   // every meteo
 const RANK_MAX = 3;
 const RANK_SHOT_MAX = [SHOT_MAX, 5, 6, 6];    // shots (volleys) on screen at rank 0-3
 const RANK_FIRE_GAP = [FIRE_GAP, FIRE_GAP, 0.15, 0.14];   // seconds between shots at rank 0-3
-const PIERCE_RANK = 3;                        // from rank 3 your shots go through small meteors
+const PIERCE_RANK = 2;                        // from rank 3 your shots go through small meteors
 // (Connor, 2026-12-08: no range upgrades and no twin shots; shot range is always SHOT_LIFE)
 // orbiters: drones that circle your ship, fire at nearby pieces and take one hit for you
 const MAX_ORBITERS = 3;                       // one is earned on every 2nd clean wave in a row
-const ORBIT_R = 7, ORBIT_SPIN = 3.0;         // circle radius (px) and turn speed (rad/s)
-const ORBITER_GAP = 0.75, ORBITER_RANGE = 140;  // seconds between shots, reach in px
+const ORBIT_R = 9, ORBIT_SPIN = 1.6;         // circle radius (px) and turn speed (rad/s)
+const ORBITER_GAP = 0.75, ORBITER_RANGE = 110;  // seconds between shots, reach in px
 const SLIDE_SECS = 1, SLIDE_COUNT = 6;        // "Rock Slide" achievement: pieces broken this fast
 const NOVA_ACH = 10;                          // "Nova Burst": pieces broken by one Nova Ring
 
@@ -275,17 +275,17 @@ const SHIPS = [
   // Ship classes (Connor 2026-12-09): the in-game boons now live on the ships.
   // LIGHT: agile, short range. BALANCED: long range. HEAVY: slower, shield (armor), normal range,
   // shots break through small meteors. boons: {id: level} as the old boon cards gave them.
-  { id: "hull_arrow", name: "VANGUARD", cost: 0, cls: "GUARDIAN", lines: ["DEFENDER OF THE GALAXY"],
-    guard: true, pierce: true, r: 3.85, speed: 1.1, range: 1.4, turn: 1.1, orbit: 2, boons: { orbiter: 1, wind: 1, novac: 2, barrel: 2, rapid: 2, chain: 1, bounty: 1 }, rows: SPR.ship.rows },
-  { id: "hull_dart", name: "DART", cost: 8000, cls: "LIGHT", lines: ["FAST, RAPID FIRE", "SHORT RANGE"],
-    pierce: true, orbit: 1, speed: 1.4, turn: 1.1, range: 1.1, boons: { gyro: 1, rapid: 2 }, rows: ["....W....", "....W....", "...WCW...", "...ACA...", "..AACAA..", "..AAAAA..", ".AA.A.AA.", "AA..B..AA", "A.......A"] },
-  { id: "hull_glider", name: "GLIDER", cost: 8000, cls: "BALANCED", lines: ["+1 SHOT, COASTS", "RAIDERS X1.5"],
+  { id: "hull_arrow", name: "VANGUARD", cost: 0, cls: "DEFENDER", lines: ["INTERGALACTIC GUARDIAN"],
+    guard: true, pierce: true, r: 3.85, drag: 0.65, speed: 1.1, range: 1.4, turn: 1.1, orbit: 2, boons: { orbiter: 1, wind: 1, novac: 1, barrel: 1, rapid: 1, chain: 1, bounty: 1 }, rows: SPR.ship.rows },
+  { id: "hull_dart", name: "DART", cost: 8000, cls: "PROTOTYPE", lines: ["EXTREMELY FAST"],
+    pierce: true, orbit: 1, speed: 1.8, turn: 1.1, range: 1.2, boons: { gyro: 1, rapid: 2 }, rows: ["....W....", "....W....", "...WCW...", "...ACA...", "..AACAA..", "..AAAAA..", ".AA.A.AA.", "AA..B..AA", "A.......A"] },
+  { id: "hull_glider", name: "PHANTOM-V", cost: 8000, cls: "PROTOTYPE", lines: ["LIGHTWEIGHT GLIDER"],
     drag: 0.45, turn: 1.15, range: 1.2, boons: { barrel: 1, bounty: 1 }, rows: ["....W....", "...WCW...", "...ACA...", "..AACAA..", "AAAAAAAAA", "AAAABAAAA", ".A..A..A.", "....A....", "........."] },
-  { id: "hull_wisp", name: "WISP", cost: 10000, cls: "LIGHT", lines: ["EXTREMELY AGILE"],
+  { id: "hull_wisp", name: "SPARKY-00", cost: 10000, cls: "PROTOTYPE", lines: ["EXTREMELY AGILE"],
     r: 2.75, speed: 1.2, range: 0.55, boons: { barrel: 1, rapid: 2, chain: 1, gyro: 2, brake: 1, novac: 1 }, rows: [".........", ".........", "....W....", "...WCW...", "...ACA...", "..AAAAA..", "..A.B.A..", ".........", "........."] },
-  { id: "hull_bulwark", name: "BULWARK", cost: 6000, cls: "HEAVY", lines: ["SHIELD, PIERCES", "CHAIN BREAK"],
+  { id: "hull_bulwark", name: "TITAN-V", cost: 6000, cls: "PROTOTYPE", lines: ["TANK"],
     guard: true, pierce: true, orbit: 2, speed: 0.95, boons: { chain: 1 }, rows: ["...WWW...", "..WCCCW..", "..ACCCA..", ".AAAAAAA.", "AAAAAAAAA", "AABAAABAA", "AA.AAA.AA", "A..B.B..A", "........."] },
-  { id: "hull_hauler", name: "HAULER", cost: 7500, cls: "HEAVY", lines: ["SHIELD, PIERCES", "GEMS +100, LUCK"],
+  { id: "hull_hauler", name: "HAULER", cost: 7500, cls: "PROTOTYPE", lines: ["GEM HAULER"],
     guard: true, pierce: true, orbit: 2, speed: 0.85, gem: 100, gemLife: 4, boons: { gemluck: 2 }, rows: ["....W....", "...WCW...", "..AACAA..", ".AAAAAAA.", ".ABABABA.", ".AAAAAAA.", ".AA...AA.", ".B.....B.", "........."] },
 ];
 const SHIP_IDS = SHIPS.map(h => h.id);
