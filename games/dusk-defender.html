@@ -20,9 +20,24 @@
   }
   body { display: flex; align-items: center; justify-content: center; }
   canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
+
+  #fpsCounter {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 999999;
+  padding: 5px 9px;
+  color: #00ff88;
+  background: rgba(0,0,0,0.75);
+  font: bold 13px monospace;
+  pointer-events: none;
+  border-radius: 5px;
+}
+
 </style>
 </head>
 <body>
+<div id="fpsCounter">FPS: --</div>
 <canvas id="c"></canvas>
 <script>
 "use strict";
@@ -3794,6 +3809,33 @@ mnu.save = menuReadSave();
 if (mnu.save) menuOpen("resume");
 requestAnimationFrame(menuFrameLoop);
 // ==== end of shared/menu.js ====
+</script>
+<script>(() => {
+  const counter = document.getElementById("fpsCounter");
+
+  let frames = 0;
+  let lastTime = performance.now();
+  let fps = 0;
+
+  function updateFPS(now) {
+    frames++;
+
+    const elapsed = now - lastTime;
+
+    if (elapsed >= 1000) {
+      fps = Math.round(frames * 1000 / elapsed);
+
+      counter.textContent = `FPS: ${fps}`;
+
+      frames = 0;
+      lastTime = now;
+    }
+
+    requestAnimationFrame(updateFPS);
+  }
+
+  requestAnimationFrame(updateFPS);
+})();
 </script>
 </body>
 </html>
