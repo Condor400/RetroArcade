@@ -36,8 +36,8 @@ function renderFilmstrip(){
  const c=document.createElement("canvas");c.width=d.fw;c.height=d.fh;const g=c.getContext("2d");g.imageSmoothingEnabled=false;g.drawImage(source,(i%cols)*d.fw,Math.floor(i/cols)*d.fh,d.fw,d.fh,0,0,d.fw,d.fh);
  item.append(c);item.addEventListener("click",()=>selectFrame(i));strip.append(item);}updateFilmstripSelection();
 }
-function updateFilmstripSelection(){for(const item of $("filmstrip").children){const selected=Number(item.dataset.frame)===frameIndex;item.classList.toggle("sel",selected);if(selected)item.scrollIntoView({block:"nearest",inline:"nearest"});}}
-function updateAssetSelect(){const select=$("assetSelect"),previous=select.value;select.innerHTML="";if(!assets.length){select.add(new Option("No assets loaded",""));select.disabled=true;return;}select.disabled=false;for(const a of assets)select.add(new Option(a.name,String(a.id)));select.value=assets.some(a=>String(a.id)===previous)?previous:String(activeAssetId);}
+function updateFilmstripSelection(){for(const item of $("filmstrip").children){const selected=Number(item.dataset.frame)===frameIndex;item.classList.toggle("sel",selected);}}
+function updateAssetSelect(){const select=$("assetSelect"),previous=select.value;select.innerHTML="";if(!assets.length){select.add(new Option("No assets loaded",""));select.disabled=true;return;}select.disabled=false;for(const a of assets)select.add(new Option(a.name,String(a.id)));select.value=String(activeAssetId);}
 function stopPlayback(){playing=false;cancelAnimationFrame(raf);frameAccumulator=0;measuredFps=0;fpsFrames=0;fpsWindowStart=0;$("play").textContent="PLAY";}
 function activateAsset(id){const a=assets.find(item=>item.id===Number(id));if(!a)return;stopPlayback();activeAssetId=a.id;source=a.image;sourceName=a.name;frameIndex=0;
  $("assetName").value=a.name.replace(/\.[^.]+$/,"");$("cols").value=1;$("rows").value=1;$("fw").value=source.naturalWidth;$("fh").value=source.naturalHeight;$("zoom").value=4;$("rotation").value=0;$("flipX").checked=false;$("flipY").checked=false;
@@ -48,7 +48,7 @@ stage.addEventListener("dragover",e=>{e.preventDefault();$("drop").classList.add
 $("drop").addEventListener("dragover",e=>{e.preventDefault();$("drop").classList.add("drag")});$("drop").addEventListener("dragleave",()=>$("drop").classList.remove("drag"));$("drop").addEventListener("drop",e=>{e.preventDefault();$("drop").classList.remove("drag");if(e.dataTransfer.files[0])loadImage(e.dataTransfer.files[0])});
 function updateSheet(){if(!source)return;const c=num("cols"),r=num("rows");$("fw").value=Math.floor(source.width/c);$("fh").value=Math.floor(source.height/r);frameIndex=0;renderFilmstrip();render()}
 $("cols").onchange=updateSheet;$("rows").onchange=updateSheet;
-["fw","fh","frame","zoom","rotation","flipX","flipY","bgColor","transparent","pixelGrid"].forEach(id=>$(id).addEventListener("input",()=>{if(id==="frame")frameIndex=Number($("frame").value);render()}));
+["fw","fh","frame","zoom","rotation","flipX","flipY","bgColor","transparent","pixelGrid"].forEach(id=>$(id).addEventListener("input",()=>{if(id==="frame"){frameIndex=Number($("frame").value);renderPreview();updateStats();updateFilmstripSelection();return;}if(id==="fw"||id==="fh")renderFilmstrip();render()}));
 $("bgBtn").onclick=()=>{$("transparent").checked=true;render();$("bgBtn").classList.add("active")};$("gridBtn").onclick=()=>{$("pixelGrid").checked=!$("pixelGrid").checked;render();$("gridBtn").classList.toggle("active",$("pixelGrid").checked)};
 $("fitBtn").onclick=()=>{if(!source)return;const d=dims();$("zoom").value=Math.max(1,Math.min(20,Math.floor(Math.min((stage.clientWidth-40)/d.fw,(stage.clientHeight-50)/d.fh))));render()};
 $("reset").onclick=()=>{if(!source)return;$("zoom").value=4;$("rotation").value=0;$("flipX").checked=false;$("flipY").checked=false;$("bgColor").value="#101827";$("transparent").checked=true;$("pixelGrid").checked=false;render()};
