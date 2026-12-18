@@ -173,6 +173,97 @@ function buildWidget(data, status) {
   const plays = Number(st.plays) || scores.length;
   const secs = Number(st.secs) || 0;
 
+  // Compact, family-specific layouts prevent iPhone widgets from clipping.
+  if (medium) {
+    w.setPadding(8, 11, 8, 11);
+    w.spacing = 3;
+    const h = w.addStack(); h.centerAlignContent();
+    addText(h, "✦  N O V A", 10, C.cyan, Font.boldSystemFont(10));
+    h.addSpacer();
+    addText(h, status + " / MEDIUM / R4", 6, status === "LIVE" ? C.green : C.gold, Font.boldSystemFont(6));
+
+    spacer(w, 3);
+    const p = panel(w, 7);
+    const ph = p.addStack(); ph.centerAlignContent();
+    const who = ph.addStack(); who.layoutVertically();
+    addText(who, name, 11, C.white, Font.boldSystemFont(11));
+    addText(who, "PILOT PROFILE", 6, C.cyan, Font.semiboldSystemFont(6));
+    ph.addSpacer();
+    addText(ph, "PERSONAL BEST", 6, C.muted, Font.boldSystemFont(6));
+    spacer(p, 1);
+    addText(p, fmt(best), 25, C.white, Font.boldSystemFont(25));
+
+    spacer(w, 4);
+    const m = w.addStack();
+    const vals = [["RUNS",fmt(plays)],["KILLS",fmt(kills)],["WAVES",fmt(waves)]];
+    for (let i=0;i<vals.length;i++) {
+      if (i) m.addSpacer();
+      const c = m.addStack(); c.layoutVertically();
+      addLabel(c, vals[i][0]);
+      addText(c, vals[i][1], 13, i===0 ? C.cyan : C.white, Font.boldSystemFont(13));
+    }
+    w.addSpacer();
+    addText(w, "ARCADE BOARD • " + (status === "LIVE" ? "LIVE DATA" : "CACHED DATA"), 6, C.muted, Font.semiboldSystemFont(6));
+    w.refreshAfterDate = new Date(Date.now() + REFRESH_MINUTES * 60000);
+    return w;
+  }
+
+  if (FAMILY === "large") {
+    w.setPadding(10, 12, 9, 12);
+    w.spacing = 4;
+    const h = w.addStack(); h.centerAlignContent();
+    addText(h, "✦  N O V A", 11, C.cyan, Font.boldSystemFont(11));
+    h.addSpacer();
+    addText(h, status + " / LARGE / R4", 7, status === "LIVE" ? C.green : C.gold, Font.boldSystemFont(7));
+
+    spacer(w, 3);
+    const identity = panel(w, 7);
+    const ir = identity.addStack(); ir.centerAlignContent();
+    const avatar = ir.addStack(); avatar.size = new Size(34,34);
+    avatar.backgroundColor = color(C.panel2); avatar.cornerRadius = 8; avatar.centerAlignContent();
+    const glyph = avatar.addText("◈"); glyph.font = Font.boldSystemFont(19); glyph.textColor = color(C.cyan);
+    const who = ir.addStack(); who.layoutVertically(); who.addSpacer(1);
+    addText(who, name, 14, C.white, Font.boldSystemFont(14));
+    addText(who, "NOVA PILOT PROFILE", 6, C.cyan, Font.semiboldSystemFont(6));
+    ir.addSpacer();
+    if (relic) addText(ir, "★", 14, C.gold, Font.boldSystemFont(14));
+
+    spacer(w, 3);
+    const score = panel(w, 7);
+    const sh = score.addStack(); addLabel(sh, "PERSONAL BEST"); sh.addSpacer();
+    addText(sh, rank ? "WORLD #" + rank : "WORLD RANK", 7, C.gold, Font.boldSystemFont(7));
+    addText(score, fmt(best), 27, C.white, Font.boldSystemFont(27));
+
+    spacer(w, 3);
+    const metrics = w.addStack();
+    const vals = [["RUNS",fmt(plays)],["KILLS",fmt(kills)],["WAVES",fmt(waves)],["TIME",duration(secs)]];
+    for (let i=0;i<vals.length;i++) {
+      if (i) metrics.addSpacer();
+      const c = metrics.addStack(); c.layoutVertically();
+      addLabel(c, vals[i][0]);
+      addText(c, vals[i][1], 12, i===0 ? C.cyan : C.white, Font.boldSystemFont(12));
+    }
+
+    spacer(w, 3);
+    const board = panel(w, 7);
+    const bh = board.addStack(); addText(bh, "WORLD SCOREBOARD", 7, C.cyan, Font.boldSystemFont(7));
+    bh.addSpacer(); addText(bh, "TOP 3", 6, C.muted, Font.semiboldSystemFont(6));
+    spacer(board, 3);
+    const rows = top.slice(0,3);
+    if (!rows.length) addText(board, "NO SCORES POSTED YET", 7, C.muted);
+    for (let i=0;i<rows.length;i++) {
+      const r=rows[i], line=board.addStack(); line.centerAlignContent();
+      addText(line, String(i+1).padStart(2,"0"), 7, i===0 ? C.gold : C.muted, Font.boldSystemFont(7));
+      line.addSpacer(6);
+      const nm=line.addText(r.n || "???"); nm.font=Font.semiboldSystemFont(7); nm.textColor=color(r.n===name ? C.cyan : C.white); nm.lineLimit=1;
+      line.addSpacer(); addText(line, fmt(r.s), 7, C.blue, Font.mediumSystemFont(7));
+    }
+    w.addSpacer();
+    addText(w, "ACHIEVEMENTS " + unlocks + (relic ? "  ★ RELIC" : "") + " • " + (status==="LIVE" ? "LIVE" : "CACHED"), 6, C.muted, Font.semiboldSystemFont(6));
+    w.refreshAfterDate = new Date(Date.now() + REFRESH_MINUTES * 60000);
+    return w;
+  }
+
   // Header
   const head = w.addStack();
   head.centerAlignContent();
