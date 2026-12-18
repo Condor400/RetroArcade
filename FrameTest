@@ -1,0 +1,27 @@
+<div id="fps" style="
+  position:fixed;
+  top:20px;
+  left:20px;
+  font: bold 30px monospace;
+"></div>
+
+<script>
+let frames = 0;
+let start = performance.now();
+
+function loop(now) {
+  frames++;
+
+  if (now - start >= 2000) {
+    document.getElementById("fps").textContent =
+      Math.round(frames * 1000 / (now - start)) + " FPS";
+
+    frames = 0;
+    start = now;
+  }
+
+  requestAnimationFrame(loop);
+}
+
+requestAnimationFrame(loop);
+</script>
