@@ -192,9 +192,7 @@ function buildWidget(data, status) {
   avatar.backgroundColor = color(C.panel2);
   avatar.cornerRadius = 9;
   avatar.centerAlignContent();
-  avatar.addText("◈").font = Font.boldSystemFont(21);
-  avatar.addSpacer(0);
-  avatar.addText("");
+  const glyph = avatar.addText("◈"); glyph.font = Font.boldSystemFont(21); glyph.textColor = color(C.cyan);
   const idtext = idrow.addStack();
   idtext.layoutVertically();
   idtext.addSpacer(1);
@@ -224,7 +222,6 @@ function buildWidget(data, status) {
   } else {
     spacer(w, 2);
     const metrics = w.addStack();
-    metrics.addArrangedSubview; // harmless Scriptable compatibility no-op
     const m1 = metrics.addStack(); m1.layoutVertically();
     addLabel(m1, "RUNS"); addText(m1, fmt(plays), 16, C.cyan, Font.boldSystemFont(16));
     metrics.addSpacer();
@@ -301,8 +298,8 @@ if (!config.runsInWidget) {
   const choice = await menu.presentAlert();
   if (choice === (hasAuth() ? 1 : 0)) {
     const ok = await linkProfile();
-    if (!ok) { Script.complete(); return; }
-  } else if (choice < 0) { Script.complete(); return; }
+    if (!ok) status = "OFFLINE";
+  } else if (choice < 0) { status = "OFFLINE"; }
 }
 if (hasAuth()) {
   try { data = await loadData(); status = "LIVE"; }
