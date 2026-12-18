@@ -1,7 +1,8 @@
 "use strict";
 
 export function initSpriteWorkshop(){
-const $=id=>document.getElementById(id), view=$("view"), ctx=view.getContext("2d",{alpha:true}), stage=$("canvaswrap");
+const $=id=>document.getElementById(id), view=$("view"), stage=$("canvaswrap");
+let ctx=null;
 let source=null, sourceName="", frameIndex=0, playing=false, lastTick=0, raf=0, zoom=4, showGrid=false, checker=true;
 const assets=[];let activeAssetId=null,nextAssetId=1;
 let measuredFps=0,fpsFrames=0,fpsWindowStart=0,frameAccumulator=0;
@@ -15,6 +16,9 @@ function checkerBg(){stage.style.backgroundImage=checker?"linear-gradient(45deg,
 function render(){checker=$("transparent").checked;showGrid=$("pixelGrid").checked;checkerBg();renderPreview();updateStats();}
 function renderPreview(){
  if(!source){view.hidden=true;$("empty").hidden=false;return;}$("empty").hidden=true;view.hidden=false;
+ // Create the 2D context only after the canvas is visible. This avoids hidden-canvas initialization quirks in mobile Safari.
+ if(!ctx)ctx=view.getContext("2d",{alpha:true});
+ if(!ctx)return;
  const d=dims(),f=currentFrame(),z=Number($("zoom").value),rot=Number($("rotation").value)*Math.PI/180,swap=Math.abs(rot)>.01&&Math.abs(rot-Math.PI)>.01;
  const outW=swap?d.sh:d.sw,outH=swap?d.sw:d.sh,maxW=Math.max(80,stage.clientWidth-36),maxH=Math.max(80,stage.clientHeight-36);
  const scale=Math.max(1,Math.min(z,Math.floor(Math.min(maxW/outW,maxH/outH))||1));
