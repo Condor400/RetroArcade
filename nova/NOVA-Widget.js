@@ -165,6 +165,8 @@ function buildWidget(data, status) {
   const secs = Number(st.secs) || 0;
   const small = config.widgetFamily === "small";
   const medium = config.widgetFamily === "medium";
+  // iOS 27+: portrait extra-large family used by the iPhone Duo 2×3 layout.
+  const portraitExtraLarge = config.widgetFamily === "extraLargePortrait";
 
   // Header
   const head = w.addStack();
@@ -317,7 +319,9 @@ const widget = buildWidget(data, status);
 Script.setWidget(widget);
 if (!config.runsInWidget) {
   if (config.widgetFamily === "small") await widget.presentSmall();
+  else if (config.widgetFamily === "medium") await widget.presentMedium();
   else if (config.widgetFamily === "large") await widget.presentLarge();
-  else await widget.presentMedium();
+  else if (config.widgetFamily === "extraLargePortrait") await widget.presentExtraLargePortrait();
+  else await widget.presentExtraLarge();
 }
 Script.complete();
