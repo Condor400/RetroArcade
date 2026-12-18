@@ -9,6 +9,7 @@ const WORLD_KEY = "arcade." + GAME_ID + ".world";
 const OUTBOX_MAX = 20;
 let worldBest = loadWorldBest();
 let worldBusy = false;
+let worldAgain = false;
 
 function readPlayer() {
   try {
@@ -64,7 +65,8 @@ function queueForWorld(s, run) {
   } catch (e) {}
 }
 async function syncWorld() {
-  if (worldBusy || (typeof navigator !== "undefined" && navigator.onLine === false)) return;
+  if (worldBusy) { worldAgain = true; return; }
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return;
   worldBusy = true;
   try {
     const name = readPlayer();
@@ -98,6 +100,7 @@ async function syncWorld() {
     }
   } catch (e) {}
   worldBusy = false;
+  if (worldAgain) { worldAgain = false; syncWorld(); }
 }
 window.addEventListener("online", syncWorld);
 syncWorld();
