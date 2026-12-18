@@ -8,7 +8,7 @@ function makeRock(size, x, y, dirHint, iron) {
   const a = dirHint != null ? dirHint + rnd(-0.9, 0.9) : Math.random() * Math.PI * 2;
   const v = rnd(lo, hi2) * SEC().rockSpeed;          // SWIFT ROCKS heat (data/areas.js)
   return { size, x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, seed: (Math.random() * 6) | 0,
-    spin: rnd(0, SPIN_FRAMES), spinV: rnd(-6, 6) * (rockTier(size) + 1.5) * 0.6, nv: nova ? nova.id : 0,
+    spin: rnd(0, SPIN_FRAMES), spinV: rnd(-6, 6) * (rockTier(size) + 1.5) * 1.2, nv: nova ? nova.id : 0,
     iron: !!iron, hp: iron ? IRON_HP[size] : 1, flash: 0 };
 }
 const bigRocks = w => Math.min(MET.start + Math.floor((w - 1) / MET.growEvery), MET.max);
@@ -697,7 +697,7 @@ function updateComets(dt) {
   for (const c of comets) {
     if (c.warn > 0) { c.warn -= dt; continue; }
     c.trail.unshift([c.x, c.y]); if (c.trail.length > (c.ore ? 18 : 12)) c.trail.pop();
-    c.x += c.vx * dt; c.y += c.vy * dt; c.spin = (c.spin + dt * 20) % SPIN_FRAMES;
+    c.x += c.vx * dt; c.y += c.vy * dt; c.spin = (c.spin + dt * 40) % SPIN_FRAMES;
     if (c.ore && cometOn(c) && Math.random() < dt * 40)  // ore-rich: blue sparks shed from its surface
       particles.push({ x: c.x + rnd(-3, 3), y: c.y + rnd(-3, 3), vx: -c.vx * 0.15 + rnd(-25, 25), vy: -c.vy * 0.15 + rnd(-25, 25),
         life: rnd(0.2, 0.5), color: COMET_BLUE[(Math.random() * 4) | 0], tw: rnd(0, 9) });
