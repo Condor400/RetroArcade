@@ -279,7 +279,7 @@ function buildWidget(data, status) {
   live.backgroundColor = color(status === "LIVE" ? "#123A36" : "#3A2B1D");
   live.cornerRadius = 7;
   live.setPadding(4, 6, 4, 6);
-  addText(live, status + " / " + String(FAMILY || "APP") + " / R3", 7, status === "LIVE" ? C.green : C.gold, Font.boldSystemFont(7));
+  addText(live, status + " / " + String(FAMILY || "APP") + " / R4", 7, status === "LIVE" ? C.green : C.gold, Font.boldSystemFont(7));
 
   spacer(w, 4);
   const identity = panel(w, 9);
