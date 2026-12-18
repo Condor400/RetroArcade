@@ -10,6 +10,14 @@ const AUTH_KEY = "NOVA_WIDGET_KEY";
 const CACHE_NAME = "nova-widget-cache.json";
 const REFRESH_MINUTES = 15;
 
+// Scale the visual system to the selected Home Screen widget family.
+const FAMILY = config.widgetFamily;
+const small = FAMILY === "small";
+const medium = FAMILY === "medium";
+const portraitExtraLarge = FAMILY === "extraLargePortrait";
+const WIDGET_SCALE = small ? 0.88 : medium ? 0.96 : portraitExtraLarge ? 1.18 : 1.0;
+function ws(n) { return Math.round(n * WIDGET_SCALE * 10) / 10; }
+
 const C = {
   bg: "#07111F", panel: "#101F32", panel2: "#142941",
   cyan: "#55DFFF", blue: "#8CB8D9", white: "#F2F7FC",
@@ -29,24 +37,25 @@ function duration(sec) {
 }
 function addText(parent, value, size, hex, font) {
   const t = parent.addText(String(value));
-  t.font = font || Font.systemFont(size);
-  t.fontSize = size;
+  const actualSize = ws(size);
+  t.font = font || Font.systemFont(actualSize);
+  t.fontSize = actualSize;
   t.textColor = color(hex || C.white);
   t.lineLimit = 1;
   return t;
 }
 function addLabel(parent, value) {
-  const t = addText(parent, value, 8, C.muted, Font.semiboldSystemFont(8));
+  const t = addText(parent, value, 8, C.muted, Font.semiboldSystemFont(ws(8)));
   t.minimumScaleFactor = 0.75;
   return t;
 }
-function spacer(parent, n) { parent.addSpacer(n == null ? 5 : n); }
+function spacer(parent, n) { parent.addSpacer(n == null ? ws(5) : ws(n)); }
 function panel(parent, padding) {
   const s = parent.addStack();
   s.layoutVertically();
   s.backgroundColor = color(C.panel);
   s.cornerRadius = 12;
-  s.setPadding(padding || 10, 11, padding || 10, 11);
+  s.setPadding(ws(padding || 10), ws(11), ws(padding || 10), ws(11));
   return s;
 }
 function addMetric(parent, label, value, accent) {
@@ -143,8 +152,8 @@ function ownRank(board, name) {
 function buildWidget(data, status) {
   const w = new ListWidget();
   w.backgroundColor = color(C.bg);
-  w.setPadding(13, 13, 12, 13);
-  w.spacing = 7;
+  w.setPadding(ws(13), ws(13), ws(12), ws(13));
+  w.spacing = ws(7);
   w.url = "https://condor400.github.io/RetroArcade/nova/";
 
   const mine = data && data.mine || {};
@@ -163,10 +172,6 @@ function buildWidget(data, status) {
   const relic = (mine.relics || []).some(x => x.game === GAME);
   const plays = Number(st.plays) || scores.length;
   const secs = Number(st.secs) || 0;
-  const small = config.widgetFamily === "small";
-  const medium = config.widgetFamily === "medium";
-  // iOS 27+: portrait extra-large family used by the iPhone Duo 2×3 layout.
-  const portraitExtraLarge = config.widgetFamily === "extraLargePortrait";
 
   // Header
   const head = w.addStack();
@@ -190,7 +195,7 @@ function buildWidget(data, status) {
   const idrow = identity.addStack();
   idrow.centerAlignContent();
   const avatar = identity.addStack();
-  avatar.size = new Size(36, 36);
+  avatar.size = new Size(ws(portraitExtraLarge ? 44 : 36), ws(portraitExtraLarge ? 44 : 36));
   avatar.backgroundColor = color(C.panel2);
   avatar.cornerRadius = 9;
   avatar.centerAlignContent();
@@ -210,7 +215,8 @@ function buildWidget(data, status) {
   scoreHead.addSpacer();
   addText(scoreHead, rank ? "WORLD #" + rank : "WORLD TOP 10", 8, rank ? C.gold : C.muted, Font.boldSystemFont(8));
   spacer(scorePanel, 2);
-  const bestText = addText(scorePanel, fmt(best), small ? 27 : 30, C.white, Font.boldSystemFont(small ? 27 : 30));
+  const bestSize = small ? 27 : portraitExtraLarge ? 36 : 30;
+  const bestText = addText(scorePanel, fmt(best), bestSize, C.white, Font.boldSystemFont(ws(bestSize)));
   bestText.minimumScaleFactor = 0.7;
   if (small) {
     spacer(w, 2);
@@ -225,16 +231,16 @@ function buildWidget(data, status) {
     spacer(w, 2);
     const metrics = w.addStack();
     const m1 = metrics.addStack(); m1.layoutVertically();
-    addLabel(m1, "RUNS"); addText(m1, fmt(plays), 16, C.cyan, Font.boldSystemFont(16));
+    addLabel(m1, "RUNS"); addText(m1, fmt(plays), portraitExtraLarge ? 20 : 16, C.cyan, Font.boldSystemFont(ws(portraitExtraLarge ? 20 : 16)));
     metrics.addSpacer();
     const m2 = metrics.addStack(); m2.layoutVertically();
-    addLabel(m2, "KILLS"); addText(m2, fmt(kills), 16, C.white, Font.boldSystemFont(16));
+    addLabel(m2, "KILLS"); addText(m2, fmt(kills), portraitExtraLarge ? 20 : 16, C.white, Font.boldSystemFont(ws(portraitExtraLarge ? 20 : 16)));
     metrics.addSpacer();
     const m3 = metrics.addStack(); m3.layoutVertically();
-    addLabel(m3, "WAVES"); addText(m3, fmt(waves), 16, C.white, Font.boldSystemFont(16));
+    addLabel(m3, "WAVES"); addText(m3, fmt(waves), portraitExtraLarge ? 20 : 16, C.white, Font.boldSystemFont(ws(portraitExtraLarge ? 20 : 16)));
     metrics.addSpacer();
     const m4 = metrics.addStack(); m4.layoutVertically();
-    addLabel(m4, "TIME"); addText(m4, duration(secs), 16, C.white, Font.boldSystemFont(16));
+    addLabel(m4, "TIME"); addText(m4, duration(secs), portraitExtraLarge ? 20 : 16, C.white, Font.boldSystemFont(ws(portraitExtraLarge ? 20 : 16)));
   }
 
   if (!small) {
