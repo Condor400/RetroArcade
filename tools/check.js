@@ -112,6 +112,7 @@ function serve() {
   const BASE = `http://127.0.0.1:${srv.address().port}/`;
   const browser = await chromium.launch();
   const pages = [...gameFiles.map(f => "games/" + f)];
+  if (!ONLY || ONLY === "nova") pages.push("nova/index.html");
   if (!ONLY) pages.push("index.html", "tools/save-editor.html");
   for (const rel of pages) {
     const isGame = rel.startsWith("games/");
