@@ -287,7 +287,7 @@ function buildWidget(data, status) {
 
   w.addSpacer();
   const foot = w.addStack();
-  addText(foot, status === "LIVE" ? "ARCADE BOARD • LIVE DATA" : "CACHED DATA • CHECK CONNECTION", 6, C.muted, Font.semiboldSystemFont(6));
+  addText(foot, (status === "LIVE" ? "ARCADE BOARD • LIVE" : "CACHED DATA") + " • " + String(FAMILY || "NO FAMILY"), 6, C.muted, Font.semiboldSystemFont(6));
   foot.addSpacer();
   const when = data && data.fetchedAt ? new Date(data.fetchedAt) : null;
   addText(foot, when ? when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "NO DATA", 6, C.muted);
