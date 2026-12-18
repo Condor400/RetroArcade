@@ -236,7 +236,7 @@ function draw() {
     if (g.crate) { drawCrate(g); continue; }         // b41: a salvage crate (a ship part)
     drawWrapped(sprite("gem", p, false), g.x, g.y);
   }
-  const anim = Math.floor(time * 10) % 2;
+  const anim = Math.floor(time * 6) % 2;
   for (const m of mines) {                         // a Layer's mines: a blinking cross, faster just before they fade
     if (m.t > MINE_LIFE - 1.5 && Math.floor(time * 10) % 2) continue;
     const on = m.t > MINE_ARM && Math.floor(time * 4 + m.x) % 2;
@@ -246,7 +246,8 @@ function draw() {
   for (const e of raiders) {
     if (e.age < RAID.safeSecs && Math.floor(time * 16) % 2) continue;
     const R = raiderDef(e.kind);
-    const img = sprite((R.sprite || e.kind) + anim, p, R.flip ? e.vx < 0 : false);
+    const enemyAnim = e.kind === "manta" || e.kind === "needle" ? Math.floor(time * 10) % 2 : anim;
+    const img = sprite((R.sprite || e.kind) + enemyAnim, p, R.flip ? e.vx < 0 : false);
     const ey = e.escort ? e.y : wrapY(e.y), A = e.elite ? AFFIX[e.elite] : null, ea = A ? eliteAlpha(e) : 1;
     if (A) {                                       // an elite: a ring in its affix's color (SHIELDED: solid while the shield holds)
       ctx.globalAlpha = ea;
