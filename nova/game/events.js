@@ -185,7 +185,7 @@ const EV_TYPES = {
         if (!g.f) continue;
         r.vx += g.ux * E.rock * g.f * dt; r.vy += g.uy * E.rock * g.f * dt;
         const sp = Math.hypot(r.vx, r.vy); if (sp > 95) { r.vx *= 95 / sp; r.vy *= 95 / sp; }
-        r.spinV += v.dir * g.f * dt * 20;
+        r.spinV += v.dir * g.f * dt * 40;
         if (g.d < v.h + ROCK_SIZES[r.size] * 0.3) { rocks.splice(i, 1); eat(r.x, r.y, pal().rockHi, r.size === SMALL ? 1 : r.size === XL ? 4 : 2); }
       }
       for (const e of raiders.slice()) {

@@ -236,7 +236,7 @@ function draw() {
     if (g.crate) { drawCrate(g); continue; }         // b41: a salvage crate (a ship part)
     drawWrapped(sprite("gem", p, false), g.x, g.y);
   }
-  const anim = Math.floor(time * 6) % 2;
+  const anim = Math.floor(time * 10) % 2;
   for (const m of mines) {                         // a Layer's mines: a blinking cross, faster just before they fade
     if (m.t > MINE_LIFE - 1.5 && Math.floor(time * 10) % 2) continue;
     const on = m.t > MINE_ARM && Math.floor(time * 4 + m.x) % 2;

@@ -82,8 +82,8 @@ function shipSprite(p, angle, hid) {
 }
 
 // Meteors: each has a lumpy outline from its own seed, craters, and
-// light from the top-left. Drawn pixel by pixel into 16 spin frames.
-const SPIN_FRAMES = 16;
+// light from the top-left. Drawn pixel by pixel into 32 spin frames.
+const SPIN_FRAMES = 32;
 function seeded(seed) {
   let s = seed >>> 0 || 1;
   return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 10000) / 10000; };
