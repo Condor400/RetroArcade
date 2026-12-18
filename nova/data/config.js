@@ -45,10 +45,10 @@ const NOVA_CONFIG = {
   // screen has 2 device pixels per point, so these give every game pixel
   // the same whole number of device pixels and keep edges sharp.
   // ===================================================================
-  pixelScale: 2,                    // (was 1.5; 2 from Dec 15 2026 playtest: fast Needles looked steppy)
+  pixelScale: 1.5,                    // (was 1.5; 2 from Dec 15 2026 playtest: fast Needles looked steppy)
 
   // balance tag: bump it with each balance pass so run stats group by it (the run's ver starts "b<n>-")
-  balance: 43,
+  balance: 44,
 
   // ===================================================================
   // 1. BASE SHIP STATS
@@ -58,24 +58,24 @@ const NOVA_CONFIG = {
   // ===================================================================
   stats: {
     // flight
-    thrust:       { base: 112,  min: 20,  label: "THRUST" },     // px/s² at full thrust (raised with the fuel tank, Dec 2026: was 100)
-    topSpeed:     { base: 116,  min: 30,  label: "SPEED" },      // px/s (was 105)
-    fuel:         { base: 4.2,  min: 0.5, label: "FUEL" },       // the tank: seconds of full throttle (see fuel below; was 2.4, Dec 15 playtest: dry half the run)
-    fuelRegen:    { base: 1.7,  min: 0.1 },                     // tank refilled per second while coasting (in seconds of full throttle; was 0.8, then 1.4 to b3)
-    turnRate:     { base: 4.3,  min: 1,   label: "TURN" },       // rad/s (touch steering turns x controls.stickTurnRatio)
-    drag:         { base: 0.5,  min: 0.1, label: "DRAG" },       // speed lost per second; lower = longer drift (b4: was 0.6, more glide on every ship)
+    thrust:       { base: 120,  min: 20,  label: "THRUST" },     // px/s² at full thrust (raised with the fuel tank, Dec 2026: was 100)
+    topSpeed:     { base: 120,  min: 30,  label: "SPEED" },      // px/s (was 105)
+    fuel:         { base: 5,  min: 0.5, label: "FUEL" },       // the tank: seconds of full throttle (see fuel below; was 2.4, Dec 15 playtest: dry half the run)
+    fuelRegen:    { base: 2.5,  min: 0.1 },                     // tank refilled per second while coasting (in seconds of full throttle; was 0.8, then 1.4 to b3)
+    turnRate:     { base: 2.6,  min: 1,   label: "TURN" },       // rad/s (touch steering turns x controls.stickTurnRatio)
+    drag:         { base: 0.65,  min: 0.1, label: "DRAG" },       // speed lost per second; lower = longer drift (b4: was 0.6, more glide on every ship)
     coastBrake:   { base: 0,    min: 0 },                       // extra drag while not thrusting (0.3 = +30%)
-    hitRadius:    { base: 4.2,  min: 2,   label: "SIZE" },       // px; smaller is harder to hit
+    hitRadius:    { base: 4,  min: 2,   label: "SIZE" },       // px; smaller is harder to hit
     // main gun
     fireGap:      { base: 0.28, min: 0.125, label: "FIRE GAP" }, // seconds between shots
     shots:        { base: 2,    min: 1, round: "round", label: "SHOTS" },   // your shots on screen at once
-    shotSpeed:    { base: 230,  min: 60 },                      // px/s
-    shotLife:     { base: 0.6,  min: 0.15, label: "RANGE" },     // seconds a shot flies (range = speed x life)
+    shotSpeed:    { base: 190,  min: 60 },                      // px/s
+    shotLife:     { base: 0.75,  min: 0.15, label: "RANGE" },     // seconds a shot flies (range = speed x life)
     damage:       { base: 1,    min: 1, round: "floor" },       // main gun damage per hit
     pierce:       { base: 0,    min: 0 },                       // > 0: shots fly through small meteors
     // ability slot
     charges:      { base: 1,    min: 1, round: "round", label: "CHARGES" },  // ability charges held at once
-    chargeNeed:   { base: 44,   min: 22, round: "floor" },      // breaks (kill points) to fill one charge (b4: was 40, min 18: abilities stay strong, used less often)
+    chargeNeed:   { base: 36,   min: 22, round: "floor" },      // breaks (kill points) to fill one charge (b4: was 40, min 18: abilities stay strong, used less often)
     abilityPower: { base: 1,    min: 1, round: "floor" },       // damage of Photon Lance, Storm shards, Arc and Comet Drive on raiders
     // defense
     shield:       { base: 0,    min: 0 },                       // > 0: a shield takes the first hit each wave
@@ -177,43 +177,49 @@ const NOVA_CONFIG = {
   // Optional mods are ship-only quirks/drawbacks, like a boon's mods.
   // ===================================================================
   ships: [
+     
     { id: "hull_arrow", name: "NOVA PRIME", cost: 0, growth: 1.35, cls: "CORE", lines: ["THE ORIGINAL NOVA-FRAME"],
       weapon: "nova", abilities: ["nova", "warp"],        // b21: NOVA CANNON (was the Blaster)
-      boons: { engine: 2, velocity: 2, gyro: 2, glide: 2, rapid: 2, barrel: 1, range: 2, novac: 1, shield: 1, compact: 2 },   // b26: compact 2 = SIZE 3.8, second smallest after Pulse (Connor)
-      sprite: "ship_arrow", orbiters: ["attack1", "breaker1"], hull: "standard",
-      mods: { turnRate: { pct: 0.12 } },                  // b8: snappier flips for the stock ship (Connor: clunky changing direction)
+      boons: { engine: 3, velocity: 2, rapid: 1, barrel: 2, range: 2, novac: 1, shield: 1, compact: 1, brake: 1 },
+      sprite: "ship_arrow", orbiters: ["attack1", "shield1"], hull: "standard",
       lore: "THE FIRST FRAME EVER BUILT AROUND A NOVA CORE, AND STILL THE FLAGSHIP OF THE FLEET. EVERY OTHER NOVA-FRAME WAS DRAWN FROM ITS BLUEPRINTS. PRIME HAS NO SINGLE GIFT: IT FLIES, FIGHTS AND SHIELDS ITSELF A LITTLE BETTER THAN IT SHOULD, AND IT CARRIES ONE ATTACK DRONE AND ONE BREAKER SO IT IS NEVER CAUGHT ALONE. WHEN THE HARROW FIRST TORE THROUGH THE OUTER BELT, IT WAS PRIME THAT HELD THE LINE UNTIL THE REST OF THE FLEET COULD FORM UP BEHIND IT. THE FLEET STILL FORMS UP ON PRIME. WHOEVER FLIES IT LEADS." },
-    { id: "hull_dart", name: "COMET", growth: 0.8, cls: "FLEET", lines: ["HIGH-SPEED INTERCEPTOR"],
+    
+     { id: "hull_dart", name: "COMET", growth: 0.8, cls: "FLEET", lines: ["HIGH-SPEED INTERCEPTOR"],
       weapon: "rapid", abilities: ["drive", "warp"],          // b29: Comet Drive (was Plasma Volley)
       boons: { engine: 8, velocity: 8, gyro: 4, glide: 4, rapid: 4, barrel: 1, range: 2, pierce: 1 },
       sprite: "ship_dart", orbiters: ["attack2", "attack2"], hull: "light",
       lore: "BUILT FOR ONE JOB: GET THERE FIRST. COMET CARRIES ENGINES TWICE THE SIZE A FRAME THIS LIGHT SHOULD, AND ITS RAPID BLASTER FIRES ROUNDS HOT ENOUGH TO PUNCH CLEAN THROUGH SMALL ROCK. TWO LEVEL II ATTACK DRONES RIDE ALONG TO FINISH WHATEVER IT STARTS. ITS PILOTS NAMED IT AFTER THE ONE THING IN THE BELT THAT MOVES FASTER, AND THEY ARE STILL TRYING TO CATCH IT. THE HULL IS PAPER-THIN, SO THE RULE IN THE COMET WING IS SIMPLE: DON'T GET HIT." },
-    { id: "hull_glider", name: "WRAITH", growth: 0.85, cls: "FLEET", lines: ["LOW-DRAG EXPLORATION FRAME"],
+    
+     { id: "hull_glider", name: "WRAITH", growth: 0.85, cls: "FLEET", lines: ["LOW-DRAG EXPLORATION FRAME"],
       weapon: "accelerator", abilities: ["lance", "storm"],
       boons: { engine: 2, velocity: 2, gyro: 4, glide: 8, barrel: 1, range: 6, gemluck: 2, bounty: 2 },
-      sprite: "ship_glider", orbiters: ["breaker1", "attack1"], hull: "light",          // b4: shield drone taken off (was the strongest defence combo)
+      sprite: "ship_glider", orbiters: ["breaker1", "attack1"], hull: "light",
       lore: "A LONG-RANGE SCOUT THAT RUNS COLD AND QUIET, DRIFTING FOR HOURS ON A SINGLE BURN. WRAITH CREWS CHART THE DEEP FIELDS THE FLEET HAS NOT REACHED YET, AND THE PARTICLE ACCELERATOR ON ITS NOSE REACHES FARTHER THAN ANY OTHER GUN IN SERVICE. MOST WRAITH PILOTS FLY UNDER RAIDER CONTRACT, AND THE BOUNTIES PAY FOR THE FUEL. IT CARRIES ONLY A BREAKER AND AN ATTACK DRONE, SO ITS PILOTS LEARN TO KILL FROM FAR AWAY, BECAUSE A WRAITH IS ALWAYS FAR FROM HELP." },
-    { id: "hull_wisp", name: "PULSE", growth: 1.05, cls: "FLEET", lines: ["PRECISION STRIKE FRAME"],
+    
+     { id: "hull_wisp", name: "PULSE", growth: 1.05, cls: "FLEET", lines: ["PRECISION STRIKE FRAME"],
       weapon: "twin", abilities: ["nova", "warp"],
       boons: { engine: 4, velocity: 4, gyro: 6, brake: 2, compact: 6, rapid: 6, barrel: 2, novac: 2, chain: 2 },
-      mods: { shotLife: { pct: -0.30 } },            // drawback: short range
+      mods: { shotLife: { pct: -0.15 } },            // drawback: short range
       sprite: "ship_wisp", orbiters: [], hull: "light",
       lore: "THE SMALLEST FRAME IN THE FLEET, AND THE MOST DANGEROUS UP CLOSE. PULSE STRIPS OUT EVERYTHING ELSE: NO DRONES, A SHORT-RANGE TWIN LASER AND A HULL SO COMPACT THAT SHOTS SLIP RIGHT PAST IT. WHAT IS LEFT IS A REACTOR THAT HOLDS EXTRA NOVA CHARGE AND A GUN THAT CYCLES FASTER THAN ANY OTHER. ITS PILOTS DIVE INTO THE THICK OF A FIELD, CRACK THE BIGGEST ROCKS APART AND ARE GONE BEFORE THE PIECES SETTLE. IT REWARDS NERVE AND PUNISHES HESITATION." },
-    { id: "hull_bulwark", name: "AEGIS", growth: 0.9, cls: "FLEET", lines: ["ARMORED ASSAULT FRAME"],
+    
+     { id: "hull_bulwark", name: "AEGIS", growth: 0.9, cls: "FLEET", lines: ["ARMORED ASSAULT FRAME"],
       weapon: "repeater", abilities: ["lance", "arc"],
       boons: { barrel: 1, pierce: 1, shield: 1, novac: 1, chain: 2 },
       mods: { thrust: { pct: -0.05 }, topSpeed: { pct: -0.05 }, hitRadius: { add: 0.8 } },   // drawback: heavy; b26: SIZE 5.0 to match its 13x13 sprite (Connor)
       sprite: "ship_bulwark", orbiters: ["shield2", "shield2", "attack1"], hull: "heavy",
       lore: "WHEN A CONVOY HAS TO GET THROUGH, THE FLEET SENDS AN AEGIS AHEAD OF IT. ITS ARMOR IS LAYERED THREE PLATES DEEP, ITS SHIELD SHRUGS OFF THE FIRST BLOW OF EVERY WAVE, AND TWO LEVEL II SHIELD DRONES KEEP THAT SHIELD CHARGED. THE REPEATER UNDER ITS NOSE NEVER GOES QUIET, AND ITS ROUNDS PIERCE SMALL ROCK. ALL THAT ARMOR MAKES IT HEAVY, BUT AN AEGIS DOES NOT NEED TO DODGE WHAT IT CAN SIMPLY OUTLAST. ITS PILOTS ARE ALWAYS THE LAST TO LEAVE A FIGHT." },
-    { id: "hull_hauler", name: "STARFORGE", growth: 0.85, cls: "FLEET", lines: ["SALVAGE AND RESOURCE FRAME"],
+    
+     { id: "hull_hauler", name: "STARFORGE", growth: 0.85, cls: "FLEET", lines: ["SALVAGE AND RESOURCE FRAME"],
       weapon: "mining", abilities: ["storm", "warp"],
       boons: { barrel: 1, pierce: 1, shield: 1, novac: 1, gemluck: 6, salvage: 4 },
       mods: { thrust: { pct: -0.12 }, topSpeed: { pct: -0.12 }, hitRadius: { add: 0.8 } },   // drawback: slow hauler; b26: SIZE 5.0 to match its 13x13 sprite (Connor)
       sprite: "ship_hauler", orbiters: ["breaker2", "breaker2", "shield1", "attack1"], hull: "heavy",
       lore: "A MINING HAULER THAT NEVER MEANT TO BE A WARSHIP. STARFORGE CREWS CUT ORE FROM THE BELT AND PRY THE GEMS OUT OF IT ON BOARD, AND THE WHOLE FLEET RUNS ON WHAT THEY BRING HOME. ITS MINING LASER SPLITS ROCK, TWO LEVEL II BREAKERS CLEAR A PATH AHEAD, AND A WIDE SALVAGE BAY PULLS IN GEMS OTHER SHIPS WOULD MISS. IT IS THE SLOWEST FRAME IN THE FLEET. RAIDERS LEARN, USUALLY TOO LATE, THAT SLOW DOES NOT MEAN DEFENSELESS." },
-    // b43: the first PROTOTYPE (salvage phase 4). Never sold or fabricated whole: its HARROW CORE
-    // drops only from the Harrow after wave 15 (data/salvage.js). Reverse-engineered from the
-    // Harrow's relay tech: a HUNTER CANNON whose every 3rd shot seeks, plus Nova Pulse + Arc.
+    
+        // b43: the first PROTOTYPE (salvage phase 4). Never sold or fabricated whole: its HARROW CORE
+       // drops only from the Harrow after wave 15 (data/salvage.js). Reverse-engineered from the
+      // Harrow's relay tech: a HUNTER CANNON whose every 3rd shot seeks, plus Nova Pulse + Arc.
     { id: "hull_harbinger", name: "HARBINGER", growth: 1.1, cls: "PROTOTYPE", lines: ["CAPTURED-TECH PROTOTYPE"],
       weapon: "hunter", abilities: ["nova", "arc"],
       boons: { engine: 4, velocity: 4, gyro: 4, glide: 4, rapid: 2, barrel: 1, range: 2, novac: 1, chain: 2 },
@@ -261,9 +267,7 @@ const NOVA_CONFIG = {
     accelerator: { name: "ACCELERATOR",   tag: "PIERCE 1, 3RD: RAIL X3", count: 1, spread: 0, speedMul: 1.6, lifeMul: 0.7, gapMul: 1.5,
                    pierceHits: 1, look: "rail", sound: "particleAccelerator",
                    charged: { every: 3, name: "OVERCHARGED RAIL", look: "overRail", sound: "overRail", speedMul: 1.15, lifeMul: 1.1, dmg: 1, pierceHits: 3, pad: 0.5, burst: "#62eaff" } },
-    // PULSE: every 4th shot a NOVA BOLT (b25, Connor: "give nova bolt to Pulse, same range"; was
-    // the Pulse Orb). speedMul/lifeMul make it fly as fast and as far as Prime's nova bolt
-    // despite Pulse's short gun (Prime 230x1.76 px/s x 0.72x0.805 s = ~235 px; Pulse 230x1.15x1.53 x 0.42x1.38).
+    // PULSE: every 4th shot a NOVA BOLT
     // Same +1 damage, pierce 2, hit size; every 4th (Prime every 3rd) so the Nova Cannon stays the best.
     twin:        { name: "TWIN LASER",    tag: "CLOSE +1, 4TH: NOVA BOLT", count: 1, spread: 0, speedMul: 1.15, lifeMul: 1, gapMul: 0.85,
                    closeSecs: 0.16, closeDmg: 1, alternate: 2, look: "laser", sound: "twinLaser",
@@ -279,15 +283,11 @@ const NOVA_CONFIG = {
     // Blaster, and every 4th shot is a NOVA BOLT: bigger, faster, +1 damage on raiders and
     // bosses, flies through one kill. About Blaster strength on a fresh ship; Prime's growth
     // (fire gap up to -40%) brings the nova bolts faster and faster late.
-    // b24 (Connor: "whatever weapon/projectile that is on the Wraith, put it on Nova Prime"):
-    // the normal shots are now the Wraith's rail (same look, sound, speed and range, fire gap x1.35 vs its 1.5,
-    // pierce 1); the NOVA BOLT stays, every 3rd shot (the slower gap made every 4th too rare),
-    // and flies through 2 kills so it still out-pierces the plain rail.
-    // b27 (Connor): nova bolt every other shot, fire rate down to the Wraith's (gapMul 1.6:
-    // Prime 0.263 x 1.6 = 0.42 s, Wraith 0.28 x 1.5 = 0.42 s).
-    nova:        { name: "NOVA CANNON",   tag: "RAIL, EVERY 2ND: NOVA BOLT", count: 1, spread: 0, speedMul: 1.6, lifeMul: 0.7, gapMul: 1.6,
+
+    nova:        { name: "NOVA CANNON",   tag: "RAIL, EVERY 2ND: NOVA BOLT", count: 1, spread: 0, speedMul: 1.6, lifeMul: 0.7, gapMul: 1.3,
                    pierceHits: 1, look: "rail", sound: "particleAccelerator",
-                   charged: { every: 2, name: "NOVA BOLT", look: "novaBolt", sound: "novaBolt", speedMul: 1.1, lifeMul: 1.15, dmg: 1, pierceHits: 2, pad: 1.5, burst: "#b48cff" } },
+                   charged: { every: 3, name: "NOVA BOLT", look: "novaBolt", sound: "novaBolt", speedMul: 1.2, lifeMul: 1.15, dmg: 1, pierceHits: 2, pad: 1.5, burst: "#b48cff", 
+                            seek: { range: 140, turn: 4.5 } } },
     // b43 HARBINGER (prototype): light bolts, and every 3rd shot a HUNTER BOLT that turns toward
     // the nearest raider, Flitter, comet or boss (seek: range px, turn rad/s), +1 damage, flies through one kill
     hunter:      { name: "HUNTER CANNON", tag: "3RD SHOT: HUNTER BOLT SEEKS", count: 1, spread: 0, speedMul: 1.05, lifeMul: 0.9, gapMul: 1.1,
@@ -301,13 +301,16 @@ const NOVA_CONFIG = {
                    // crumbles a piece, x2.5 gems
                    charged: { every: 4, name: "CORE DRILL", look: "drill", sound: "coreDrill", speedMul: 0.9, lifeMul: 1.2, pierceHits: 2, pad: 1, crumble: 1, gemMul: 2.5, burst: "#ffcf5a" } },
   },
+   
   // how projectiles are drawn: style "bolt" (2px head + trail pixel), "plasma" (bright head, tail) or "dot"
   // colors: "#rrggbb", "player" (NOVA cyan), "pal.<key>" (the wave's palette), "violet"
   looks: {
+     
     bolt:   { style: "bolt",   head: "#ffffff", trail: "pal.plHi" },
     drone:  { style: "dot",    head: "player" },
     spark:  { style: "dot",    head: "player" },
     plasma: { style: "plasma", head: "#ffffff", mid: "violet", tail: "player" },
+     
     // the guns' own bolts (Dec 2026): streak = a line behind the head (len px, w = head size)
     needle: { style: "streak", head: "#fff6a0", trail: "#ffb43a", len: 4, w: 1 },
     rail:   { style: "streak", head: "#ffffff", trail: "#62eaff", len: 9, w: 1, glow: "#2a7cff" },
@@ -350,17 +353,18 @@ const NOVA_CONFIG = {
   // pair gains from it (Lance, shards, Arc and Comet Drive already deal weapon power to raiders).
   // Warp's cooldown scales with chargeNeed / its base (see warpGap in game/player.js).
   abilityBoss: { powerCap: 2 },
+   
   abilities: [
+     
     { id: "nova", type: "pulse", name: "NOVA PULSE", label: "NOVA", icon: "nova", sound: "novaPull", stat: "nova ring",
       desc: "PULLS EVERYTHING IN, THEN BLASTS IT AWAY",
-      help: "YOUR FRAME DRAGS NEARBY METEORS AND RAIDERS IN, THEN RELEASES A SHOCKWAVE THAT BREAKS METEORS, HURLS THE PIECES AWAY AND DESTROYS RAIDERS. THE HARROW CANNOT BE PULLED.",
+      help: "YOUR FRAME DRAGS NEARBY METEORS AND RAIDERS IN, THEN RELEASES A SHOCKWAVE THAT BREAKS METEORS, HURLS THE PIECES AWAY AND DESTROYS RAIDERS. THE HARROW CANNOT BE PULLED.", 
       // pull (b4: radius was 110; the blast radius stays): everything within pullRadius (except the Harrow) is dragged in for pullSecs at up to
       // pullSpeed px/s and held just outside the orbiter ring (+ holdGap px), so nothing touches you.
-      pullRadius: 92, pullSecs: 0.8, pullSpeed: 170, holdGap: 4,
+      pullRadius: 92, pullSecs: 0.6, pullSpeed: 120, holdGap: 4,
       // blast: a ring to radius px in secs; broken meteors' pieces fly outward with push px/s extra
       radius: 120, secs: 0.6, push: 45, bossDamage: 5, blastSound: "novaPulse",
-      safeAfter: 0.3 },                               // b17 (Connor died pulling things in too fast): no hits during the pull and blast, then this long
-    // b17 (Connor: rework or buff warp): it now jumps next to an enemy and lands with a mini nova.
+      safeAfter: 0.5 },                               // no hits during the pull and blast, then this long 
     // Target: the enemy (raider, Flitter, else the boss) with the clearest landing spot, preferring
     // spots whose blast catches more enemies; landGap px from its edge. No enemy on screen: the
     // safest spot, as before. The mini nova is a blast only (no pull): radius/secs/push/bossDamage.
@@ -370,7 +374,8 @@ const NOVA_CONFIG = {
       cooldown: 21,                                   // seconds; no charges (the ship's "boost" sound plays). b23: 15 -> 21 (used 211 times vs Nova's 142 in 12 b22 runs)
       landGap: 16, radius: 52, secs: 0.35, push: 40, bossDamage: 2, blastSound: "novaPulse" },
     // b29 (Connor: Nova Pulse and Warp outclassed the rest): Storm, Lance and Arc now also guard
-    // against raider shots and go for the boss mechanics first; Comet Drive replaces Plasma Volley.
+    // against raider shots and go for the boss mechanics first
+     
     // storm: 10 shards circle the ship as a screen for guardSecs (guardGap px outside the orbiter
     // ring, guardSpin rad/s), burning up any raider shot within blockR px (that shard launches at
     // once). Then they launch stagger s apart and hunt raiders (relays/pylons first), Flitters,
@@ -378,9 +383,10 @@ const NOVA_CONFIG = {
     { id: "storm", type: "seekers", name: "SHARD STORM", label: "STORM", icon: "split", sound: "shardStorm", stat: "shard storm",
       desc: "A SHARD SCREEN BLOCKS SHOTS, THEN HUNTS ENEMIES",
       help: "TEN ENERGY SHARDS CIRCLE YOUR FRAME AND BURN UP RAIDER SHOTS THAT REACH THEM, THEN LAUNCH AND HUNT RAIDERS FIRST (SHIELD RELAYS AND PYLONS BEFORE ANYTHING), THEN THE BOSS, THEN METEORS.",
-      count: 10, guardSecs: 2.5, guardGap: 5, guardSpin: 4, blockR: 5,
-      speed: 230, life: 2.4, stagger: 0.06, homing: 7, bossDamage: 2,
+      count: 12, guardSecs: 2.5, guardGap: 5, guardSpin: 4, blockR: 5,
+      speed: 230, life: 2.4, stagger: 0.18, homing: 7, bossDamage: 2,
       bossHits: 3 },                                  // at most this many shards of one storm hurt a boss
+     
     // lance: a channelled beam for secs; it swings after its target at turn rad/s and strikes its
     // whole line every tick s. aimRadius: how far it looks for a target; range: the beam's length.
     // Targets: the Maw's meal (shoved into the mouth), relays/pylons, nearest enemy, else a meteor.
@@ -389,6 +395,7 @@ const NOVA_CONFIG = {
       desc: "A LONG SWEEPING BEAM THAT BURNS SHOTS AWAY",
       help: "A PIERCING BEAM LOCKS ONTO A TARGET AND FOLLOWS IT FOR A MOMENT, STRIKING EVERYTHING ON ITS LINE AND BURNING UP RAIDER SHOTS THAT CROSS IT. IT GOES FOR SHIELD RELAYS, PYLONS AND THE MAW'S METEOR FIRST. WITH NOTHING IN RANGE IT DOES NOT FIRE.",
       aimRadius: 180, range: 230, secs: 1.4, tick: 0.14, turn: 5, width: 2, bossBonus: 1, bossHits: 3 },
+     
     // arc: an ARC FIELD for secs: raider shots that come within radius px are zapped, and every gap s
     // lightning leaps from the ship to a target within aimRadius, then on within jumpRadius, up to
     // `links` (relays and pylons first, enemies before meteors). Raiders take weapon power, meteors
@@ -397,6 +404,7 @@ const NOVA_CONFIG = {
       desc: "A SHIELDING FIELD ZAPS SHOTS AND CHAINS LIGHTNING",
       help: "AN ARC FIELD WRAPS YOUR FRAME FOR A FEW SECONDS AND RAISES YOUR SHIELD. RAIDER SHOTS THAT ENTER IT ARE ZAPPED, AND LIGHTNING KEEPS LEAPING FROM YOU THROUGH UP TO FOUR TARGETS, SHIELD RELAYS AND PYLONS FIRST.",
       secs: 4.5, radius: 60, gap: 0.5, aimRadius: 110, jumpRadius: 72, links: 4, life: 0.25, bossDamage: 1, bossHits: 4, shield: true },
+     
     // drive (b29, replaces Plasma Volley on the Comet): for secs the ship can't be hit and flies
     // nose-first at speed px/s (the stick turns it), smashing what it touches within radius px:
     // raiders take dmg x weapon power, meteors break and are thrown off its line (push px/s),
@@ -503,14 +511,15 @@ const NOVA_CONFIG = {
   // 9. ECONOMY, PLAYER AND PROGRESSION
   // ===================================================================
   player: {
-    startLives: 2, maxLives: 6, extraLifeEvery: 0,        // extraLifeEvery: score per extra ship, 0 = none (b4: was 50000: 70 free ships in one Wraith run)
+    startLives: 2, maxLives: 6, extraLifeEvery: 0,        // extraLifeEvery: score per extra ship, 0 = none
     invulnSecs: 2.2, warpSecs: 0.45,                   // warpSecs: how long a WARP jump takes
-    warpInvulnSecs: 0.9,                               // can't be hit for this long after a WARP jump lands (was 0.6; +0.3 Connor 2026-12-14)
+    warpInvulnSecs: 1,                               // can't be hit for this long after a WARP jump lands
   },
   controls: {
     stickTurnRatio: 6 / 4.3,           // the stick turns the ship this many times its turnRate stat
     stickDead: 10, stickThrust: 18, stickFull: 36, stickMax: 40, sensitivity: 0.77,
   },
+   
   // FUEL: throttle above `cruise` burns the tank (stats fuel and fuelRegen);
   // at or below it the tank refills. Coasting (no throttle) refills at the full
   // fuelRegen rate, low throttle at `trickle` x that. An empty tank caps the
@@ -519,9 +528,9 @@ const NOVA_CONFIG = {
   // tank is `restart` full. Below `low` the meter turns orange.
   // Braking: thrust pointed against your drift (above brakeMinSpeed px/s) burns
   // only 1 - brakeSave as much at a dead-on 180, less saving at an angle (b8).
-  fuel: { cruise: 0.5, trickle: 0.35, delay: 0.4, restart: 0.3, low: 0.25, brakeSave: 0.75, brakeMinSpeed: 25 },
+  fuel: { cruise: 0.5, trickle: 0.35, delay: 0.2, restart: 0.4, low: 0.25, brakeSave: 0.5, brakeMinSpeed: 10 },
   // flying fast pays more: [fraction of your top speed, points multiplier], fastest first
-  speedBonus: [[0.78, 4], [0.45, 2]],
+  speedBonus: [[0.8, 2], [0.6, 1.5]],
   // ability charge earned per kill (abilities never charge themselves); start: charges at the start of a run
   charge: { start: 0, meteor: 1, raider: 3, flitter: 1, comet: 2, boss: 10 },
   economy: {
