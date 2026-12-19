@@ -15,17 +15,31 @@ function setStatus(t){$("status").innerHTML=t;}
 function checkerBg(){stage.style.backgroundImage=checker?"linear-gradient(45deg,#1b2a3b 25%,transparent 25%),linear-gradient(-45deg,#1b2a3b 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#1b2a3b 75%),linear-gradient(-45deg,transparent 75%,#1b2a3b 75%)":"none";stage.style.backgroundSize=checker?"24px 24px":"auto";stage.style.backgroundPosition=checker?"0 0,0 12px,12px -12px,-12px 0":"0 0";stage.style.backgroundColor=$("bgColor").value;}
 function render(){checker=$("transparent").checked;showGrid=$("pixelGrid").checked;checkerBg();renderPreview();updateStats();}
 function renderPreview(){
- if(!source){view.hidden=true;$("empty").hidden=false;return;}$("empty").hidden=true;view.hidden=false;
- // Create the 2D context only after the canvas is visible. This avoids hidden-canvas initialization quirks in mobile Safari.
- if(!ctx)ctx=view.getContext("2d",{alpha:true});
- if(!ctx)return;
+ if(!source){view.hidden=true;$("empty").hidden=false;return;}
+ $("empty").hidden=true;
+ view.hidden=false;
+ view.style.display="block";
  const d=dims(),f=currentFrame(),z=Number($("zoom").value),rot=Number($("rotation").value)*Math.PI/180,swap=Math.abs(rot)>.01&&Math.abs(rot-Math.PI)>.01;
  const outW=swap?d.sh:d.sw,outH=swap?d.sw:d.sh,maxW=Math.max(80,stage.clientWidth-36),maxH=Math.max(80,stage.clientHeight-36);
  const scale=Math.max(1,Math.min(z,Math.floor(Math.min(maxW/outW,maxH/outH))||1));
- view.width=outW*scale;view.height=outH*scale;view.style.width=view.width+"px";view.style.height=view.height+"px";
- ctx.clearRect(0,0,view.width,view.height);ctx.imageSmoothingEnabled=false;ctx.save();ctx.translate(view.width/2,view.height/2);ctx.rotate(rot);ctx.scale($("flipX").checked?-1:1,$("flipY").checked?-1:1);
- ctx.drawImage(source,f.sx,f.sy,f.sw,f.sh,-d.sw*scale/2,-d.sh*scale/2,d.sw*scale,d.sh*scale);ctx.restore();
- if(showGrid&&scale>=3){ctx.save();ctx.strokeStyle="rgba(95,205,255,.22)";ctx.lineWidth=1;ctx.beginPath();for(let x=0;x<=view.width;x+=scale){ctx.moveTo(x+.5,0);ctx.lineTo(x+.5,view.height)}for(let y=0;y<=view.height;y+=scale){ctx.moveTo(0,y+.5);ctx.lineTo(view.width,y+.5)}ctx.stroke();ctx.restore();}
+ // Set the backing dimensions before acquiring the context. Reacquire after
+ // resizing so Safari always draws through the current canvas context.
+ view.width=Math.max(1,outW*scale);view.height=Math.max(1,outH*scale);
+ view.style.width=view.width+"px";view.style.height=view.height+"px";
+ try{
+  const drawCtx=view.getContext("2d",{alpha:true});
+  if(!drawCtx)throw new Error("2D canvas context unavailable");
+  drawCtx.clearRect(0,0,view.width,view.height);
+  drawCtx.imageSmoothingEnabled=false;
+  drawCtx.save();drawCtx.translate(view.width/2,view.height/2);drawCtx.rotate(rot);drawCtx.scale($("flipX").checked?-1:1,$("flipY").checked?-1:1);
+  drawCtx.drawImage(source,f.sx,f.sy,f.sw,f.sh,-d.sw*scale/2,-d.sh*scale/2,d.sw*scale,d.sh*scale);drawCtx.restore();
+  if(showGrid&&scale>=3){drawCtx.save();drawCtx.strokeStyle="rgba(95,205,255,.22)";drawCtx.lineWidth=1;drawCtx.beginPath();for(let x=0;x<=view.width;x+=scale){drawCtx.moveTo(x+.5,0);drawCtx.lineTo(x+.5,view.height)}for(let y=0;y<=view.height;y+=scale){drawCtx.moveTo(0,y+.5);drawCtx.lineTo(view.width,y+.5)}drawCtx.stroke();drawCtx.restore();}
+  view.dataset.renderState="ok";
+ }catch(err){
+  view.dataset.renderState="error";
+  setStatus("PREVIEW ERROR<br>"+String(err&&err.message||err));
+  console.error("NOVA LAB preview render failed",err);
+ }
 }
 function updateStats(){
  if(!source){$("dim").textContent="--";$("frameStat").textContent="--";$("zoomStat").textContent="--";$("fps").textContent="--";$("exportPng").disabled=true;$("savePreset").disabled=true;return;}
