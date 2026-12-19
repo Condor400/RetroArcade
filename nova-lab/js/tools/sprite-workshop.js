@@ -13,7 +13,7 @@ function dims(){if(!source)return {w:0,h:0,fw:0,fh:0,count:0};const cols=num("co
 function currentFrame(){const d=dims(),c=num("cols");return {sx:(frameIndex%c)*d.fw,sy:Math.floor(frameIndex/c)*d.fh,sw:d.fw,sh:d.fh};}
 function setStatus(t){$("status").innerHTML=t;}
 function checkerBg(){stage.style.backgroundImage=checker?"linear-gradient(45deg,#1b2a3b 25%,transparent 25%),linear-gradient(-45deg,#1b2a3b 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#1b2a3b 75%),linear-gradient(-45deg,transparent 75%,#1b2a3b 75%)":"none";stage.style.backgroundSize=checker?"24px 24px":"auto";stage.style.backgroundPosition=checker?"0 0,0 12px,12px -12px,-12px 0":"0 0";stage.style.backgroundColor=$("bgColor").value;}
-function render(){checker=$("transparent").checked;showGrid=$("pixelGrid").checked;checkerBg();renderPreview();updateStats();}
+function render(){checker=$("transparent").checked;showGrid=$("pixelGrid").checked;checkerBg();renderPreview();updateStats();updatePreviewDiagnostics();}
 function renderPreview(){
  if(!source){view.hidden=true;$("empty").hidden=false;return;}
  $("empty").hidden=true;
@@ -41,6 +41,21 @@ function renderPreview(){
   console.error("NOVA LAB preview render failed",err);
  }
 }
+function updatePreviewDiagnostics(){
+ if(!source||view.dataset.renderState==="error")return;
+ try{
+  const rect=view.getBoundingClientRect(),css=getComputedStyle(view),g=view.getContext("2d");
+  const px=g.getImageData(Math.floor(view.width/2),Math.floor(view.height/2),1,1).data;
+  const visible=css.display!=="none"&&css.visibility!=="hidden"&&Number(css.opacity)>0&&rect.width>0&&rect.height>0;
+  setStatus("PREVIEW DRAW OK<br>"+
+   "Source: "+source.naturalWidth+" × "+source.naturalHeight+" px<br>"+
+   "Canvas: "+view.width+" × "+view.height+" px<br>"+
+   "Displayed: "+rect.width.toFixed(1)+" × "+rect.height.toFixed(1)+" px<br>"+
+   "CSS: "+css.display+" / "+css.visibility+" / opacity "+css.opacity+"<br>"+
+   "Center pixel RGBA: "+Array.from(px).join(", ")+"<br>"+
+   "Visibility check: "+(visible?"VISIBLE":"HIDDEN OR ZERO SIZE"));
+ }catch(err){setStatus("DIAGNOSTIC ERROR<br>"+String(err&&err.message||err));}
+}
 function updateStats(){
  if(!source){$("dim").textContent="--";$("frameStat").textContent="--";$("zoomStat").textContent="--";$("fps").textContent="--";$("exportPng").disabled=true;$("savePreset").disabled=true;return;}
  const d=dims(),swap=[90,270].includes(Number($("rotation").value)),mw=Math.max(80,stage.clientWidth-36),mh=Math.max(80,stage.clientHeight-36);
@@ -59,7 +74,7 @@ function updateAssetSelect(){const select=$("assetSelect"),previous=select.value
 function stopPlayback(){playing=false;cancelAnimationFrame(raf);frameAccumulator=0;measuredFps=0;fpsFrames=0;fpsWindowStart=0;$("play").textContent="PLAY";}
 function activateAsset(id){const a=assets.find(item=>item.id===Number(id));if(!a)return;stopPlayback();activeAssetId=a.id;source=a.image;sourceName=a.name;frameIndex=0;
  $("assetName").value=a.name.replace(/\.[^.]+$/,"");$("cols").value=1;$("rows").value=1;$("fw").value=source.naturalWidth;$("fh").value=source.naturalHeight;$("zoom").value=4;$("rotation").value=0;$("flipX").checked=false;$("flipY").checked=false;
- updateAssetSelect();renderFilmstrip();render();setStatus("ASSET LOADED<br>"+source.naturalWidth+" × "+source.naturalHeight+" PX");}
+ updateAssetSelect();renderFilmstrip();render();}
 function loadImage(file){if(!file||!file.type.startsWith("image/"))return;const url=URL.createObjectURL(file),img=new Image();img.onload=()=>{URL.revokeObjectURL(url);const asset={id:nextAssetId++,name:file.name,image:img};assets.push(asset);updateAssetSelect();activateAsset(asset.id);};img.onerror=()=>{URL.revokeObjectURL(url);alert("This image could not be loaded.");};img.src=url;}
 $("drop").onclick=()=>$("file").click();$("file").onchange=e=>{[...e.target.files].forEach(loadImage);e.target.value=""};$("assetSelect").onchange=e=>{if(e.target.value)activateAsset(e.target.value)};
 stage.addEventListener("dragover",e=>{e.preventDefault();$("drop").classList.add("drag")});stage.addEventListener("dragleave",()=>$("drop").classList.remove("drag"));stage.addEventListener("drop",e=>{e.preventDefault();$("drop").classList.remove("drag");const f=e.dataTransfer.files[0];if(f)loadImage(f)});
