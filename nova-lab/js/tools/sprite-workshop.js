@@ -19,12 +19,20 @@ function renderPreview(){
  $("empty").hidden=true;
  view.hidden=false;
  view.style.display="block";
- const d=dims(),f=currentFrame(),z=Number($("zoom").value),rot=Number($("rotation").value)*Math.PI/180,swap=Math.abs(rot)>.01&&Math.abs(rot-Math.PI)>.01;
- const outW=swap?d.sh:d.sw,outH=swap?d.sw:d.sh,maxW=Math.max(80,stage.clientWidth-36),maxH=Math.max(80,stage.clientHeight-36);
- const scale=Math.max(1,Math.min(z,Math.floor(Math.min(maxW/outW,maxH/outH))||1));
- // Set the backing dimensions before acquiring the context. Reacquire after
- // resizing so Safari always draws through the current canvas context.
- view.width=Math.max(1,outW*scale);view.height=Math.max(1,outH*scale);
+ const d=dims(),f=currentFrame();
+ const requestedZoom=Number($("zoom").value),rawRotation=Number($("rotation").value);
+ const z=Number.isFinite(requestedZoom)&&requestedZoom>0?requestedZoom:4;
+ const rot=(Number.isFinite(rawRotation)?rawRotation:0)*Math.PI/180;
+ const swap=Math.abs(rot)>.01&&Math.abs(rot-Math.PI)>.01;
+ const outW=Math.max(1,Number(swap?d.sh:d.sw)||1),outH=Math.max(1,Number(swap?d.sw:d.sh)||1);
+ const stageW=Number(stage.clientWidth)||320,stageH=Number(stage.clientHeight)||270;
+ const maxW=Math.max(80,stageW-36),maxH=Math.max(80,stageH-36);
+ const fitW=maxW/outW,fitH=maxH/outH,fitScale=Math.floor(Math.min(fitW,fitH));
+ const scale=Math.max(1,Math.min(z,Number.isFinite(fitScale)&&fitScale>0?fitScale:1));
+ const targetW=Math.max(1,Math.round(outW*scale)),targetH=Math.max(1,Math.round(outH*scale));
+ // Force finite, non-zero backing dimensions before requesting the context.
+ view.width=targetW;view.height=targetH;
+ if(view.width<1||view.height<1){view.width=1;view.height=1;}
  view.style.width=view.width+"px";view.style.height=view.height+"px";
  try{
   const drawCtx=view.getContext("2d",{alpha:true});
@@ -49,6 +57,8 @@ function updatePreviewDiagnostics(){
   const visible=css.display!=="none"&&css.visibility!=="hidden"&&Number(css.opacity)>0&&rect.width>0&&rect.height>0;
   setStatus("PREVIEW DRAW OK<br>"+
    "Source: "+source.naturalWidth+" × "+source.naturalHeight+" px<br>"+
+   "Frame: "+dims().fw+" × "+dims().fh+" px<br>"+
+   "Target: "+view.style.width+" × "+view.style.height+"<br>"+
    "Canvas: "+view.width+" × "+view.height+" px<br>"+
    "Displayed: "+rect.width.toFixed(1)+" × "+rect.height.toFixed(1)+" px<br>"+
    "CSS: "+css.display+" / "+css.visibility+" / opacity "+css.opacity+"<br>"+
