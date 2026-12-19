@@ -24,7 +24,7 @@ function renderPreview(){
  const z=Number.isFinite(requestedZoom)&&requestedZoom>0?requestedZoom:4;
  const rot=(Number.isFinite(rawRotation)?rawRotation:0)*Math.PI/180;
  const swap=Math.abs(rot)>.01&&Math.abs(rot-Math.PI)>.01;
- const outW=Math.max(1,Number(swap?d.sh:d.sw)||1),outH=Math.max(1,Number(swap?d.sw:d.sh)||1);
+ const outW=Math.max(1,Number(swap?d.fh:d.fw)||1),outH=Math.max(1,Number(swap?d.fw:d.fh)||1);
  const stageW=Number(stage.clientWidth)||320,stageH=Number(stage.clientHeight)||270;
  const maxW=Math.max(80,stageW-36),maxH=Math.max(80,stageH-36);
  const fitW=maxW/outW,fitH=maxH/outH,fitScale=Math.floor(Math.min(fitW,fitH));
@@ -40,7 +40,7 @@ function renderPreview(){
   drawCtx.clearRect(0,0,view.width,view.height);
   drawCtx.imageSmoothingEnabled=false;
   drawCtx.save();drawCtx.translate(view.width/2,view.height/2);drawCtx.rotate(rot);drawCtx.scale($("flipX").checked?-1:1,$("flipY").checked?-1:1);
-  drawCtx.drawImage(source,f.sx,f.sy,f.sw,f.sh,-d.sw*scale/2,-d.sh*scale/2,d.sw*scale,d.sh*scale);drawCtx.restore();
+  drawCtx.drawImage(source,f.sx,f.sy,f.sw,f.sh,-d.fw*scale/2,-d.fh*scale/2,d.fw*scale,d.fh*scale);drawCtx.restore();
   if(showGrid&&scale>=3){drawCtx.save();drawCtx.strokeStyle="rgba(95,205,255,.22)";drawCtx.lineWidth=1;drawCtx.beginPath();for(let x=0;x<=view.width;x+=scale){drawCtx.moveTo(x+.5,0);drawCtx.lineTo(x+.5,view.height)}for(let y=0;y<=view.height;y+=scale){drawCtx.moveTo(0,y+.5);drawCtx.lineTo(view.width,y+.5)}drawCtx.stroke();drawCtx.restore();}
   view.dataset.renderState="ok";
  }catch(err){
@@ -69,7 +69,7 @@ function updatePreviewDiagnostics(){
 function updateStats(){
  if(!source){$("dim").textContent="--";$("frameStat").textContent="--";$("zoomStat").textContent="--";$("fps").textContent="--";$("exportPng").disabled=true;$("savePreset").disabled=true;return;}
  const d=dims(),swap=[90,270].includes(Number($("rotation").value)),mw=Math.max(80,stage.clientWidth-36),mh=Math.max(80,stage.clientHeight-36);
- const scale=Math.max(1,Math.min(Number($("zoom").value),Math.floor(Math.min(mw/(swap?d.sh:d.sw),mh/(swap?d.sw:d.sh)))||1));
+ const scale=Math.max(1,Math.min(Number($("zoom").value),Math.floor(Math.min(mw/(swap?d.fh:d.fw),mh/(swap?d.fw:d.fh)))||1));
  $("dim").textContent=d.w+" × "+d.h+" px";$("frameStat").textContent=(frameIndex+1)+" / "+d.count;$("zoomStat").textContent=scale+"×";$("fps").textContent=playing?measuredFps+" / "+num("speed")+" fps":"paused";
  $("frame").max=d.count-1;$("frame").value=frameIndex;$("frame").disabled=d.count<=1;$("exportPng").disabled=false;$("savePreset").disabled=false;
 }
@@ -101,7 +101,7 @@ function tick(t){if(!playing)return;if(!lastTick){lastTick=t;fpsWindowStart=t;}f
  while(frameAccumulator>=interval&&steps<4){frameAccumulator-=interval;steps++;const d=dims();if(frameIndex>=d.count-1&&!$("loop").checked){stopPlayback();render();return;}frameIndex=(frameIndex+1)%d.count;}
  if(steps){renderPreview();updateStats();updateFilmstripSelection();fpsFrames+=steps;}if(t-fpsWindowStart>=500){measuredFps=Math.round(fpsFrames*1000/(t-fpsWindowStart));fpsFrames=0;fpsWindowStart=t;updateStats();}raf=requestAnimationFrame(t);}
 $("play").onclick=()=>{if(!source||dims().count<2)return;if(playing){stopPlayback();render()}else{playing=true;lastTick=0;frameAccumulator=0;fpsFrames=0;fpsWindowStart=0;measuredFps=0;$("play").textContent="PAUSE";updateStats();raf=requestAnimationFrame(tick)}};
-function makeExportCanvas(sheet=false){const d=dims(),c=document.createElement("canvas"),g=c.getContext("2d");if(sheet){c.width=d.w;c.height=d.h;g.drawImage(source,0,0);return c}const f=currentFrame(),deg=Number($("rotation").value),swap=deg===90||deg===270;c.width=swap?d.sh:d.sw;c.height=swap?d.sw:d.sh;g.imageSmoothingEnabled=false;g.translate(c.width/2,c.height/2);g.rotate(deg*Math.PI/180);g.scale($("flipX").checked?-1:1,$("flipY").checked?-1:1);g.drawImage(source,f.sx,f.sy,f.sw,f.sh,-d.sw/2,-d.sh/2,d.sw,d.sh);return c}
+function makeExportCanvas(sheet=false){const d=dims(),c=document.createElement("canvas"),g=c.getContext("2d");if(sheet){c.width=d.w;c.height=d.h;g.drawImage(source,0,0);return c}const f=currentFrame(),deg=Number($("rotation").value),swap=deg===90||deg===270;c.width=swap?d.fh:d.fw;c.height=swap?d.fw:d.fh;g.imageSmoothingEnabled=false;g.translate(c.width/2,c.height/2);g.rotate(deg*Math.PI/180);g.scale($("flipX").checked?-1:1,$("flipY").checked?-1:1);g.drawImage(source,f.sx,f.sy,f.sw,f.sh,-d.fw/2,-d.fh/2,d.fw,d.fh);return c}
 function download(canvas,name){canvas.toBlob(blob=>{if(!blob)return;const a=document.createElement("a"),u=URL.createObjectURL(blob);a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)},"image/png")}
 $("exportPng").onclick=()=>{if(source)download(makeExportCanvas(),"nova-sprite-"+(frameIndex+1)+".png")};
 $("exportSheet").onclick=()=>{if(source)download(makeExportCanvas(true),"nova-sprite-sheet.png")};
