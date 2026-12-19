@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>NOVA LAB · Canvas Test</title>
+<style>
+:root{color-scheme:dark;background:#080d18;color:#e8f3ff;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+*{box-sizing:border-box}body{margin:0;padding:24px 16px;max-width:900px;margin-inline:auto}
+h1{font-size:22px;letter-spacing:2px;color:#58e5ff}p{color:#9db2cc}
+button,input{font:inherit}input{display:block;margin:18px 0;padding:12px;max-width:100%;background:#142239;border:1px solid #34506e;border-radius:9px;color:#e8f3ff}
+.card{margin:18px 0;padding:16px;border:1px solid #263b58;border-radius:14px;background:#101a2b}
+.preview{min-height:170px;display:grid;place-items:center;overflow:auto;background-color:#0a1220;background-image:linear-gradient(45deg,#1b2a3b 25%,transparent 25%),linear-gradient(-45deg,#1b2a3b 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#1b2a3b 75%),linear-gradient(-45deg,transparent 75%,#1b2a3b 75%);background-size:24px 24px;background-position:0 0,0 12px,12px -12px,-12px 0}
+img,canvas{max-width:100%;height:auto;image-rendering:pixelated;object-fit:contain}
+canvas{display:block;border:1px solid #58e5ff;min-width:1px;min-height:1px}
+#status{white-space:pre-wrap;overflow-wrap:anywhere;font-family:ui-monospace,monospace;font-size:13px;color:#baf5ff}
+.small{font-size:13px;color:#8ca4c2}
+</style>
+</head>
+<body>
+<h1>NOVA LAB / CANVAS TEST</h1>
+<p>This page tests a single image and a fresh HTML canvas. It does not load the Sprite Workshop or any game code.</p>
+<input id="file" type="file" accept="image/*">
+<div class="card"><strong>1 · Original image element</strong><div class="preview" id="imageBox"><span class="small">Choose an image to begin.</span></div></div>
+<div class="card"><strong>2 · Fresh canvas drawing</strong><div class="preview" id="canvasBox"><span class="small">Canvas will appear here.</span></div></div>
+<div class="card"><strong>3 · Test results</strong><div id="status">WAITING FOR IMAGE</div></div>
+<script>
+const input=document.getElementById("file");
+const imageBox=document.getElementById("imageBox");
+const canvasBox=document.getElementById("canvasBox");
+const statusBox=document.getElementById("status");
+input.addEventListener("change",()=>{
+ const file=input.files&&input.files[0];
+ if(!file)return;
+ statusBox.textContent="Loading image…";
+ imageBox.replaceChildren();canvasBox.replaceChildren();
+ const url=URL.createObjectURL(file);
+ const img=new Image();
+ img.onload=()=>{
+  imageBox.replaceChildren(img);
+  const canvas=document.createElement("canvas");
+  canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
+  canvas.style.width=Math.min(img.naturalWidth,640)+"px";
+  canvas.style.height="auto";
+  canvasBox.replaceChildren(canvas);
+  try{
+   const ctx=canvas.getContext("2d");
+   if(!ctx)throw new Error("getContext('2d') returned null");
+   ctx.imageSmoothingEnabled=false;
+   ctx.drawImage(img,0,0);
+   const pixel=ctx.getImageData(0,0,1,1).data;
+   statusBox.textContent=[
+    "IMAGE: LOADED",
+    "Image dimensions: "+img.naturalWidth+" × "+img.naturalHeight,
+    "File type: "+(file.type||"unknown"),
+    "CANVAS: DRAW SUCCESS",
+    "Canvas dimensions: "+canvas.width+" × "+canvas.height,
+    "First pixel RGBA: "+Array.from(pixel).join(", "),
+    "Result: image element and canvas both rendered."
+   ].join("\n");
+  }catch(err){
+   statusBox.textContent="IMAGE: LOADED\nImage dimensions: "+img.naturalWidth+" × "+img.naturalHeight+"\nCANVAS: FAILED\n"+(err&&err.name?err.name+": ":"")+(err&&err.message?err.message:String(err));
+  }
+  URL.revokeObjectURL(url);
+ };
+ img.onerror=()=>{statusBox.textContent="IMAGE: FAILED TO LOAD";URL.revokeObjectURL(url);};
+ img.src=url;
+});
+</script>
+</body>
+</html>
