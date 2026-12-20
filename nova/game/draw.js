@@ -32,52 +32,157 @@ const SHOT_STYLES = {
     ctx.fillStyle = colorOf(L.head, p); ctx.fillRect(x, y, 1, 1);
   },
   // NOVA BOLT: compact energy star. Its persistent afterimage is emitted by moveShots().
-  nova(s, x, y, L, p) {
-    if (!s.nvFx) {
-      const len = Math.hypot(s.vx, s.vy) || 1, dx = s.vx / len, dy = s.vy / len, pulse = Math.floor(time * 20) % 2;
-      ctx.fillStyle = colorOf(L.trail, p);
-      for (let k = 3; k <= 7; k++) { ctx.globalAlpha = 1 - (k - 3) / 5; ctx.fillRect(Math.round(x - dx * k), Math.round(y - dy * k), 1, 1); }
-      ctx.globalAlpha = pulse ? 0.45 : 0.3; ctx.fillStyle = colorOf(L.glow, p);
-      ctx.fillRect(x - 2, y - 1, 5, 3); ctx.fillRect(x - 1, y - 2, 3, 5);
-      ctx.globalAlpha = 1; ctx.fillStyle = colorOf(L.mid, p); ctx.fillRect(x - 1, y - 1, 3, 3);
-      ctx.fillStyle = colorOf(L.core, p); ctx.fillRect(x, y, 1, 1);
-      const a = time * 16 + (s.l0 || 0) * 40;
-      ctx.fillStyle = colorOf(L.glow, p);
-      for (let k = 0; k < 2; k++) ctx.fillRect(Math.round(x + Math.cos(a + k * Math.PI) * 3), Math.round(y + Math.sin(a + k * Math.PI) * 3), 1, 1);
-      return;
+  
+// NOVA BOLT: rotating neutron-star core and bipolar plasma jets.
+nova(s, x, y, L, p) {
+  // Preserve the original appearance for non-enhanced Nova Bolt shots.
+  if (!s.nvFx) {
+    const len = Math.hypot(s.vx, s.vy) || 1;
+    const dx = s.vx / len, dy = s.vy / len;
+    const pulse = Math.floor(time * 20) % 2;
+
+    ctx.fillStyle = colorOf(L.trail, p);
+    for (let k = 3; k <= 7; k++) {
+      ctx.globalAlpha = 1 - (k - 3) / 5;
+      ctx.fillRect(Math.round(x - dx * k), Math.round(y - dy * k), 1, 1);
     }
-    const phase = s.nvPhase || 0;
-    const pulse = 0.5 + 0.5 * Math.sin(time * 8 + phase);
 
-    // Neutron-star point: the entire head stays within a crisp 3x3 pixel footprint.
-    ctx.save();
-    ctx.globalCompositeOperation = "lighter";
-
-    // Restrained violet edge, no bloom extending beyond the tiny core.
-    ctx.globalAlpha = 0.16 + pulse * 0.07;
+    ctx.globalAlpha = pulse ? 0.45 : 0.3;
     ctx.fillStyle = colorOf(L.glow, p);
-    ctx.fillRect(x - 1, y - 1, 3, 3);
+    ctx.fillRect(x - 2, y - 1, 5, 3);
+    ctx.fillRect(x - 1, y - 2, 3, 5);
 
-    // Cyan shell and a single white-hot center pixel.
-    ctx.globalAlpha = 0.78 + pulse * 0.12;
+    ctx.globalAlpha = 1;
     ctx.fillStyle = colorOf(L.mid, p);
     ctx.fillRect(x - 1, y - 1, 3, 3);
-    ctx.globalAlpha = 1;
+
     ctx.fillStyle = colorOf(L.core, p);
     ctx.fillRect(x, y, 1, 1);
 
-    // Tiny magnetic glints flicker inside the 3x3 head, never enlarging its silhouette.
-    ctx.globalAlpha = 0.85;
+    const a = time * 16 + (s.l0 || 0) * 40;
     ctx.fillStyle = colorOf(L.glow, p);
-    if (Math.floor(time * 18 + phase) % 2) {
-      ctx.fillRect(x - 1, y, 1, 1);
-      ctx.fillRect(x + 1, y, 1, 1);
-    } else {
-      ctx.fillRect(x, y - 1, 1, 1);
-      ctx.fillRect(x, y + 1, 1, 1);
+
+    for (let k = 0; k < 2; k++) {
+      ctx.fillRect(
+        Math.round(x + Math.cos(a + k * Math.PI) * 3),
+        Math.round(y + Math.sin(a + k * Math.PI) * 3),
+        1, 1
+      );
     }
-    ctx.restore();
-  },
+    return;
+  }
+
+  const phase = s.nvPhase || 0;
+  const len = Math.hypot(s.vx, s.vy) || 1;
+  const dx = s.vx / len, dy = s.vy / len;
+  const px = -dy, py = dx;
+
+  const spin = Math.floor(time * 32 + phase * 2);
+  const pulse = 0.5 + 0.5 * Math.sin(time * 12 + phase);
+  const surge = Math.sin(time * 5 + phase) > 0.82;
+
+  const cyan = colorOf(L.mid, p);
+  const violet = colorOf(L.glow, p);
+  const white = colorOf(L.core, p);
+
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+
+  // -------------------------------------------------
+  // 1. REAR PLASMA JET
+  // -------------------------------------------------
+
+  for (let k = 2; k <= 8; k++) {
+    const fade = 1 - (k - 2) / 8;
+    const flicker = 0.75 + 0.25 *
+      Math.sin(time * 22 + phase + k * 1.7);
+
+    ctx.globalAlpha = fade * flicker * 0.85;
+    ctx.fillStyle = k < 5 ? cyan : violet;
+
+    const tx = Math.round(x - dx * k);
+    const ty = Math.round(y - dy * k);
+
+    ctx.fillRect(tx, ty, 1, 1);
+
+    // Irregular plasma edges.
+    if (k >= 3 && k <= 7 && k % 2 === 1) {
+      const side = Math.sin(time * 17 + phase + k) > 0 ? 1 : -1;
+
+      ctx.globalAlpha = fade * 0.45;
+      ctx.fillStyle = k < 5 ? white : cyan;
+
+      ctx.fillRect(
+        Math.round(tx + px * side),
+        Math.round(ty + py * side),
+        1, 1
+      );
+    }
+  }
+
+  // -------------------------------------------------
+  // 2. FORWARD EMISSION
+  // -------------------------------------------------
+
+  ctx.globalAlpha = 0.9 + pulse * 0.1;
+  ctx.fillStyle = white;
+  ctx.fillRect(
+    Math.round(x + dx),
+    Math.round(y + dy),
+    1, 1
+  );
+
+  ctx.globalAlpha = 0.65 + pulse * 0.25;
+  ctx.fillStyle = cyan;
+  ctx.fillRect(
+    Math.round(x + dx * 2),
+    Math.round(y + dy * 2),
+    1, 1
+  );
+
+  // -------------------------------------------------
+  // 3. ROTATING MAGNETIC CORE
+  // -------------------------------------------------
+
+  const positions = [
+    [0, -1],  // top
+    [1, 0],   // right
+    [0, 1],   // bottom
+    [-1, 0]   // left
+  ];
+
+  // Shift the cyan/violet distribution around the core.
+  const colors = [cyan, cyan, violet, violet];
+  const shift = ((spin % 4) + 4) % 4;
+
+  ctx.globalAlpha = 0.85 + pulse * 0.15;
+
+  for (let i = 0; i < 4; i++) {
+    const pos = positions[i];
+    const col = colors[(i - shift + 4) % 4];
+    ctx.fillStyle = surge && i % 2 === 0 ? violet : col;  
+    ctx.fillRect(
+      x + pos[0],
+      y + pos[1],
+      1, 1
+    );
+  }
+
+  // White-hot center never disappears.
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = white;
+  ctx.fillRect(x, y, 1, 1);
+
+  // Magnetic flare: brief intensification of the central region.
+  if (surge) {
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = white;
+    ctx.fillRect(x - 1, y - 1, 1, 1);
+    ctx.fillRect(x + 1, y + 1, 1, 1);
+  }
+  ctx.restore();
+},
+
   // OVERCHARGED RAIL: a long 2px beam with a soft blue sheath and a flickering white edge
   rail2(s, x, y, L, p) {
     const len = Math.hypot(s.vx, s.vy) || 1, dx = s.vx / len, dy = s.vy / len, n = L.len || 12, f = Math.floor(time * 30) % 2;
