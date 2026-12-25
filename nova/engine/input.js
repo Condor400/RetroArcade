@@ -16,6 +16,8 @@ const ready = () => state === "title" || (state === "gameover" && goTimer <= 0);
 function novaTouchInit() {
   touchInit({
     id: GAME_ID,
+    // controls and gauges size (1 = normal): smaller on small screens (CFG.smallScreen)
+    size: () => { const m = CFG.smallScreen; return m && Math.min(window.innerWidth, window.innerHeight) <= m.shortMax ? (m.padScale || 1) : 1; },
     fireLabel: "FIRE",
     buttons: 2,
     ability: i => slotInfo(i),

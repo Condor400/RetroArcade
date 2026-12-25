@@ -31,6 +31,7 @@
                  px the speed in px/s, shown under it)
      fuel()      optional { frac 0-1, low, dry }: a FUEL meter to the left of
                  the throttle (low: orange, dry: blinks red)
+     size()      optional: how big the controller is drawn (1 = normal, 2/3 = smaller)
    and then reads touchStick() ({ dx, dy } in game units, or null) and
    touchFireHeld() every frame, and calls touchDraw() every frame.
    touchRole(e) says whether a pointer event landed on a control.
@@ -87,7 +88,8 @@ function padSetSens(i) {
 }
 const cabSlotCount = () => touch.cfg ? clamp(touch.cfg.buttons | 0, 0, 3) : 0;
 // game units moved per css px of finger travel
-const touchGain = () => PAD_GAIN * PAD_SENS[padSensStep()] * ((touch.cfg && touch.cfg.stick && touch.cfg.stick.scale) || 1);
+// a smaller controller (touch.k < 1) also has a shorter stick throw, so it reaches full at the same point of its ring
+const touchGain = () => PAD_GAIN * PAD_SENS[padSensStep()] * ((touch.cfg && touch.cfg.stick && touch.cfg.stick.scale) || 1) / (touch.k || 1);
 
 function touchInit(cfg) {
   touch.cfg = cfg;
@@ -167,16 +169,22 @@ function touchLayout() {
   if (!touch.cfg) return;
   const vw = window.innerWidth, vh = window.innerHeight;
   const sf = (typeof screenGeo !== "undefined" && screenGeo) || { sT: 0, sR: 0, sB: 0, sL: 0 };
-  const left = sf.sL + 12, right = vw - sf.sR - 12, bottom = vh - sf.sB - 12;
   const land = vw > vh * 1.05, n = cabSlotCount(), topBand = sf.sT + TOUCH_TOP_BAND;
+  // landscape: the controls sit down in the bottom corners, over the home-bar inset
+  // (taps there are fine; Connor, Dec 2026, on the iPhone Duo)
+  // cfg.size(): how big the controller is drawn (1 = normal; smaller on small screens)
+  const k = Math.max(0.4, Math.min(1.5, (touch.cfg.size && touch.cfg.size()) || 1));
+  touch.k = k;
+  const m = Math.round(12 * k);
+  const left = sf.sL + m, right = vw - sf.sR - m, bottom = vh - (land ? 0 : sf.sB) - m;
   const half = Math.round(vw / 2);
   // the stick's drawn home: meters along the edge, the resting stick just inside them
-  const home = { x: left, y: bottom - 200, w: 300, h: 200 };
+  const home = { x: left, y: bottom - Math.round(200 * k), w: Math.round(300 * k), h: Math.round(200 * k) };
   const stick = { x: 0, y: topBand, w: half, h: vh - topBand };
   // FIRE in the corner, abilities spread on a quarter arc from beside it to above it
-  const fr = PAD_FIRE_R, sr = PAD_SLOT_R, fcx = right - fr - 6, fcy = bottom - fr - 6;
+  const fr = Math.round(PAD_FIRE_R * k), sr = Math.round(PAD_SLOT_R * k), fcx = right - fr - 6, fcy = bottom - fr - 6;
   const fireBtn = { cx: fcx, cy: fcy, r: fr };
-  const dist = fr + sr + 12, slots = [], slotBtns = [];
+  const dist = fr + sr + Math.round(12 * k), slots = [], slotBtns = [];
   for (let i = 0; i < n; i++) {
     const a = Math.PI * (n === 1 ? 1.25 : 1.17 + 0.33 * i / (n - 1));   // ~210 deg (up-left of FIRE) .. 270 deg (above it)
     const cx = Math.round(fcx + Math.cos(a) * dist), cy = Math.round(fcy + Math.sin(a) * dist);
@@ -196,7 +204,7 @@ function touchLayout() {
   const dpr = Math.min(window.devicePixelRatio || 1, 3), c = touch.overlay;
   c.width = Math.round(vw * dpr); c.height = Math.round(vh * dpr);
   c.style.width = vw + "px"; c.style.height = vh + "px";
-  touch.u = 2;                                              // one controller pixel = 2 css px
+  touch.u = 2 * k;                                          // one controller pixel = 2 css px (x size)
   touch.L.width = Math.ceil(vw / touch.u); touch.L.height = Math.ceil(vh / touch.u);
   touch.key = "";
   touchDraw();

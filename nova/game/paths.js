@@ -58,7 +58,7 @@ function weightedPick(list, w) {
   return list[list.length - 1];
 }
 function heatOk(h, next) {
-  if (h.event) return false;                                 // sector events roll on their own (rollEvents)
+  if (h.event) return false;                                 // sector events roll with the wave (game/events.js)
   if ((h.fromWave || 1) > next) return false;
   if (h.needs === "shield") return S().shield > 0;
   if (h.needs === "orbiters") return shipOrbiters().length > 0;
@@ -75,27 +75,16 @@ function rollGates() {
     areas.push(weightedPick(left.length ? left : pool, a => a.weight || 1));
   }
   const [lo, hi2] = AREAS.heatRoll.find(([w]) => next >= w)[1];
-  const counts = [0, lo + Math.floor(Math.random() * (hi2 - lo + 1)), lo + Math.floor(Math.random() * (hi2 - lo + 1))];
+  const min = diveRules(next).minHeat;                       // on a dive no gate is calm
+  const counts = [0, lo + Math.floor(Math.random() * (hi2 - lo + 1)), lo + Math.floor(Math.random() * (hi2 - lo + 1))].map(n => Math.max(n, min));
   const sides = GATE_SIDES.slice().sort(() => Math.random() - 0.5);
-  return areas.map((a, i) => {
+  const gates = areas.map((a, i) => {
     const hp = AREAS.heat.filter(h => heatOk(h, next)), heat = [];
     for (let k = 0; k < (a.depot ? 0 : counts[i]) && hp.length; k++) heat.push(hp.splice(Math.floor(Math.random() * hp.length), 1)[0]);
     return { side: sides[i], area: a, heat };
-  }).map((g, i, all) => {
-    if (i > 0) rollEvent(g, next, all);                      // b38: the calm gate (0) never gets an event
-    g.mods = sectorOf(g.area, g.heat);
-    return g;
   });
-}
-// b38 SECTOR EVENTS: a heat gate may carry one (AREAS.eventRoll), never two of the same in a round,
-// never on a boss wave. The event rides in the gate's heat list, so saves and run stats keep it.
-function rollEvent(g, next, all) {
-  if (isBossWave(next) || g.area.depot) return;
-  const row = AREAS.eventRoll.find(([w]) => next >= w);
-  if (!row || Math.random() >= row[1]) return;
-  const taken = new Set(all.flatMap(o => o.heat.filter(h => h.event).map(h => h.event)));
-  const pool = AREAS.heat.filter(h => h.event && !taken.has(h.event) && (h.fromWave || 1) <= next && AREAS.events[h.event]);
-  if (pool.length) g.heat.push(weightedPick(pool, h => h.weight || 1));
+  // b68 (Connor): gates carry heat only. Sector events roll with the wave itself (rollWaveEvent in game/events.js).
+  return gates.map(g => { g.mods = sectorOf(g.area, g.heat); return g; });
 }
 
 // ---------- the gates ----------
@@ -110,14 +99,14 @@ function gateRect(side) {
 }
 const GATE_DIR = { left: [-1, 0], top: [0, -1], right: [1, 0], bottom: [0, 1] };
 const DEPOT_AREA = AREAS.types.find(a => a.depot);
-// b34 (Connor): the Supply Depot comes once every 5 waves, right before the boss: when the wave
-// before a boss wave is cleared, the boss wave's gates are rolled and, a moment later, the ship
-// goes straight down to the depot (no bottom gate). LEAVE DEPOT brings it back up to those gates.
+// b34 (Connor): the Supply Depot comes once every 5 waves. b47 (Connor, Dec 20 2026: a reward for beating
+// the boss and its four waves, and boss parts can be banked right away): when a boss wave is cleared,
+// the next wave's gates are rolled and, a moment later, the ship goes straight down to the depot (no bottom gate). LEAVE DEPOT brings it back up to those gates.
 // The old bottom-gate code is kept (AREAS.gate.bottom, depotGate) but only used if alwaysGate is set.
 function depotGate() { return DEPOT_AREA && AREAS.gate.bottom.alwaysGate ? { side: "bottom", area: DEPOT_AREA, heat: [], depot: true } : null; }
 const depotGateOpen = P => P.t >= AREAS.gate.openSecs + AREAS.gate.bottom.delay;
 const depotGateLive = () => gemPurse >= AREAS.gate.bottom.minGems;    // no gems: the gate shows but stays shut
-const depotDue = () => !!DEPOT_AREA && isBossWave(wave + 1);         // the wave just cleared comes before a boss
+const depotDue = () => !!DEPOT_AREA && wave > 0 && isBossWave(wave);  // b47: the wave just cleared was a boss wave
 function openPaths() {
   paths = { t: 0, gates: rollGates(), crumble: AREAS.crumbleAfter, gap: AREAS.crumbleSecs / Math.max(1, rocks.length), depotGate: depotGate(), autoDepot: depotDue() };
   shots = []; eshots = [];
@@ -134,7 +123,7 @@ function updatePaths(dt) {
     P.crumble += P.gap;
   }
   if (P.t < AREAS.gate.openSecs || !ship || !ship.alive || ship.warping > 0) return;
-  if (P.autoDepot) { if (P.t >= AREAS.gate.openSecs + AREAS.depot.aheadSecs) takeDepotGate(); return; }             // before a boss: down to the depot first
+  if (P.autoDepot) { if (depotDiveNow(P, dt)) takeDepotGate(); return; }             // after a boss: down to the depot (once the loot is in)
   for (const g of P.gates) {
     const r = gateRect(g.side), [dx, dy] = GATE_DIR[g.side];
     const heading = ship.vx * dx + ship.vy * dy > 0;         // flying out through it, not drifting past
@@ -148,10 +137,27 @@ function updatePaths(dt) {
     if (ship.vy >= AREAS.gate.bottom.minSpeed && ship.x >= r.x && ship.x <= r.x + r.w && ship.y >= r.y) takeDepotGate();
   }
 }
+// after a boss wave: is it time to dive to the depot? Not while gems or crates are still on the field (up to
+// depot.loot.maxSecs), unless the ship dives through the bottom gate to go now
+const lootLeft = () => gems.length > 0;
+const lootSecsLeft = P => AREAS.depot.loot.maxSecs - (P.t - AREAS.gate.openSecs);
+const lootWait = P => P.autoDepot && lootLeft() && lootSecsLeft(P) > 0;
+function depotDiveNow(P, dt) {
+  const L = AREAS.depot.loot;
+  if (lootLeft()) { P.lootIdle = 0; P.looted = true; } else P.lootIdle = (P.lootIdle || 0) + dt;
+  if (P.t - AREAS.gate.openSecs < AREAS.depot.aheadSecs) return false;   // "SUPPLY DEPOT AHEAD" shows first
+  if (!lootLeft()) return P.lootIdle >= L.settleSecs || !P.looted;       // no loot at all: off at once, as before
+  if (lootSecsLeft(P) <= 0) return true;
+  const r = gateRect("bottom");
+  return ship.vy >= AREAS.gate.bottom.minSpeed && ship.x >= r.x && ship.x <= r.x + r.w && ship.y >= r.y;
+}
+let depotSwept = null;                                      // what the dive swept up, for the depot's arrival banner
 // the bottom gate: a side trip down to the Supply Depot. The three gates wait for you.
 function takeDepotGate() {
   endEvent();
   const back = { gates: paths.gates, area: area.id, heat: areaHeat.map(h => h.id) };
+  const nc = gems.filter(g => g.crate).length;
+  depotSwept = gems.length ? { gems: gems.length - nc, crates: nc } : null;
   for (const gem of gems) collectGem(gem);
   gems = [];
   const old = { rocks, stars, pal: pal() }, sx = ship.x, sy = ship.y, E = AREAS.enterPx;
@@ -213,7 +219,17 @@ function updateSlide(dt) {
   ship.x = s.ex; ship.y = s.ey; ship.vx = s.dx * 30; ship.vy = s.dy * 30; ship.thrust = 0;
   ship.inv = Math.max(ship.inv, AREAS.safeSecs);
   if (s.back) { paths = s.back; return; }                    // back from the depot: the same three gates
-  if (area.depot) { bannerText = area.name; bannerText2 = "FLY INTO THE STATION"; bannerTimer = 2.2; return; }
+  if (area.depot) {
+    const w = depotSwept; depotSwept = null;
+    bannerText = area.name; bannerText2 = "FLY INTO THE STATION"; bannerTimer = 2.2;
+    if (w) {                                                 // leftovers were swept up on the dive: say so
+      const bits = [];
+      if (w.gems) bits.push(w.gems + (w.gems > 1 ? " GEMS" : " GEM"));
+      if (w.crates) bits.push(w.crates + (w.crates > 1 ? " SHIP PARTS" : " SHIP PART"));
+      bannerText2 = "PICKED UP " + bits.join(" + ") + " ON THE WAY"; bannerTimer = 3;
+    }
+    return;
+  }
   bannerText = "WAVE " + wave + "  " + area.name;
   bannerText2 = (areaHeat.length ? areaHeat.map(h => h.name).join(" + ") + "   " : "") + "SCORE " + mulText(sector.score);
   bannerTimer = 2.2;
@@ -295,6 +311,21 @@ function drawDepotGate(P) {
   text(g.area.short || g.area.name, FW / 2, ly, col, 1, "center");
   text(live ? "YOU HOLD " + gemPurse + " GEMS" : "COLLECT GEMS TO TRADE", FW / 2, ly + 8, live ? "#ffffff" : "#777777", 1, "center");
   if (live) text("DIVE IN, THEN COME BACK", FW / 2, ly + 16, "#9a98b8", 1, "center");
+}
+// after a boss, while loot is on the field: the bottom gate to skip the wait, with the time left draining from it
+function drawLootGate(P) {
+  const B = AREAS.gate.bottom, r = gateRect("bottom"), col = DEPOT_AREA.col, yb = TOP + PH;
+  const k = clamp(lootSecsLeft(P) / AREAS.depot.loot.maxSecs, 0, 1);
+  const len = Math.round(r.w * k), a0 = Math.round(FW / 2 - len / 2);
+  ctx.fillStyle = "#3c5a5a"; ctx.fillRect(r.x, yb - 2, r.w, 2);
+  for (let i = 0; i < len; i++) { ctx.fillStyle = (i + Math.floor(time * 20)) % 6 < 3 ? "#ffffff" : col; ctx.fillRect(a0 + i, yb - 2, 1, 2); }
+  ctx.globalAlpha = 0.2 + 0.1 * (Math.floor(time * 6) % 2); ctx.fillStyle = col;
+  ctx.fillRect(r.x, yb - 2 - B.reach, r.w, B.reach); ctx.globalAlpha = 1;
+  for (let c = 0; c < 3; c++) {                             // chevrons pointing down
+    const d = 10 + c * 4 - (Math.floor(time * 8) % 4), cy = yb - d;
+    ctx.fillStyle = c === 0 ? "#ffffff" : col;
+    for (let j = -2; j <= 2; j++) ctx.fillRect(Math.round(FW / 2 + j), cy - Math.abs(j), 1, 1);
+  }
 }
 // the sector change: the old sector slides out as the new one slides in
 function drawSlideLayers(drawLayer) {

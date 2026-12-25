@@ -5,7 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<!-- black-translucent: the Home Screen app draws under the status bar/side column (the game keeps out of the safe areas itself) -->
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="nova.webmanifest">
 <meta name="apple-mobile-web-app-title" content="NOVA">
 <meta name="theme-color" content="#000000">
 <title>NOVA</title>
@@ -41,11 +43,15 @@
 <script src="game/player.js"></script>
 <script src="game/enemies.js"></script>
 <script src="game/bosses.js"></script>
+<script src="game/alphas.js"></script>
 <script src="game/abilities.js"></script>
 <script src="game/combat.js"></script>
+<script src="game/sigfx.js"></script>
 <script src="game/paths.js"></script>
 <script src="game/events.js"></script>
+<script src="game/star.js"></script>
 <script src="game/depot.js"></script>
+<script src="game/expedition.js"></script>
 <script src="game/economy.js"></script>
 <script src="game/pilot.js"></script>
 <script src="game/draw.js"></script>

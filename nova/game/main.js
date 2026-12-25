@@ -19,6 +19,7 @@ function update(dt) {
   prUpdate(dt);
   if (prChoice) return;                              // boon cards are open: the game waits
   if (slide) { updateSlide(dt); return; }
+  if (arrival && !updateArrival(dt)) return;         // the corner star brings a boss in (game/star.js): everything waits
   if (depotOpen) return;                             // the Supply Depot's trade screen is open (game/depot.js)            // the sector change (game/paths.js): everything waits
   updateParticles(dt);
   if (bannerTimer > 0) bannerTimer -= dt;
@@ -31,15 +32,17 @@ function update(dt) {
     return;
   }
   if (state === "dying") {
-    updateEnemy(dt); updateBoss(dt); updateComets(dt); updateEvent(dt);
+    updateEnemy(dt); updateBoss(dt); updateComets(dt); statBy = "event"; updateEvent(dt); statBy = "";
     updateFlitters(dt);
     subStepShots(dt);
     dieTimer -= dt;
     if (dieTimer <= 0) {
       if (lives <= 1) { lives = 0; gameOver(); return; }
       respawnWait += dt;
-      if (centerClear() || respawnWait > 3) {      // wait for a clear spot in the middle
-        lives--; ship = newShip(); shots = []; fireTimer = 0.2;
+      if (centerClear() || respawnWait > PLR.respawn.maxWait) {      // wait for a clear spot in the middle
+        lives--; ship = newShip(); statLaunch(); shots = []; fireTimer = PLR.respawn.fireDelay; wingTimer = 0;
+        if (shipShieldReady()) { guardUp = true; guardSrc = "ship"; }   // the new ship comes with its shield up
+        if (!SEC().noOrbiters) fillOrbiters();     // and its full set of orbiters (unless NO RESUPPLY)
         for (const f of flitters) explode(f.x, f.y, ENEMY_COL.flitter[0], 4, 20);
         flitters = [];                             // the flock scatters while you were gone
         state = "play";
@@ -50,25 +53,32 @@ function update(dt) {
 
   // --- play ---
   updateShip(dt);
+  if (!clearing && !paths && !depot) statFlight(dt);     // run stats: how you fly the fight
   updateDrive(dt);
   updateLance(dt);
   updateArcField(dt);
   updateNova(dt);
   updateSeekers(dt);
+  updateCustomFx(dt);                                // custom abilities (custom/abilities/*.js)
+  updateOverdrive(dt);                               // b83: Overdrive, Holo Decoy, Wingmen (game/abilities.js)
+  updateDecoy(dt);
+  updateWingmen(dt);
   updateOrbiters(dt);
   updateFlitters(dt);
-  updateEnemy(dt);
+  asDecoy(updateEnemy, dt);                          // b83: with a Holo Decoy out, the aliens and alphas see it as your ship
   updateBoss(dt);
+  asDecoy(updateAlpha, dt);                          // b65/b70: the alpha mini boss (game/alphas.js)
   updateComets(dt);
   updateRockField(dt);
-  updateEvent(dt);                                   // a sector event: black hole, pulsar, convoy... (game/events.js)
+  statBy = "event"; updateEvent(dt); statBy = "";    // a sector event: black hole, pulsar, convoy... (game/events.js)
+  updateStasis(dt);                                  // b83: Stasis Field pins what it holds, after everything else moved
   subStepShots(dt);
   if (state !== "play") return;
 
-  if (raidersLeft <= 0 && !boss && bossT <= 0 && !clearing) {
-    clearing = true; clearTimer = 2; sfx.wave(); bannerText2 = ""; curText = "";
+  if (raidersLeft <= 0 && !boss && bossT <= 0 && !alphaBusy() && !clearing) {
+    clearing = true; clearTimer = PLR.waveClearSecs; sfx.wave(); bannerText2 = ""; curText = "";
     clearHostiles(false);                            // weapons go quiet: nothing left alive can still hurt you
-    if (evt && ship && (SALVAGE.sources[evt.id] || {}).clear) dropCrates(evt.id, ship.x, ship.y - 30);   // b41: pulsar / supernova waves can pay a ship part (b42: only "clear" sources; derelicts paid twice)
+    starActPay();                                    // the last sector of the corner star's act pays (game/star.js)
     medalSectorClear();                              // sector medals and challenges (game/pilot.js)
     if (!achStat.thrust) { unlock("still"); prFeat(FEAT.still); }
     if (!waveLost) {                                 // a clean wave
@@ -85,28 +95,32 @@ function update(dt) {
     clearTimer -= dt;
     if (clearTimer <= 0) {
       if (prCardsBlock()) return;
-      if (wave >= AREAS.firstChoiceWave) openPaths();  // three gates: fly into one (game/paths.js)
+      if (arrivalDue()) startArrival();              // no gates before a boss: the star brings it (game/star.js)
+      else if (wave >= AREAS.firstChoiceWave) openPaths();  // three gates: fly into one (game/paths.js)
       else nextSector(false);
     }
   }
   if (paths) updatePaths(dt);
   if (depot) updateDepot(dt);
 
-  // two-note pulse that speeds up as the wave's raiders run out
+  // the hive's heartbeat (b62): a low two-note pulse that speeds up as the wave's aliens run out; every alien core glows on it
   if (raidersLeft > 0 || boss) {
     beatTimer -= dt;
     if (beatTimer <= 0) {
       const B = MUSIC.beat;
       beatTimer = clamp(B.base + (boss ? B.bossCounts : raidersLeft) * B.perRaider, B.min, B.max);
       beatFlip = !beatFlip;
-      tone(B.notes[beatFlip ? 0 : 1], B.dur, B.wave, B.vol);
+      const f = B.notes[beatFlip ? 0 : 1];
+      if (!evHush()) tone(f, B.dur, B.wave, B.vol, B.slide ? f * B.slide : null);   // b64: silent in a supernova's last breath
+      if (!beatFlip) hivePulse = 1;
+      evBeat(beatFlip);                              // b64: the pulsar fires on it, the supernova throbs to it (game/events.js)
     }
   }
 }
 
 // the next wave starts. fresh: a new field (a new area), else the meteors left over stay
 function nextSector(fresh) {
-  clearing = false; wave++; prWaveReached(wave); statWave(wave);
+  clearing = false; wave++; prWaveReached(wave); expeditionReached(wave); statWave(wave);
   achStat.thrust = 0; waveLost = false; ironUsed = false;
   if (wave >= 10) unlock("wave10");
   if (wave >= 20) unlock("wave20");
@@ -136,6 +150,7 @@ function frame(now) {
   if (!(dt > 0)) dt = 0;
   if (dt > 0.05) dt = 0.05;
   frameNo++;
+  screenWatch(now);                             // re-fit if the window changed without a resize event
   if (!paused) { update(dt); statTick(dt); }
   if (!paused) { updateAchToasts(dt); updateMedalToasts(dt); }
   touchDraw();                                  // the controller follows the stick, FIRE and the ability buttons

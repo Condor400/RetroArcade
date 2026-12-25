@@ -95,7 +95,7 @@ const VENDORS = {
     open: () => openHangar(),
     // owned frames: EQUIP; a READY blueprint: ASSEMBLE; fabricate offers per missing part
     offers: () => SHIPS.flatMap((h, i) => shipOwned(h.id)
-      ? [{ id: h.id, label: h.name, desc: h.lines.join(" "), icon: h.sprite, price: { gems: 0, from: "vault" }, why: prShop.s2 === h.id ? "ACTIVE" : "", buy: () => hangarPick(i) }]
+      ? [{ id: h.id, label: h.name, desc: shipLine(h), icon: h.sprite, price: { gems: 0, from: "vault" }, why: prShop.s2 === h.id ? "ACTIVE" : "", buy: () => hangarPick(i) }]
       : [{ id: "assemble." + h.id, label: "ASSEMBLE " + h.name, desc: partsOf(h.id).length + "/" + blueprint(h.id).length + " PARTS", price: { gems: assembleCost(h.id), from: "vault" },
            why: shipState(h.id) !== "ready" ? "PARTS MISSING" : prBankN < assembleCost(h.id) ? "NEED " + assembleCost(h.id) + " GEMS" : "", buy: () => assemble(h.id) },
          ...blueprint(h.id).filter(p => !hasPart(h.id, p.id) && fabCost(h.id, p.id)).map(p => ({ id: "fab." + h.id + "." + p.id, label: "FABRICATE " + p.name, desc: h.name, icon: p.icon,
@@ -161,10 +161,10 @@ function shipState(id) {
   const n = partsOf(id).length, need = blueprint(id).length;
   return !need ? "locked" : n >= need ? "ready" : n > 0 ? "salvaging" : "locked";
 }
-const shipClass = id => (SHIPS.find(h => h.id === id) || {}).cls === "PROTOTYPE" ? "PROTOTYPE" : "FLEET";
+const shipClass = id => { const c = (SHIPS.find(h => h.id === id) || {}).cls; return c === "PROTOTYPE" || c === "FLAGSHIP" ? c : "FLEET"; };
 const assembleCost = id => SALVAGE.assemble[shipClass(id)] | 0;
-const fabCost = (id, part) => { const src = (salvPart(id, part) || {}).src; return src === "core" ? null : SALVAGE.fabricate[src === "affinity" ? "affinity" : "any"]; };   // null: a core can't be made
-const isProto = id => shipClass(id) === "PROTOTYPE";
+const fabCost = (id, part) => { const src = (salvPart(id, part) || {}).src; return src === "core" || (SALVAGE.ships[id] || {}).noFab ? null : SALVAGE.fabricate[src === "affinity" ? "affinity" : "any"]; };   // null: a core (or any part of a noFab frame) can't be made
+const isProto = id => shipClass(id) !== "FLEET";   // prototypes and the flagship: core first, then hull/engine from any crate
 // frames whose hull/engine can come from any crate: unbuilt fleet frames, and prototypes once their core is banked
 const poolShips = () => salvShips().filter(h => !shipOwned(h.id) && (!isProto(h.id) || blueprint(h.id).some(p => p.src === "core" && hasPart(h.id, p.id)))).map(h => h.id);
 function track(id) {
@@ -201,9 +201,12 @@ function dropCrates(srcId, x, y, opt = {}) {
   if (S0.chance != null && Math.random() >= S0.chance) return 0;
   const n = (S0.crates || 1) + (opt.loop ? S0.loopCrates | 0 : 0);
   for (let k = 0; k < n; k++) dropCrate(x + rnd(-10, 10), y + rnd(-6, 6), srcId);
-  const P = S0.proto && opt.wave > S0.proto.after && Math.random() < S0.proto.chance ? protoCrate(S0.proto, srcId) : null;
-  if (P) dropCrate(x + rnd(-10, 10), y + rnd(-6, 6), srcId, P);
-  return n + (P ? 1 : 0);
+  let np = 0;
+  for (const pr of [].concat(S0.proto || [])) {            // b69: a source can feed several prototypes / the flagship
+    const P = opt.wave > pr.after && Math.random() < pr.chance ? protoCrate(pr, srcId) : null;
+    if (P) { dropCrate(x + rnd(-10, 10), y + rnd(-6, 6), srcId, P); np++; }
+  }
+  return n + np;
 }
 // b43: a prototype crate: its core (core share), else its gun or a signature part. Missing parts first.
 function protoCrate(pr, srcId) {
@@ -211,7 +214,7 @@ function protoCrate(pr, srcId) {
   if (!SALVAGE.ships[id] || shipOwned(id)) return null;
   const core = blueprint(id).filter(p => p.src === "core"), aff = blueprint(id).filter(p => p.src === "affinity");
   const pool = Math.random() < pr.core ? core : aff, miss = pool.filter(p => !hasPart(id, p.id));
-  return { ship: id, part: pickOne(miss.length ? miss : pool).id, src: srcId, proto: 1 };
+  return { ship: id, part: pickOne(miss.length ? miss : pool).id, src: srcId, proto: shipClass(id) === "FLAGSHIP" ? 2 : 1 };
 }
 // the ship picks up a crate: its part goes into the purse
 function carryPart(c) {
@@ -272,7 +275,7 @@ function loseParts() { const n = pursePart.length; pursePart = []; return n; }
 function fabricate(id, part, payWith) {
   const P = salvPart(id, part), c = P && fabCost(id, part);
   if (!P || shipOwned(id) || hasPart(id, part)) return "";
-  if (!c) return "BOSS DROP ONLY";
+  if (!c) return (SALVAGE.ships[id] || {}).noFab ? "CAN'T BE FABRICATED" : "BOSS DROP ONLY";
   if (payWith === "scrap") { if (prScrap < c.scrap) return "NEED " + c.scrap + " SCRAP"; prScrap -= c.scrap; }
   else if (!pay({ gems: c.gems, from: "vault" }, "fab." + id + "." + part)) return "NEED " + c.gems + " GEMS";
   (salv.parts[id] = salv.parts[id] || []).push(part);

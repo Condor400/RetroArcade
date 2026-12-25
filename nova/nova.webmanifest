@@ -1,0 +1,10 @@
+{
+  "name": "NOVA",
+  "short_name": "NOVA",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "background_color": "#000000",
+  "theme_color": "#000000"
+}
