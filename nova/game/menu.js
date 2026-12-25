@@ -15,11 +15,12 @@ const MENU = {
     if (lv <= 0) return null;
     const s = { score, lives: lv, wave, nextLife, run: lost ? 0 : cleanRun, lost: lost || waveLost,
       s1: slotCharges.slice(), s1Kills: slotKills.slice(), orb: orbiters.map(o => [o.cls, o.slot]), last: lastUsed, iron: ironUsed, gems: gemsGot, cw: lastCometWave, pr: prSaveRun(),
-      area: depot && depot.back ? depot.back.area : area.id, heat: depot && depot.back ? depot.back.heat : areaHeat.map(h => h.id), purse: gemPurse, pp: pursePart, haul: haulStops, buffs: runBuffs, plate: depotPlate };     // the sector's area and heat (game/paths.js)
+      area: depot && depot.back ? depot.back.area : area.id, heat: depot && depot.back ? depot.back.heat : areaHeat.map(h => h.id), purse: gemPurse, pp: pursePart, haul: haulStops, buffs: runBuffs, plate: depotPlate, star: starSave(),
+      job: depotJob, intel: depotIntel, hold: depotHold };   // Dec 21 2026: the depot's contract, counter item and HOLD     // the sector's area and heat (game/paths.js)
     // the wave is already won (its gates or the depot are up): RESUME brings you back to the gates of
     // this same wave (between), not straight into the next one, which skipped a wave number in the run
     // stats and lost the gate pick (b3 fix)
-    if (clearing || (raidersLeft <= 0 && !boss && bossT <= 0)) { s.between = 1; s.lost = false; s.iron = false; }
+    if (clearing || (raidersLeft <= 0 && !boss && bossT <= 0 && !alphaBusy())) { s.between = 1; s.lost = false; s.iron = false; }
     else s.left = raidersLeft;
     s.rocks = rocks.map(r => [r.size, Math.round(r.x), Math.round(r.y), +r.vx.toFixed(1), +r.vy.toFixed(1), r.seed, r.iron ? r.hp : 0]);
     return s;
@@ -44,13 +45,18 @@ const MENU = {
     if (Array.isArray(s.orb) && s.orb.every(Array.isArray) && s.orb.every(([c, k]) => list[k | 0] === orbClass(c))) s.orb.forEach(([c, k]) => addOrbiter(c, k)); else fillOrbiters();
     lastCometWave = s.cw != null ? s.cw | 0 : wave - 1;
     setArea(s.area && AREA[s.area] && !AREA[s.area].depot ? s.area : AREAS.start, Array.isArray(s.heat) ? s.heat : []);
+    starLoad(s.star);                                // the corner star: its corner, how big the black hole is
     gemPurse = Math.max(0, s.purse | 0); haulStops = clamp(s.haul | 0, 0, 20);
     pursePart = Array.isArray(s.pp) ? s.pp.filter(r => Array.isArray(r) && salvPart(r[0], r[1])).slice(0, 40) : []; depotPlate = !!s.plate;
     runBuffs = {}; if (s.buffs && typeof s.buffs === "object") for (const k in s.buffs) if (DEPOT_ITEM[k]) runBuffs[k] = clamp(s.buffs[k] | 0, 0, DEPOT_ITEM[k].max);
+    const sj = s.job, J = sj && JOB[sj.id];
+    depotJob = J ? { id: sj.id, n: clamp(sj.n | 0, 0, J.need), done: !!sj.done } : null;
+    depotIntel = INTEL[s.intel] && s.intel !== "cost" ? s.intel : null;
+    depotHold = typeof s.hold === "string" ? s.hold : null;
     statsDirty();
     spawnWave();
-    if (s.rocks) rocks = s.rocks.map(([sz, x, y, vx, vy, seed, ih], size) => (size = clamp(sz | 0, 0, XL), { size, x, y, vx, vy, seed, spin: rnd(0, SPIN_FRAMES), spinV: rnd(-6, 6) * (rockTier(size) + 1.5) * 0.6, nv: 0,
-      iron: ih > 0, hp: ih > 0 ? clamp(ih | 0, 1, IRON_HP[size]) : 1, flash: 0 }));
+    if (s.rocks) rocks = s.rocks.map(([sz, x, y, vx, vy, seed, ih], size) => (size = clamp(sz | 0, 0, ROCK_MAX), { size, x, y, vx, vy, seed, spin: rnd(0, SPIN_FRAMES), spinV: rockSpin(size), nv: 0,
+      iron: ih > 0, hp: ih > 0 ? clamp(ih | 0, 1, IRON_HP[size]) : (MET.hp[size] || 1), flash: 0 }));
     if (s.left != null) raidersLeft = clamp(s.left | 0, 0, waveRaiders(wave));
     if (s.between) {                                 // saved after the wave was won: wait at its gates again
       raidersLeft = 0; boss = null; bossT = 0; flitQ = 0; cometDue = false; cometLeft = 0; endEvent();   // its event is over too
@@ -67,7 +73,7 @@ const MENU = {
       "HAUL BONUS: every depot you leave without banking adds 25% to your next bank, up to double. Banking any amount resets it, so bank early to play safe or hold out for a bigger haul.",
       "Purse gems pay for depot services, stock and charms. Vault gems pay for the ARMORY and new frames in the HANGAR. Pilot Ranks and challenges pay gems straight into the vault.",
       "#NOVA ARMORY",
-      "Open FLEET on the title screen to equip Nova frames. New frames are not bought: each one is rebuilt from five named parts found in SALVAGE CRATES. Bosses, elite raiders, convoys, derelicts, pulsars and supernovas drop them. A crate's part rides in your purse until you BANK at a depot. A frame's gun and signature parts only come from its favoured source (see its BLUEPRINT). TRACK a blueprint to pull hull and engine parts toward it. A part you already have becomes SCRAP, and scrap or vault gems can FABRICATE a missing part. Some depots have a PARTS BROKER that sells a missing hull or engine for purse gems, banked on the spot. With all five banked, ASSEMBLE it for a vault-gem fee. PROTOTYPE frames have a sixth part, a core that only drops from one boss late in a run and can never be fabricated. Their hull and engine only turn up in crates once the core is banked.",
+      "Open FLEET on the title screen to equip Nova frames. New frames are not bought: each one is rebuilt from five named parts found in SALVAGE CRATES. Bosses, elite raiders, convoys, derelicts, pulsars and supernovas drop them. A crate's part rides in your purse until you BANK at a depot. A frame's gun and signature parts only come from its favoured source (see its BLUEPRINT). TRACK a blueprint to pull hull and engine parts toward it. A part you already have becomes SCRAP, and scrap or vault gems can FABRICATE a missing part. Some depots have a PARTS BROKER that sells a missing hull or engine for purse gems, banked on the spot. With all five banked, ASSEMBLE it for a vault-gem fee. PROTOTYPE frames have a sixth part, a core that only drops from one boss late in a run and can never be fabricated. Their hull and engine only turn up in crates once the core is banked. NOVA PRIME, the FLAGSHIP, works the same way but its parts drop from any boss after wave 20, and none of them can be fabricated.",
       "Open FLEET on the title screen to equip Nova frames. Each frame carries its own built-in boons.",
       "Open NOVA ARMORY to improve your frame, weapons and systems. Tap an upgrade once to inspect it, then again to buy it. Abilities are not bought or picked: every frame in the HANGAR carries its own two.",
       "CHARMS are sold for gems at the SUPPLY DEPOT during a mission. They turn up at random in each stop's stock, and a charm lasts the rest of that mission. Each one costs more than the last. Your Pilot Rank sets how many you can fit: one slot at rank 4, two at rank 12, three at rank 20.",
@@ -82,13 +88,13 @@ const MENU = {
       "The XP you earn in a ship also levels that ship's MASTERY (shown as M1 to M10 in the Hangar). Each level adds a small perk to that ship only.",
       "#NOVA FLEET",
       "There are no boon cards in a mission: each Nova frame carries its own boons. COMET and PULSE are agile; WRAITH favors drift and precision; AEGIS and STARFORGE are armored specialist frames.",
-      "Each frame also has a GROWTH rate (shown on its Hangar card): how much it gains from Armory upgrades and mastery in speed, thrust, fuel, turning, fire rate and range. NOVA PRIME starts average but grows the most; the starter-friendly frames start strong and grow slower. Shields, spare ships and drones never scale.",
+      "Each frame also has a GROWTH rate (shown on its Hangar card): how much it gains from Armory upgrades and mastery in speed, thrust, fuel, turning, fire rate and range. The SPARROW starter grows at the normal rate, NOVA PRIME (the endgame flagship) grows the most, and the strong fleet frames grow slower. Shields, spare ships and drones never scale.",
       "#YOUR SAVE",
       "Pick PROFILE in the menu (top left) to see your service record. From the title screen it can also BACK UP your save as text you paste somewhere safe, RESTORE a backup, or ERASE all progress for a fresh start. Your settings are never touched.",
     ] },
     { title: "HOW TO PLAY", text: [
       "#GOAL",
-      "Each sector sends raiders at you: reduce the RAIDERS count at the top left to clear it. Meteors drift across a sky that wraps around at every edge. Now and then a broken meteor leaves a gem: every gem gives points and goes in your purse (bank them at a depot), and gems bring back orbiters you lost. Small pieces fly off the edge for good.",
+      "Each sector sends the Vetch, an alien hive, at you: reduce the ALIENS count at the top left to clear it. Meteors drift across a sky that wraps around at every edge. Now and then a broken meteor leaves a gem: every gem gives points and goes in your purse (bank them at a depot), and gems bring back orbiters you lost. Small pieces fly off the edge for good.",
       "Big meteors split into two medium ones, medium into two small ones, and small ones crumble away.",
       "#CONTROLS",
       "NOVA fills the whole screen. The see-through stick and buttons float over the bottom of it.",
@@ -99,10 +105,15 @@ const MENU = {
       "The menu button is at the top left; the speaker at the top right mutes.",
       "#SECTOR PATHS",
       "When a sector is cleared, three gates open: LEFT, TOP and RIGHT. Fly into one to pick where you go next. Nothing can hit you while the gates are open.",
-      "Once every 5 sectors, before a boss, you stop at the SUPPLY DEPOT first. Shop there, then LEAVE DEPOT brings you up to the three gates.",
-      "Each gate names its area (OPEN FIELD, ORE BELT, RAIDER LANE, COMET STORM, VOID RIFT) and its score multiplier. Orange HEAT modifiers make the sector harder and raise the multiplier, and more points means more Nova Shards. One gate is always free of heat.",
-      "#SECTOR EVENTS",
-      "From sector 3 a gate can also carry a violet SECTOR EVENT (a star pip): BLACK HOLE pulls everything in, so stay off its horizon and lead raiders into it. PULSAR sweeps two beams round the field: watch the dashed warning and duck behind a big meteor. WORMHOLES link two portals: your shots come out as seeking PORTAL BOLTS, and your ship comes out with a speed kick and a burst that blasts what's near. SUPERNOVA counts down: clear the sector before it blows, or hide in a big meteor's shadow, because its shockwave destroys your ship whatever shields you have. DERELICT FREIGHTER: shoot its containers open for gems, a rare weapon cache, or hostile drones. CONVOY AMBUSH: keep a friendly hauler alive until it crosses (or you clear the sector) for gems. Your own shots scrape it a little, so watch your aim.",
+      "Once every 5 sectors, after you beat the boss, you stop at the SUPPLY DEPOT. Shop there, then LEAVE DEPOT brings you up to the three gates.",
+      "#THE EXPEDITION",
+      "An expedition is " + EXPED.sectors + " sectors long and ends on THE HARROW. Beat it and the run is a win. At the depot after it, LEAVE lets you GO HOME, which banks everything you carry and ends the run, or DIVE DEEPER for " + EXPED.sectors + " more sectors. If you die on a dive you keep the win but lose what you haven't banked. Dives have harder rules: more aliens on screen, HEAT on every gate, more encounters beside the star, mini bosses that bring an elite escort on dive 1 and hunt in pairs from dive 2, and new moves from THE SPINDLE and THE MAW.",
+      "Each gate names its area (OPEN FIELD, ORE BELT, HIVE LANE, COMET STORM, VOID RIFT) and its score multiplier. Orange HEAT modifiers make the sector harder and raise the multiplier, and more points means more Nova Shards. Until you dive, one gate is always free of heat.",
+      "#THE DYING STAR",
+      "One star follows your whole expedition from the same top corner. SECTORS 1 TO 4: it is about to go SUPERNOVA. In sectors 2 and 3 it throws FLARES: get out of the orange wedge, or behind a big meteor. A flare takes your shield, or shoves you and burns off fuel if you have none up. In sector 4 it counts down: clear the sector first, or be in a big meteor's shadow when it blows (COVERED shows under your ship), because the blast destroys your ship whatever shields you have. SECTORS 6 TO 9: a PULSAR sweeps its beams across the field. A dashed line shows the edge where the next beam comes in. Duck behind a big meteor, let the beams kill for you (they pay points), and fly close along a beam to GRAZE it and charge your abilities. SECTORS 11 TO 14: a BLACK HOLE that grows from sector to sector. Stay off its horizon, sling round it for speed and lead aliens into it.",
+      "There are no gates before a boss: the star changes, and the boss comes out of it. The last sector before each boss pays bonus gems and points.",
+      "#ENCOUNTERS",
+      "CONVOY AMBUSH: keep a friendly hauler alive until it crosses (or you clear the sector) for gems. Your own shots scrape it a little, so watch your aim. On any wave but a boss wave, a DERELICT FREIGHTER may drift through: shoot its containers open for gems, a ship part and UPGRADE CACHES (signature shots, rapid fire, heavy rounds, long scope, afterburner, a shield cell or a power cell). PURPLE containers hold hostile drones, every time. On a dive, WORMHOLES may link two portals: your shots come out as seeking PORTAL BOLTS, and your ship comes out with a speed kick and a burst that blasts what's near.",
       "#EARN YOUR POWER",
       "Each frame carries its own boons and up to 4 orbiters, all launched with it. Lost orbiters come back at the start of the next sector, or with gems.",
       "ATTACK orbiters (blue) shoot enemies, BREAKER orbiters (orange) shoot meteors and SHIELD orbiters (gold) recharge your shield. Level II ones, with white spikes, are stronger.",
@@ -114,35 +125,38 @@ const MENU = {
       "Meteors and Flitters you break while flying fast pay more: x2 from about half your top speed, x4 near top speed. The SPD meter beside the stick shows it, with the bonus under it; the marks are where each bonus starts.",
     ] },
     { title: "DEBRIS", cards: [
-      { name: "XL METEOR", pts: ROCK_POINTS[XL] + "   FROM WAVE " + MET.xlFromWave, fps: 8, scale: 1, art: () => menuSpin(XL), lines: ["HUGE AND SLOW. SPLITS INTO TWO BIG METEORS."] },
-      { name: "BIG METEOR", pts: String(ROCK_POINTS[0]), fps: 10, scale: 2, art: () => menuSpin(0), lines: ["SLOW. SPLITS INTO TWO MEDIUM METEORS."] },
-      { name: "MEDIUM METEOR", pts: String(ROCK_POINTS[1]), fps: 12, scale: 2, art: () => menuSpin(1), lines: ["FASTER. SPLITS INTO TWO SMALL METEORS."] },
+      { name: "COLOSSAL METEOR", pts: ROCK_POINTS[COLOSSAL] + "   FROM WAVE " + MET.colossal.from, fps: 6, scale: 1, art: () => menuSpin(COLOSSAL), lines: ["A DRIFTING MOUNTAIN. TAKES " + MET.hp[COLOSSAL] + " HITS. BREAKS INTO A HUGE METEOR, OFTEN WITH AN XL OR A BIG ONE BESIDE IT."] },
+      { name: "HUGE METEOR", pts: ROCK_POINTS[HUGE] + "   FROM WAVE " + MET.huge.from, fps: 7, scale: 1, art: () => menuSpin(HUGE), lines: ["VAST AND SLOW. TAKES " + MET.hp[HUGE] + " HITS. BREAKS INTO AN XL METEOR AND USUALLY A BIG ONE OR TWO."] },
+      { name: "XL METEOR", pts: ROCK_POINTS[XL] + "   FROM WAVE " + MET.xlFromWave, fps: 8, scale: 1, art: () => menuSpin(XL), lines: ["HUGE AND SLOW. SPLITS INTO A BIG METEOR, USUALLY TWO."] },
+      { name: "BIG METEOR", pts: String(ROCK_POINTS[0]), fps: 10, scale: 2, art: () => menuSpin(0), lines: ["SLOW. SPLITS INTO A MEDIUM METEOR, USUALLY TWO."] },
+      { name: "MEDIUM METEOR", pts: String(ROCK_POINTS[1]), fps: 12, scale: 2, art: () => menuSpin(1), lines: ["FASTER. SPLITS INTO A SMALL METEOR, USUALLY TWO."] },
       { name: "SMALL METEOR", pts: String(ROCK_POINTS[2]), fps: 14, scale: 2, art: () => menuSpin(2), lines: ["QUICK AND HARD TO HIT. CRUMBLES AWAY, SOMETIMES LEAVING A GEM. IT DOES NOT WRAP: ONCE IT FLIES OFF THE EDGE IT IS GONE."] },
-      { name: "GEM", pts: String(CFG.stats.gemPoints.base) + "+", scale: 2, art: () => sprite("gem", pal()), lines: ["RARE SALVAGE: POINTS AND A GEM FOR YOUR PURSE. WHILE YOUR SHIP IS MISSING AN ORBITER IT LOST THIS SECTOR, EVERY " + CFG.stats.gemOrbiter.base + " GEMS BRING ONE BACK. COMETS ALWAYS LEAVE ONE; METEORS AND RAIDERS SELDOM DO."] },
+      { name: "GEM", pts: String(CFG.stats.gemPoints.base) + "+", scale: 2, art: () => sprite("gem", pal()), lines: ["RARE SALVAGE: POINTS AND A GEM FOR YOUR PURSE. WHILE YOUR SHIP IS MISSING AN ORBITER IT LOST THIS SECTOR, EVERY " + CFG.stats.gemOrbiter.base + " GEMS BRING ONE BACK. COMETS ALWAYS LEAVE ONE; METEORS AND ALIENS SELDOM DO."] },
     ] },
-    { title: "RAIDERS", cards: [
-      { name: "MANTA", boss: true, pts: String(ENEMIES.manta.points), art: () => [sprite("manta0", pal()), sprite("manta1", pal())], lines: ["A BIG ALIEN SHIP. CRUISES ACROSS AND FIRES SINGLE SHOTS IN RANDOM DIRECTIONS."] },
-      { name: "NEEDLE", boss: true, pts: String(ENEMIES.needle.points), fps: 8, art: () => [sprite("needle0", pal()), sprite("needle1", pal())], lines: ["SMALL AND QUICK. AIMS STRAIGHT AT YOU, AND GETS SHARPER AS YOU SCORE."] },
-      { name: "FLITTER", pts: FLIT.points + "   FROM WAVE " + FLIT.fromWave, fps: 6, scale: 3, art: () => [sprite("flit0", pal()), sprite("flit1", pal())], lines: ["TINY MOTHS OF LIGHT THAT FLUTTER AT YOU IN FLOCKS. ONE HIT EACH. A METEOR SWATS THEM TOO. THEY CHARGE YOUR EQUIPPED NOVA SYSTEM."] },
+    { title: "ALIENS", cards: [
+      { name: "DRONE", boss: true, pts: String(ENEMIES.manta.points), art: () => [sprite("manta0", pal()), sprite("manta1", pal())], lines: ["THE HIVE'S WORKERS. THEY FLOCK, DART AND GLIDE AROUND YOU, SPITTING SINGLE SHOTS IN RANDOM DIRECTIONS. EVERY ALIEN CORE GLOWS ON THE HIVE'S HEARTBEAT."] },
+      { name: "STINGER", boss: true, pts: String(ENEMIES.needle.points), fps: 8, art: () => [sprite("needle0", pal()), sprite("needle1", pal())], lines: ["DEADLY. HANGS BACK, AIMS STRAIGHT AT YOU AND GETS SHARPER AS YOU SCORE. A RED RING GROWS AROUND IT JUST BEFORE EVERY SHOT: MOVE THEN. IT SLIPS ASIDE AFTER FIRING."] },
+      { name: "LARVA", pts: FLIT.points + "   FROM WAVE " + FLIT.fromWave, fps: 6, scale: 3, art: () => [sprite("flit0", pal()), sprite("flit1", pal())], lines: ["VETCH YOUNG IN A TIGHT SWARM. HARMLESS: FLY THROUGH THEM OR SHOOT ONE AND THE WHOLE CLUMP POPS. LEFT ALONE TOO LONG A SWARM FLASHES, THEN HATCHES INTO A DRONE. THEY CHARGE YOUR ABILITIES."] },
     ] },
-    { title: "MORE RAIDERS", cards: [
-      { name: "SKIMMER", pts: ENEMIES.skimmer.points + "   FROM WAVE " + ENEMIES.skimmer.fromWave, fps: 6, scale: 3, art: () => [sprite("skimmer0", pal()), sprite("skimmer1", pal())], lines: ["WEAVES UP AND DOWN AND SHOOTS AT YOU. MANTAS AND SKIMMERS CAN COME IN GROUPS OF 2 OR 3."] },
-      { name: "LANCER", pts: ENEMIES.lancer.points + "   FROM WAVE " + ENEMIES.lancer.fromWave, fps: 6, scale: 3, art: () => [sprite("lancer0", pal()), sprite("lancer1", pal())], lines: ["NO GUN. IT HUNTS YOU DOWN AND TRIES TO RAM YOU. KEEP MOVING AND SHOOT IT."] },
-      { name: "WARDEN", pts: ENEMIES.layer.points + "   FROM WAVE " + ENEMIES.layer.fromWave, fps: 4, scale: 3, art: () => [sprite("layer0", pal()), sprite("layer1", pal())], lines: ["A SLOW ARMORED SHIP. TAKES " + ENEMIES.layer.hp + " SHOTS AND FIRES ONE SLOW SHOT AT YOU."] },
+    { title: "MORE ALIENS", cards: [
+      { name: "WEAVER", pts: ENEMIES.skimmer.points + "   FROM WAVE " + ENEMIES.skimmer.fromWave, fps: 6, scale: 3, art: () => [sprite("skimmer0", pal()), sprite("skimmer1", pal())], lines: ["WEAVES IN ITS OWN RHYTHM AND SHOOTS AT YOU. WEAVERS CIRCLE YOU FROM BOTH SIDES. DRONES AND WEAVERS CAN COME IN GROUPS OF 2 OR 3."] },
+      { name: "RAVAGER", pts: ENEMIES.lancer.points + "   FROM WAVE " + ENEMIES.lancer.fromWave, fps: 6, scale: 3, art: () => [sprite("lancer0", pal()), sprite("lancer1", pal())], lines: ["DEADLY. NO GUN: IT HUNTS YOU IN BURSTS. CLOSE IN, ITS MANDIBLES OPEN (A RED RING), THEN IT LUNGES STRAIGHT AT YOU: SIDESTEP, IT BARELY TURNS."] },
+      { name: "OVERSEER", pts: ENEMIES.layer.points + "   FROM WAVE " + ENEMIES.layer.fromWave, fps: 4, scale: 3, art: () => [sprite("layer0", pal()), sprite("layer1", pal())], lines: ["A SLOW, ARMORED COMMANDER CASTE. TAKES " + ENEMIES.layer.hp + " SHOTS AND FIRES ONE SLOW SHOT AT YOU. IT LEADS FORMATIONS: KILL IT AND ITS WING BREAKS."] },
     ] },
     { title: "THE HARROW", cards: [
-      { name: BOSS.name, boss: true, pts: BOSS.points + " X WAVE / " + BOSS.every, fps: 4, art: () => [sprite("harrow0", pal()), sprite("harrow1", pal())], lines: ["A BOSS SHIP EVERY " + BOSS.every + "TH WAVE. IT TAKES " + BOSS.hp + " HITS (MORE EACH TIME IT RETURNS; A NOVA PULSE DOES " + ABILITIES[0].bossDamage + "). IT FLIES IN FAST FROM ANY EDGE WITH A MANTA ESCORT, FIRES ONE AIMED SHOT AT A TIME AND SOMETIMES CALLS A FLITTER. " + BOSS.relays.n + " RELAY DRONES ORBIT IT AND FEED ITS SHIELD: SHOOT THEM DOWN TO HURT IT. A SOLAR FLARE NOW AND THEN STUNS IT. THE WAVE ENDS ONCE IT IS DOWN."] },
-      { name: "COMET", pts: COMET.points + "   FROM WAVE " + COMET.fromWave, scale: 3, art: () => rockSprite(8, 77, 0, pal()), lines: ["A RARE FAST METEOR THAT STREAKS STRAIGHT ACROSS ONCE. A BLINKING DOT AT THE EDGE WARNS YOU FIRST. IT SMASHES THROUGH SHIPS, RAIDERS AND SMALLER METEORS WITHOUT STOPPING; A BIG METEOR STOPS IT AND BURSTS INTO SMALL PIECES. SOME GLOW BLUE: RICH IN ORE, THEY LEAVE MORE GEMS."] },
+      { name: BOSS.name, boss: true, pts: BOSS.points + " X WAVE / " + BOSS.every, fps: 4, art: () => [sprite("harrow0", pal()), sprite("harrow1", pal())], lines: ["A BOSS COMES EVERY " + BOSS.every + "TH WAVE, IN TURN: THE SPINDLE, THE MAW, THEN THE HARROW, THE HIVE'S COMMANDER AND THE STRONGEST. IT TAKES " + BOSS.hp + " HITS (MORE EACH TIME IT RETURNS; A NOVA PULSE DOES " + ABILITIES[0].bossDamage + "). " + BOSS.relays.n + " NERVE NODES FEED ITS SHIELD: POP THEM TO HURT IT. ITS DECK LAUNCHES TROOPS, AND EACH BROKEN PHASE SENDS A SQUAD. WHEN ITS CORE FLASHES RED, EVERY DRONE IT COMMANDS FIRES AT YOU AT ONCE: THIN THEM OUT OR HIDE BEHIND A ROCK. IT GROWS STRONGER EACH TIME IT RETURNS. A SOLAR FLARE NOW AND THEN STUNS IT."] },
+      { name: "COMET", pts: COMET.points + "   FROM WAVE " + COMET.fromWave, scale: 3, art: () => rockSprite(8, 77, 0, pal()), lines: ["A RARE FAST METEOR THAT STREAKS STRAIGHT ACROSS ONCE. A BLINKING DOT AT THE EDGE WARNS YOU FIRST. IT SMASHES THROUGH SHIPS, ALIENS AND SMALLER METEORS WITHOUT STOPPING; A BIG METEOR STOPS IT AND BURSTS INTO SMALL PIECES. SOME GLOW BLUE: RICH IN ORE, THEY LEAVE MORE GEMS."] },
     ] },
     { title: "MORE BOSSES", cards: [
-      { name: ENEMY_DATA.maw.name, boss: true, pts: ENEMY_DATA.maw.points + " X BOSS NUMBER", fps: 4, art: () => [sprite("maw0", pal()), sprite("maw1", pal())], lines: ["THE BOSSES TAKE TURNS: THE HARROW, THE MAW, THE SPINDLE. THE MAW WARPS IN, DRIFTS AND FIRES FANS OF THREE. ITS HIDE TURNS ASIDE MOST FIRE. WHEN RINGS CLOSE IN ON IT, IT IS INHALING: YOUR SHIP IS DRAGGED TOWARD IT AND IT REELS IN A BIG METEOR. SHOOT THE METEOR INTO ITS MOUTH BEFORE THE BREATH ENDS AND IT CHOKES: HIT THE GLOWING WEAK POINT. MISS, AND IT SPITS A WIDE FAN."] },
-      { name: ENEMY_DATA.spindle.name, boss: true, pts: ENEMY_DATA.spindle.points + " X BOSS NUMBER", fps: 6, art: () => [sprite("spindle0", pal()), sprite("spindle1", pal())], lines: ["STREAKS ACROSS THE SKY, THEN HANGS NEAR THE TOP FIRING AIMED PAIRS. NOW AND THEN IT SLIPS OFF THE SIDE AND A BLINKING LINE MARKS WHERE IT WILL DASH THROUGH: GET OFF THE LINE. THE DASH LEAVES PYLONS ON THE LINE, TETHERED TO IT: SHOOT THEM TO SHOCK AND STUN IT, ALL OF THEM TO OVERLOAD IT."] },
+      { name: ENEMY_DATA.maw.name, boss: true, pts: ENEMY_DATA.maw.points + " X BOSS NUMBER", fps: 4, art: () => [sprite("maw0", pal()), sprite("maw1", pal())], lines: ["THE VETCH ELDER. IT WARPS IN, DRIFTS AND FIRES STREAMS OF AIMED BARBS. ITS HIDE TURNS ASIDE MOST FIRE. WHEN RINGS CLOSE IN ON IT, IT IS INHALING: YOUR SHIP IS DRAGGED TOWARD IT AND IT REELS IN A BIG METEOR. SHOOT THE METEOR INTO ITS MOUTH BEFORE THE BREATH ENDS AND IT CHOKES: HIT THE GLOWING CORE. MISS, AND WHEN ITS MOUTH FLASHES RED IT SPITS THE METEOR BACK AT YOU."] },
+      { name: ENEMY_DATA.spindle.name, boss: true, pts: ENEMY_DATA.spindle.points + " X BOSS NUMBER", fps: 6, art: () => [sprite("spindle0", pal()), sprite("spindle1", pal())], lines: ["THE FIRST BOSS. IT STREAKS ACROSS THE SKY, THEN HANGS NEAR THE TOP FIRING AIMED PAIRS. NOW AND THEN IT SLIPS OFF THE SIDE AND A RED LINE FLICKERS WHERE IT WILL DASH THROUGH: GET OFF THE LINE. LATER IT CAN DASH TWICE. THE DASH LEAVES SPORE PODS TETHERED TO IT: SHOOT THEM TO SHOCK AND STUN IT, ALL OF THEM TO OVERLOAD IT. FLY ALONG ITS WAKE AND YOU GO FASTER THAN YOUR ENGINE CAN."] },
     ] },
     { title: "ELITES AND DEPOTS", text: [
-      "#ELITE RAIDERS",
-      "From wave " + ENEMY_DATA.elites.fromWave + ", a raider sometimes comes as an ELITE, circled by a colored ring. SHIELDED ones take extra hits, SWIFT ones fly and fire faster, SPLITTING ones break into two Mantas, and CLOAKED ones are hard to see until they are close. Elites pay double points and XP and always drop gems. Raider Lanes and ELITE GUARD heat bring more of them.",
+      "#ELITE ALIENS",
+      "From wave " + ENEMY_DATA.elites.fromWave + ", an alien sometimes comes as an ELITE, circled by a colored ring. SHIELDED ones take extra hits, SWIFT ones fly and fire faster, SPLITTING ones break into two Drones, and CLOAKED ones are hard to see until they are close. Elites pay double points and XP and always drop gems. Hive Lanes and ELITE GUARD heat bring more of them.",
       "#SUPPLY DEPOTS",
-      "Every gem you collect is counted (GEMS at the top left) and kept for the next SUPPLY DEPOT. A depot comes once every 5 sectors, right before each boss: a calm stop with a station. Fly into the station to spend gems. SERVICES (spare ship, overcharge, drone refit, barrier plate) are always on sale; the STOCK below is 4 upgrades and charms picked for your ship that change every stop and last the rest of the run (charms only while you have a free charm slot). RESTOCK swaps the stock for a few gems. LEAVE takes you to the boss sector's three gates.",
+      "Every gem you collect is counted (GEMS at the top left) and kept for the next SUPPLY DEPOT. A depot comes once every 5 sectors, right after each boss: a calm stop with a station. Fly into the station to spend gems. SERVICES (spare ship, overcharge, drone refit, barrier plate) are always on sale; the STOCK below is 4 upgrades and charms picked for your ship that change every stop and last the rest of the run (charms only while you have a free charm slot). RESTOCK swaps the stock for a few gems. HOLD keeps one stock row for the next stop. Select a stat upgrade to see your stat before and after. LEAVE takes you to the next sector's three gates.",
+      "The INTEL AND JOBS page names the next boss and how to beat it, and sells one counter item for that fight only. It also offers two CONTRACTS: take one, finish it before the next depot, and that depot pays its gems into your purse.",
       "#CODEX",
       "The PILOT page on the title screen has a CODEX with the story of every boss, elite and area you have met.",
     ] },
@@ -152,7 +166,7 @@ const MENU = {
       { name: "ORBITER", fps: 8, scale: 3, art: () => menuOrbitArt(), lines: ["CIRCLES YOUR SHIP AND BLOCKS ONE CONTACT HIT. EACH FRAME CARRIES UP TO " + ORB.max + ". ATTACK DRONES SHOOT ENEMIES, BREAKERS SHOOT METEORS, SHIELD DRONES RECHARGE YOUR SHIELD. LEVEL II DRONES ARE STRONGER."] },
     ] },
     { title: "NOVA SYSTEMS", cards: ABILITIES.map(a => ({ name: a.name, scale: 3, art: () => slotArt(a.id, ABILITY_ART[a.id]),
-      pts: "ON: " + (SHIPS.filter(h => (h.abilities || []).includes(a.id)).map(h => h.name).join(", ") || "NO FRAME"), lines: [a.help || a.desc] })) },
+      pts: "ON: " + (SHIPS.filter(h => (h.abilities || []).includes(a.id)).map(h => h.name).join(", ") || "NO FRAME"), lines: [abilityText(a).help || abilityText(a).desc] })) },
   ],
 };
 function slotArt(key, rows) {       // a touchpad slot icon, for the How to Play page

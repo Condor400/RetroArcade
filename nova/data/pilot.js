@@ -13,7 +13,6 @@ const PILOT = {
   // MEDAL TIERS: how hard a medal is sets what it pays
   // ===================================================================
   tiers: [
-    // points cut Dec 15 2026 (were 250/750/2000/5000): medals were 39% of all score
     // scale: size of the medal's floating name over the kill (its points line is one size smaller, at least 1)
     { name: "BRONZE", col: "#d08a4a", points: 150, xp: 5, scale: 1 },
     { name: "SILVER", col: "#c8d4e4", points: 400, xp: 15, scale: 1 },
@@ -34,7 +33,6 @@ const PILOT = {
   // ===================================================================
   medals: [
     // MULTI-KILLS: chain = kills (raiders, comets, bosses) each within multiSecs of the last. Every step of a chain pays.
-    // (Dec 16 2026: chains go to 10; triple was silver and every kill past 3 paid a gold OVERDRIVE.)
     { id: "double", name: "DOUBLE DOWN", tier: 0, chain: 2, desc: "2 KILLS CLOSE TOGETHER" },
     { id: "triple", name: "TRIPLE THREAT", tier: 0, chain: 3, desc: "3 KILLS CLOSE TOGETHER" },
     { id: "overkill", name: "OVERDRIVE", tier: 1, chain: 4, desc: "4 KILLS CLOSE TOGETHER" },
@@ -45,7 +43,6 @@ const PILOT = {
     { id: "multi9", name: "EVENT HORIZON", tier: 3, chain: 9, desc: "9 KILLS CLOSE TOGETHER" },
     { id: "multi10", name: "BIG BANG", tier: 4, chain: 10, desc: "10 KILLS CLOSE TOGETHER" },
     // STREAKS: kills (raiders, comets, bosses) without losing a ship. Past the last one it comes again every streakRepeat kills.
-    // (Dec 16 2026: UNSTOPPABLE no longer repeats every 10; the higher streaks replace that.)
     { id: "streak5", name: "HOT STREAK", tier: 0, streak: 5, desc: "5 KILLS WITHOUT LOSING A SHIP" },
     { id: "streak10", name: "RAMPAGE", tier: 1, streak: 10, desc: "10 KILLS WITHOUT LOSING A SHIP" },
     { id: "streak20", name: "UNSTOPPABLE", tier: 2, streak: 20, desc: "20 KILLS WITHOUT LOSING A SHIP" },
@@ -68,14 +65,18 @@ const PILOT = {
     { id: "broadside", name: "WRECKING BALL", tier: 2, ab: "drive", kills: 4, desc: "DOWN 4 ENEMIES WITH ONE COMET DRIVE" },
     { id: "conductor", name: "CONDUCTOR", tier: 1, ab: "arc", kills: 5, desc: "DOWN 5 ENEMIES WITH ONE ARC DISCHARGE" },
     { id: "stormcaller", name: "STORMCALLER", tier: 3, ab: "arc", kills: 10, desc: "DOWN 10 ENEMIES WITH ONE ARC DISCHARGE" },
+    { id: "gyre", name: "SAUCER ACE", tier: 2, desc: "DOWN THE GYRE WITHOUT TAKING A HIT" },   // b65: the alpha (game/alphas.js)
+    { id: "matron", name: "BROOD BREAKER", tier: 2, desc: "DOWN THE BROOD MATRON BEFORE ANY OF ITS BROOD GROWS INTO A DRONE" },   // b70
+    { id: "beetle", name: "FLANKER", tier: 2, desc: "DOWN THE SIEGE BEETLE WITHOUT TAKING A HIT" },   // b70
+    { id: "stalker", name: "MATADOR", tier: 2, desc: "DOWN THE STALKER WITHOUT TAKING A HIT" },   // b82: the second fast alpha
     { id: "commander", name: "COMMANDER DOWN", tier: 1, desc: "DOWN A FORMATION COMMANDER WHILE ITS WING STILL FLIES" },
-    { id: "phase", name: "PHASE STRIKE", tier: 0, desc: "DOWN A RAIDER WITHIN 2 SECONDS OF A PHASE WARP" },
+    { id: "phase", name: "PHASE STRIKE", tier: 0, desc: "DOWN AN ALIEN WITHIN 2 SECONDS OF A PHASE WARP" },
     // FEATS
-    { id: "longshot", name: "LONG SHOT", tier: 0, points: 50, desc: "DOWN A RAIDER AT THE END OF YOUR RANGE" },
-    { id: "pointblank", name: "POINT BLANK", tier: 0, desc: "DOWN A RAIDER RIGHT BESIDE YOU" },
-    { id: "afterburner", name: "AFTERBURNER", tier: 1, desc: "DOWN A RAIDER AT X4 SPEED" },
+    { id: "longshot", name: "LONG SHOT", tier: 0, points: 50, desc: "DOWN AN ALIEN AT THE END OF YOUR RANGE" },
+    { id: "pointblank", name: "POINT BLANK", tier: 0, desc: "DOWN AN ALIEN RIGHT BESIDE YOU" },
+    { id: "afterburner", name: "AFTERBURNER", tier: 1, desc: "DOWN AN ALIEN AT X4 SPEED" },
     { id: "avalanche", name: "AVALANCHE", tier: 1, desc: "BREAK 10 METEOR PIECES IN 1.5 SECONDS" },
-    { id: "flock", name: "MOTH LIGHT", tier: 1, desc: "DOWN 4 FLITTERS IN 2 SECONDS" },
+    { id: "flock", name: "MOTH LIGHT", tier: 1, desc: "DOWN 4 LARVAE IN 2 SECONDS" },
     { id: "comet", name: "COMET BREAKER", tier: 0, desc: "SHOOT DOWN A COMET" },
     { id: "ore", name: "ORE STRIKE", tier: 1, desc: "SHOOT DOWN AN ORE-RICH COMET" },
     { id: "prospector", name: "PROSPECTOR", tier: 0, desc: "COLLECT 5 GEMS IN ONE SECTOR" },
@@ -85,13 +86,13 @@ const PILOT = {
     { id: "trial", name: "TRIAL BY FIRE", tier: 2, desc: "CLEAR A 3-HEAT SECTOR WITHOUT LOSING A SHIP" },
     { id: "harrow", name: "GIANT SLAYER", tier: 2, desc: "DOWN A BOSS: THE HARROW, THE MAW OR THE SPINDLE" },
     { id: "flawless", name: "UNTOUCHED", tier: 3, desc: "DOWN A BOSS WITHOUT LOSING A SHIP IN ITS SECTOR" },
-    { id: "elite", name: "ELITE HUNTER", tier: 0, desc: "DOWN AN ELITE RAIDER" },
+    { id: "elite", name: "ELITE HUNTER", tier: 0, desc: "DOWN AN ELITE ALIEN" },
     { id: "depot", name: "RESUPPLIED", tier: 0, desc: "BUY SOMETHING AT A SUPPLY DEPOT" },
     { id: "hoard", name: "GEM HOARD", tier: 1, desc: "HOLD 15 GEMS AT ONCE" },
     // SECTOR EVENTS (b38, game/events.js)
-    { id: "horizon", name: "EVENT HORIZON", tier: 0, desc: "A BLACK HOLE SWALLOWS A RAIDER" },
+    { id: "horizon", name: "EVENT HORIZON", tier: 0, desc: "A BLACK HOLE SWALLOWS AN ALIEN" },
     { id: "beamdancer", name: "BEAM DANCER", tier: 1, desc: "CLEAR A PULSAR SECTOR WITHOUT LOSING A SHIP" },
-    { id: "portal", name: "WORMHOLE SHOT", tier: 1, desc: "DOWN A RAIDER WITH A SHOT THROUGH A WORMHOLE" },
+    { id: "portal", name: "WORMHOLE SHOT", tier: 1, desc: "DOWN AN ALIEN WITH A SHOT THROUGH A WORMHOLE" },
     { id: "eclipse", name: "ECLIPSE", tier: 1, desc: "RIDE OUT A SUPERNOVA IN A METEOR'S SHADOW" },
     { id: "outrun", name: "OUTRUN THE STAR", tier: 1, desc: "CLEAR A SUPERNOVA SECTOR BEFORE IT BLOWS" },
     { id: "salvage", name: "SALVAGE KING", tier: 2, desc: "OPEN EVERY CONTAINER ON A DERELICT FREIGHTER" },
@@ -101,12 +102,12 @@ const PILOT = {
   multiSecs: 1.5,                     // kills (raiders, comets, the Harrow) this close together chain
   streakRepeat: 50,                   // past the highest streak medal, it comes again every this many kills
   phaseSecs: 2,                       // PHASE STRIKE: seconds after a warp
-  longShot: 0.8,                      // LONG SHOT: the shot had flown this much of its range (was 0.6: it fired 325 times in one run)
+  longShot: 0.8,                      // LONG SHOT: the shot had flown this much of its range
   pointBlank: 22,                     // POINT BLANK: px from your ship
   avalanche: [10, 1.5],               // [pieces, seconds]
   flock: [4, 2],                      // [Flitters, seconds]
   prospector: 5,                      // gems in one sector
-  hoard: 25,                          // gems held at once (b34: was 15; gems now wait 5 waves for a depot)
+  hoard: 25,                          // gems held at once
 
   // ===================================================================
   // PILOT RANK NAMES: [from rank, name]. Every new rank pays gems into the vault.
@@ -114,7 +115,7 @@ const PILOT = {
   // ===================================================================
   rankNames: [[1, "CADET"], [3, "ENSIGN"], [5, "LIEUTENANT"], [8, "LT COMMANDER"], [11, "COMMANDER"], [14, "CAPTAIN"],
     [18, "COMMODORE"], [22, "REAR ADMIRAL"], [27, "VICE ADMIRAL"], [33, "ADMIRAL"], [40, "FLEET ADMIRAL"]],
-  rankReward: { base: 3, perRank: 0.2 },   // vault gems for reaching rank r: base + perRank x r, rounded down (b40: were shards)
+  rankReward: { base: 3, perRank: 0.2 },   // vault gems for reaching rank r: base + perRank x r, rounded down
 
   // ===================================================================
   // CHALLENGES: three at a time, kept across runs. n: the goal at each
@@ -122,22 +123,22 @@ const PILOT = {
   // ev: what counts (game/pilot.js calls pilotEvent with these names).
   // ===================================================================
   challenges: [
-    { id: "raiders", text: "DOWN {n} RAIDERS", ev: "raider", n: [30, 70, 150] },
+    { id: "raiders", text: "DOWN {n} ALIENS", ev: "raider", n: [30, 70, 150] },
     { id: "rocks", text: "BREAK {n} METEOR PIECES", ev: "rock", n: [150, 350, 700] },
     { id: "medals", text: "EARN {n} MEDALS", ev: "medal", n: [10, 25, 60] },
     { id: "golds", text: "EARN {n} GOLD MEDALS", ev: "gold", n: [1, 3, 6] },
     { id: "heat", text: "CLEAR {n} SECTORS WITH HEAT", ev: "heatClear", n: [3, 8, 15] },
     { id: "wave", text: "REACH WAVE {n} IN ONE RUN", ev: "wave", n: [8, 12, 16], best: true },
     { id: "harrow", text: "DOWN {n} BOSSES", ev: "harrow", n: [1, 3, 6] },
-    { id: "elites", text: "DOWN {n} ELITE RAIDERS", ev: "elite", n: [3, 10, 25] },
+    { id: "elites", text: "DOWN {n} ELITE ALIENS", ev: "elite", n: [3, 10, 25] },
     { id: "spend", text: "SPEND {n} GEMS AT DEPOTS", ev: "spend", n: [8, 25, 60] },
     { id: "gems", text: "COLLECT {n} GEMS", ev: "gem", n: [15, 40, 80] },
     { id: "ore", text: "CLEAR {n} ORE BELTS", ev: "area.ore", n: [2, 5, 10] },
-    { id: "lane", text: "CLEAR {n} RAIDER LANES", ev: "area.raid", n: [2, 5, 10] },
+    { id: "lane", text: "CLEAR {n} HIVE LANES", ev: "area.raid", n: [2, 5, 10] },
     { id: "comets", text: "SHOOT DOWN {n} COMETS", ev: "comet", n: [3, 8, 15] },
     { id: "clean", text: "CLEAR {n} SECTORS CLEAN", ev: "clean", n: [5, 12, 25] },
     { id: "score", text: "SCORE {n} IN ONE RUN", ev: "score", n: [20000, 60000, 150000], best: true },
-    { id: "flitters", text: "DOWN {n} FLITTERS", ev: "flitter", n: [20, 50, 100] },
+    { id: "flitters", text: "DOWN {n} LARVAE", ev: "flitter", n: [20, 50, 100] },
   ],
   challengeTiers: [
     { name: "I", xp: 150, gems: 5 },
@@ -162,7 +163,7 @@ const PILOT = {
       { lv: 7, text: "-5% CHARGE NEED", mods: { chargeNeed: { pct: -0.05 } } },
       { lv: 8, text: "+1 GEM PICKUP", mods: { gemPickup: { add: 1 } } },
       { lv: 9, text: "-4% ORBITER GAP", mods: { orbiterGap: { pct: -0.04 } } },
-      { lv: 10, text: "+5% RAIDER POINTS", mods: { raiderPoints: { pct: 0.05 } } },
+      { lv: 10, text: "+5% ALIEN POINTS", mods: { raiderPoints: { pct: 0.05 } } },
     ],
   },
 };

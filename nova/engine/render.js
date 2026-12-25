@@ -1,7 +1,7 @@
 "use strict";
 /* =====================================================================
    NOVA ENGINE — RENDERING
-   Colors, cached pixel sprites (enemies, the ship at 32 headings and
+   Colors, cached pixel sprites (enemies, the ship at CFG.shipHeadings headings and
    spinning meteors), the game's text and drawing across the wrap.
    ===================================================================== */
 // ---------- colors (see PALETTE in data/palette.js) ----------
@@ -47,10 +47,11 @@ function sprite(name, p, flip) {
   return c;
 }
 
-// The ship sprite turned to one of 32 headings (nearest-pixel, so it stays crisp).
-const HEADINGS = 32;
-function shipSprite(p, angle, hid) {
-  const hull = SHIPS.find(h => h.id === hid) || hullNow();
+// The ship sprite turned to one of CFG.shipHeadings headings (nearest-pixel, so it stays crisp).
+const HEADINGS = Math.max(8, Math.round(CFG.shipHeadings) || 32);
+// spr (b83): turn this sprite instead of the hull's (the Wingmen's escort Sparrow)
+function shipSprite(p, angle, hid, spr) {
+  const hull = spr ? { id: "spr:" + spr, sprite: spr, name: spr } : SHIPS.find(h => h.id === hid) || hullNow();
   const f = ((Math.round(angle / (Math.PI * 2) * HEADINGS) % HEADINGS) + HEADINGS) % HEADINGS;
   const k = "shipR|" + hull.id + "|" + p.id + "|" + f;
   let c = spriteCache.get(k);
@@ -59,6 +60,7 @@ function shipSprite(p, angle, hid) {
   if (!SPR[hull.sprite]) warnOnce("ship " + hull.name + " has unknown sprite '" + hull.sprite + "'");
   const pal16 = def.colors || PALETTE.shipColors;
   for (const key in pal16) colors[key] = colorOf(pal16[key], p);
+  if (!colors.N && PALETTE.shipColors.N) colors.N = colorOf(PALETTE.shipColors.N, p);   // gun muzzles (b80) on ships with their own colors
   const n = def.rows.length, half = (n - 1) / 2, out = n + 4, oh = (out - 1) / 2;   // room to turn without clipping
   const a = f / HEADINGS * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
   c = document.createElement("canvas");
@@ -82,8 +84,8 @@ function shipSprite(p, angle, hid) {
 }
 
 // Meteors: each has a lumpy outline from its own seed, craters, and
-// light from the top-left. Drawn pixel by pixel into 32 spin frames.
-const SPIN_FRAMES = 32;
+// light from the top-left. Drawn pixel by pixel into 16 spin frames.
+const SPIN_FRAMES = 16;
 function seeded(seed) {
   let s = seed >>> 0 || 1;
   return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 10000) / 10000; };
@@ -168,12 +170,12 @@ function drawWrapped(img, x, y) {
 // a ring of pixels in play space (wraps)
 // size = dot size in px (centered), rot = angle offset in radians (pass time to spin),
 // jitter = max random radial offset in px for a ragged, sparky ring
-function pixRing(cx, cy, r, color, n, size = 1, rot = 0, jitter = 0) {
+function pixRing(cx, cy, r, color, n, size = 1, rot = 0, jitter = 0, sq = 1) {   // sq: squash it up and down (an ellipse)
   ctx.fillStyle = color;
   const half = (size - 1) / 2;
   for (let i = 0; i < n; i++) {
     const a = rot + i / n * Math.PI * 2;
     const rr = jitter ? r + (Math.random() * 2 - 1) * jitter : r;
-    ctx.fillRect(Math.round(wrapX(cx + Math.cos(a) * rr) - half), Math.round(wrapY(cy + Math.sin(a) * rr) - half) + TOP, size, size);
+    ctx.fillRect(Math.round(wrapX(cx + Math.cos(a) * rr) - half), Math.round(wrapY(cy + Math.sin(a) * rr * sq) - half) + TOP, size, size);
   }
 }

@@ -14,13 +14,14 @@ const MAST = PILOT.mastery;
 // ---------- saved pilot record ----------
 // medals: lifetime count per medal; chal: the three challenges; mast: XP per ship; seen: the last rank rewarded
 // news: unlocks (rank or mastery) earned since the UNLOCKS tab was last opened
-let pilot = { medals: {}, chal: [], mast: {}, seen: 0, codex: {}, news: 0 };
+let pilot = { medals: {}, chal: [], mast: {}, seen: 0, codex: {}, news: 0, wins: {} };   // wins: by ship (game/expedition.js)
 function pilotLoad() {
   let d = null;
   try { d = JSON.parse(localStorage.getItem(PILOT_KEY) || "null"); } catch (e) {}
   if (d && typeof d === "object") {
     if (d.medals && typeof d.medals === "object") for (const k in d.medals) if (MEDAL[k]) pilot.medals[k] = Math.max(0, d.medals[k] | 0);
     if (d.mast && typeof d.mast === "object") for (const k in d.mast) if (SHIP_IDS.includes(k)) pilot.mast[k] = Math.max(0, +d.mast[k] || 0);
+    if (d.wins && typeof d.wins === "object") for (const k in d.wins) if (SHIP_IDS.includes(k) && d.wins[k]) pilot.wins[k] = { n: Math.max(0, d.wins[k].n | 0), best: Math.max(0, d.wins[k].best | 0), deep: Math.max(0, d.wins[k].deep | 0) };
     if (Array.isArray(d.chal)) pilot.chal = d.chal.filter(c => c && CHAL[c.id]).map(c => ({ id: c.id, tier: clamp(c.tier | 0, 0, 2), prog: Math.max(0, +c.prog || 0) })).slice(0, 3);
     pilot.seen = Math.max(0, d.seen | 0); pilot.news = clamp(d.news | 0, 0, 99);
     if (d.codex && typeof d.codex === "object") for (const k in d.codex) if (CODEX.some(c => c.key === k)) pilot.codex[k] = 1;
@@ -33,9 +34,15 @@ function pilotSave() { try { localStorage.setItem(PILOT_KEY, JSON.stringify(pilo
 // ---------- the Codex: lore for every boss, elite and area you have met ----------
 const CODEX = [
   ...ENEMY_DATA.bossOrder.map(k => ({ key: "boss." + k, kind: "BOSS", name: BOSS_TYPES[k].name, col: (ENEMY_COL[k] || ENEMY_COL.boss)[0], lore: BOSS_TYPES[k].lore })),
-  ...ELITE.affixes.map(a => ({ key: "elite." + a.id, kind: "ELITE RAIDER", name: a.name + " ELITE", col: a.col, lore: a.lore })),
+  { key: "vetch", kind: "ALIEN SPECIES", name: ENEMY_DATA.vetch.name, col: ENEMY_DATA.vetch.col, lore: ENEMY_DATA.vetch.lore },   // b62
+  ...ELITE.affixes.map(a => ({ key: "elite." + a.id, kind: "ELITE ALIEN", name: a.name + " ELITE", col: a.col, lore: a.lore })),
   ...AREAS.types.map(a => ({ key: "area." + a.id, kind: "AREA", name: a.name, col: a.col, lore: a.lore })),
-  { key: "formation", kind: "RAIDER FORMATION", name: "COMMANDER", col: "#ffd23a", lore: ENEMY_DATA.formation.lore },
+  ...(ENEMY_DATA.alphas ? ENEMY_DATA.alphas.order.map(k => ({ key: "alpha." + k, kind: "ALPHA", name: ENEMY_DATA.alphas[k].name, col: ENEMY_COL[k][0], lore: ENEMY_DATA.alphas[k].lore })) : []),   // b65/b70
+  // b82: the Brood Matron and the Siege Beetle are big elites now (keys kept, so the Codex you already have stays)
+  ...(ENEMY_DATA.alphas && ENEMY_DATA.alphas.bigElites ? [{ key: "bigelite", kind: "ELITE ALIEN", name: "BIG ELITES", col: "#ffd23a", lore: ENEMY_DATA.alphas.bigElites.lore },
+    ...ENEMY_DATA.alphas.bigElites.kinds.map(k => ({ key: "alpha." + k, kind: "BIG ELITE", name: ENEMY_DATA.alphas[k].name, col: ENEMY_COL[k][0], lore: ENEMY_DATA.alphas[k].lore }))] : []),
+  ...Object.keys(ENEMIES).filter(k => ENEMIES[k].lore && !ENEMIES[k].bossOnly).map(k => ({ key: "caste." + k, kind: "ALIEN CASTE", name: ENEMIES[k].name, col: (ENEMY_COL[k] || ENEMY_COL.manta)[0], lore: ENEMIES[k].lore })),   // b71: the Mender
+  { key: "formation", kind: "ALIEN FORMATION", name: "COMMANDER", col: "#ffd23a", lore: ENEMY_DATA.formation.lore },
   { key: "relay", kind: "HARROW SHIELD", name: "RELAY", col: ENEMY_COL.relay[0], lore: ENEMIES.relay.lore },
   { key: "pylon", kind: "SPINDLE TETHER", name: "PYLON", col: ENEMY_COL.pylon[0], lore: ENEMIES.pylon.lore },
   { key: "flare", kind: "COSMIC EVENT", name: "SOLAR FLARE", col: "#ffb347", lore: ENEMY_DATA.flare.lore },
@@ -51,7 +58,7 @@ function codexSee(key) {
 // ---------- pilot rank ----------
 const rankTitle = (r = prRank()) => { let t = PILOT.rankNames[0][1]; for (const [from, name] of PILOT.rankNames) if (r >= from) t = name; return t; };
 const rankReward = r => Math.floor(PILOT.rankReward.base + PILOT.rankReward.perRank * r + 1e-6);
-// a new rank pays gems straight into the vault (b40: were shards), once per rank
+// a new rank pays gems straight into the vault, once per rank
 function pilotRankCheck() {
   const r = prRank();
   if (r <= pilot.seen) return;
@@ -100,6 +107,7 @@ const chalText = c => CHAL[c.id].text.replace("{n}", chalGoal(c));
 // something happened that challenges may count. best challenges keep the highest value seen.
 function pilotEvent(ev, n = 1) {
   if (state === "title") return;
+  jobEvent(ev, n);                                 // a depot contract counts the same events (game/depot.js)
   pilot.chal.forEach((c, i) => {
     const t = CHAL[c.id];
     if (t.ev !== ev) return;
@@ -363,6 +371,9 @@ function drawPilotRecord() {
   const have = MAST.perks.filter(p => p.lv <= lv).map(p => p.text);
   text(have.length ? have.slice(-3).join("  ") : "LEVEL UP TO EARN PERKS", 8, 200, have.length ? "#62eaff" : "#6b7a90");
   if (have.length > 3) text("+" + (have.length - 3) + " MORE", 232, 210, "#6b7a90", 1, "right");
+  const w = winsOf(h.id);                             // this ship's expeditions (game/expedition.js)
+  text(w.n ? "WINS " + w.n + (w.best ? "   BEST " + clockText(w.best) : "") + "   DEEPEST SECTOR " + w.deep
+    : "NO WINS YET: BEAT THE HARROW AT SECTOR " + EXPED.sectors, 8, 220, w.n ? "#ffd23a" : "#6b7a90");
   text("EVERY SHIP LEVELS ON ITS OWN", 8, 210, "#6b7a90");
 }
 function drawPilotMedals() {

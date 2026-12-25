@@ -14,12 +14,14 @@ let screenGeo = null;     // { vw, vh, sT, sR, sB, sL, s, x, y, gw, gh, land }
 
 // minW, minH (game px, optional): the smallest field the game can show whole (NOVA's 240 x 256
 // menu screens). On a small screen (a phone) the pixel shrinks until that fits, so nothing is cut off.
-function fitScreen(canvas, pixel, setSize, minW, minH) {
+// opts.landFillBottom: in landscape the field also fills the home-bar inset at the bottom.
+function fitScreen(canvas, pixel, setSize, minW, minH, opts) {
   const vw = window.innerWidth, vh = window.innerHeight;
   const cs = getComputedStyle(screenSafe);
   const sT = parseFloat(cs.paddingTop) || 0, sR = parseFloat(cs.paddingRight) || 0;
   const sB = parseFloat(cs.paddingBottom) || 0, sL = parseFloat(cs.paddingLeft) || 0;
-  const aw = vw - sL - sR, ah = vh - sT - sB;
+  const fillB = !!(opts && opts.landFillBottom) && vw > vh * 1.05;
+  const aw = vw - sL - sR, ah = vh - sT - (fillB ? 0 : sB);
   let s = pixel > 0 ? pixel : 1.5;
   if (minW > 0 && minH > 0) s = Math.max(1, Math.min(s, Math.floor(Math.min(aw / minW, ah / minH) * 100) / 100));
   const fw = Math.max(160, Math.floor(aw / s)), fh = Math.max(160, Math.floor(ah / s));

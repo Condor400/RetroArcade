@@ -97,7 +97,7 @@ function prRankInfo(xp = prRankXP) {                  // { rank, into, need }
 const prRank = () => prRankInfo().rank;
 function prUnlocks() {
   const u = [{ rank: PR_CHARM_RANK, text: "DEPOT CHARMS: 1 SLOT" }];
-  PROG.warp.forEach(w => u.push({ rank: w.rank, text: "WARP START: " + PROG.unit + " " + w.wave }));
+  PROG.warp.forEach(w => u.push({ rank: w.rank, text: "WARP START: " + startName(w.wave) }));
   PR_SOCKET_RANKS.slice(1).forEach((rank, i) => u.push({ rank, text: "DEPOT CHARM SLOT " + (i + 2) }));
   PROG.tracks.forEach(t => { if ((t.rank || 1) > 1) u.push({ rank: t.rank, text: "ARMORY " + t.name }); });
   return u.sort((a, b) => a.rank - b.rank);
@@ -139,7 +139,7 @@ function prXP(n) {
     beep(1320, 0.08);
   }
 }
-// a feat pays gems into the purse (b40: were shards)
+// a feat pays gems into the purse
 const prFeat = n => { if (state !== "title") earn(n, "feat"); };
 function prWaveReached(w) { if (w > prBest) { prBest = w; prSave(); } }
 // game over: the purse is lost (b40, Connor: bank it or lose it). prLastGain = gems lost, for the screen.
@@ -159,7 +159,7 @@ function prStatMeta(warp) {
   for (const id of STAT_IDS) { const v = st[id]; if (typeof v === "number") stats[id] = Math.round(v * 1000) / 1000; }
   let mast = 0; try { mast = masteryLv(prRun.s2); } catch (e) {}
   return { ship: prRun.s2, ab: shipAbilityIds(hullNow()), ch: prRun.charms.slice(), ar: Object.assign({}, prShop.r),
-    rk: prRank(), mast, warp: warp ? warp.wave : 0, lives, orb: orbiters.map(o => o.cls), best: prBest, bank: prBankN, st: stats };
+    rk: prRank(), mast, warp: warp ? warp.wave : 0, lives, orb: orbiters.map(o => o.cls), best: prBest, bank: prBankN, st: stats, scr: statScreen() };
 }
 // between waves: true while boon cards are open (the game waits)
 function prCardsBlock() {
@@ -255,9 +255,11 @@ function prCycleWarp() {
   const k = opts.indexOf(prShop.warp);
   prShop.warp = opts[(k + 1) % opts.length]; prSave(); beep(880);
   const w = PROG.warp[prShop.warp - 1];
-  prSay(w ? "START AT " + PROG.unit + " " + w.wave : "START AT " + PROG.unit + " 1", w ? "+" + w.bonus + " POINTS AND A BOON CARD" : "");
+  prSay(w ? "START AT " + startName(w.wave) : "START AT " + PROG.unit + " 1", w ? "+" + w.bonus + " POINTS AND A BOON CARD" : "");
 }
-const prWarpLabel = () => { const w = prShop.warp > 0 && prWarpOpen(PROG.warp[prShop.warp - 1]) ? PROG.warp[prShop.warp - 1] : null; return PROG.unit + " " + (w ? w.wave : 1); };
+// where a run starts, by name: a start on the first sector of a dive is that dive
+const startName = w => diveOf(w) && starPos(w) === 1 ? "DIVE " + diveOf(w) : PROG.unit + " " + w;
+const prWarpLabel = () => { const w = prShop.warp > 0 && prWarpOpen(PROG.warp[prShop.warp - 1]) ? PROG.warp[prShop.warp - 1] : null; return startName(w ? w.wave : 1); };
 function prOpenShop() { psSoon(0); prShopOpen = true; prSel = -1; prMsgT = 0; state = "title"; beep(880); if (PROG.onShop) PROG.onShop(); }
 // taps on the game screen. Returns true when the progress screens used it.
 function prTap(q, ready) {
@@ -367,7 +369,7 @@ function prDraw(ready) {
   if (state === "play" || state === "dying") prDrawLv();
   if (prChoice) { prDrawCards(); return; }
   if (state === "title" && prShopOpen) { prDrawShop(); return; }
-  if (state === "gameover" && ready && PROG.goY) text(lostText() ? "UNBANKED: " + lostText() + " LOST" : "NOTHING LOST: BANK AT DEPOTS", W / 2, PROG.goY, lostText() ? "#ff6b6b" : "#8ab8b4", 1, "center");
+  if (state === "gameover" && ready && PROG.goY && !homeRun) text(lostText() ? "UNBANKED: " + lostText() + " LOST" : "NOTHING LOST: BANK AT DEPOTS", W / 2, PROG.goY, lostText() ? "#ff6b6b" : "#8ab8b4", 1, "center");
   if (state === "title" && ready) {
     prBox(PR_T_SHOP.x, PR_T_SHOP.y, PR_T_SHOP.w, PR_T_SHOP.h, "#0b1725", "#527087");
     prCurIcon(PR_T_SHOP.x + 4, PR_T_SHOP.y + 3);
@@ -384,7 +386,7 @@ function prDraw(ready) {
 // ---------- the Nova Fleet: frames to acquire and equip ----------
 let hangarOpen = false, hangSel = -1, hangLore = false;   // hangLore: the selected frame's LORE page is up
 let hangBp = false, hangPart = -1;                        // b41: the BLUEPRINT page is up; the part row picked on it
-const HG_CLS_COL = { CORE: "#55eaff", FLEET: "#a58cff", PROTOTYPE: "#ff7ad9" };
+const HG_CLS_COL = { CORE: "#55eaff", FLEET: "#a58cff", PROTOTYPE: "#ff7ad9", FLAGSHIP: "#ffd23a" };
 // b43: 7+ frames (the first prototype) -> 4 shorter rows of cards (hgTall false)
 const hgTall = () => SHIPS.length <= 6, HG_PITCH = () => hgTall() ? 58 : 43;
 const HG_CARD = i => ({ x: 6 + (i % 2) * 116, y: 29 + Math.floor(i / 2) * HG_PITCH(), w: 112, h: HG_PITCH() - (hgTall() ? 4 : 2) });
@@ -422,7 +424,7 @@ function hangarPick(i) {
     prSay(t ? "TRACKING " + h.name : "NOT TRACKING", t ? "HALF OF ALL HULL AND ENGINE PARTS GO TO IT" : "PARTS GO TO ANY FRAME", 3); beep(t ? 988 : 660);
     return;
   }
-  prShop.s2 = h.id; prSave(); statsDirty(); prSay(h.name + " READY", h.lines.join(" "), 3); beep(1180);
+  prShop.s2 = h.id; prSave(); statsDirty(); prSay(h.name + " READY", shipLine(h), 3); beep(1180);
 }
 // the BLUEPRINT page: part rows and the two FABRICATE buttons
 const HG_PART = (k, n = 5) => n > 5 ? { x: 10, y: 84 + k * 16, w: 220, h: 15 } : { x: 10, y: 85 + k * 18, w: 220, h: 17 };   // b43: 6 rows for a prototype
@@ -522,7 +524,7 @@ function drawHangar(p) {
 }
 // growth rate color: gold for the fast growers, cyan normal, grey slow
 const hangarGrowCol = h => (h.growth || 1) >= 1.2 ? "#ffd23a" : (h.growth || 1) >= 1 ? "#62eaff" : "#8ea9c4";
-// a frame's LORE page: big turning sprite, name, class and its story (ships[].lore in data/config.js)
+// a frame's LORE page: big turning sprite, name, class and its story (shipLore in data/config.js)
 function drawHangarLore(p, h) {
   if (!h) return;
   const b = HG_PANEL, own = shipOwned(h.id), on = prShop.s2 === h.id;
@@ -531,7 +533,7 @@ function drawHangarLore(p, h) {
   ctx.drawImage(shipSprite(p, time * 1.2, h.id), b.x + 12, b.y + 12, 32, 32);
   text(h.name, b.x + 58, b.y + 6, "#ffffff", 2);
   text(h.cls + " FRAME", b.x + 58, b.y + 20, HG_CLS_COL[h.cls] || "#9a98b8");
-  text(h.lines[0] || "NOVA FLEET", b.x + 58, b.y + 30, "#aab8ca");
+  text(shipLine(h) || "NOVA FLEET", b.x + 58, b.y + 30, "#aab8ca");
   text(on ? "ACTIVE FRAME" : own ? "UNLOCKED" : "PARTS " + partsOf(h.id).length + "/" + blueprint(h.id).length, b.x + 58, b.y + 42, on ? "#62eaff" : own ? "#a58cff" : "#c8902c");
   const rt = shipRatings(h);                                 // FLIGHT+GUN rating: with your Armory now, and fully upgraded
   text("GROWTH " + Math.round((h.growth || 1) * 100) + "%", b.x + 58, b.y + 49, hangarGrowCol(h));
@@ -542,7 +544,7 @@ function drawHangarLore(p, h) {
   }
   ctx.fillStyle = "#29445a"; ctx.fillRect(b.x + 4, b.y + 57, b.w - 8, 1);
   let y = b.y + 63;
-  for (const l of wrapText([h.lore || "NO RECORDS ON FILE."], 54)) {
+  for (const l of wrapText([(CFG.shipLore || {})[h.id] || "NO RECORDS ON FILE."], 54)) {
     if (y > b.y + b.h - 16) break;              // the ABILITIES line sits under the story
     text(l, b.x + 6, y, "#cccccc"); y += 7;
   }
@@ -564,7 +566,7 @@ function drawHangarBlueprint(p, h) {
     prBox(r.x, r.y, r.w, r.h, "#0b1422", "#527087");
     text(s, r.x + r.w / 2, r.y + 7, "#ffffff", 1, "center");
   }
-  if (!bp) { text("NO BLUEPRINT: THE FLAGSHIP IS ALWAYS YOURS", b.x + 58, b.y + 32, "#aab8ca"); return; }
+  if (!bp) { text("NO BLUEPRINT: THE STARTER IS ALWAYS YOURS", b.x + 58, b.y + 32, "#aab8ca"); return; }
   const n = partsOf(h.id).length, all = bp.parts.length;
   text(own ? "BUILT" : st === "ready" ? "ALL PARTS IN: ASSEMBLE IT" : "SALVAGED " + n + "/" + all + (salv.track === h.id ? "  TRACKED" : ""), b.x + 58, b.y + 31, st === "ready" ? "#ffd23a" : "#aab8ca");
   text("RARE PARTS: " + bp.from, b.x + 58, b.y + 42, "#8ea9c4");
@@ -578,12 +580,12 @@ function drawHangarBlueprint(p, h) {
     text(got ? "BANKED" : held ? "IN PURSE" : "MISSING", r.x + r.w - 4, r.y + (r.h > 15 ? 3 : 2), got ? "#4caf5c" : held ? "#ffd23a" : "#6b7280", 1, "right");
   });
   const P = !own && bp.parts[hangPart];
-  if (P && !hasPart(h.id, P.id) && !fabCost(h.id, P.id)) text("THE " + P.name + " ONLY DROPS FROM ITS BOSS", W / 2, 187, "#a58cff", 1, "center");
+  if (P && !hasPart(h.id, P.id) && !fabCost(h.id, P.id)) text(bp.noFab ? "FLAGSHIP PARTS CAN'T BE FABRICATED" : "THE " + P.name + " ONLY DROPS FROM ITS BOSS", W / 2, 187, "#a58cff", 1, "center");
   else if (P && !hasPart(h.id, P.id)) {
     const c = fabCost(h.id, P.id), okS = prScrap >= c.scrap, okG = prBankN >= c.gems;
     prBox(HG_FAB_S.x, HG_FAB_S.y, HG_FAB_S.w, HG_FAB_S.h, okS ? "#2a2010" : "#111116", okS ? "#c8902c" : "#444455");
     text("FAB " + c.scrap + " SCRAP", HG_FAB_S.x + HG_FAB_S.w / 2, HG_FAB_S.y + 5, okS ? "#ffd23a" : "#777777", 1, "center");
     prBox(HG_FAB_G.x, HG_FAB_G.y, HG_FAB_G.w, HG_FAB_G.h, okG ? "#0d2c2a" : "#111116", okG ? "#6ffff0" : "#444455");
     text("FAB " + c.gems + " GEMS", HG_FAB_G.x + HG_FAB_G.w / 2, HG_FAB_G.y + 5, okG ? "#6ffff0" : "#777777", 1, "center");
-  } else if (!own) text(st === "ready" ? "ASSEMBLY FEE " + assembleCost(h.id) + " GEMS FROM THE VAULT" : "PICK A MISSING PART TO FABRICATE IT", W / 2, 187, "#8ea9c4", 1, "center");
+  } else if (!own) text(st === "ready" ? "ASSEMBLY FEE " + assembleCost(h.id) + " GEMS FROM THE VAULT" : bp.noFab ? "FLAGSHIP PARTS CAN'T BE FABRICATED" : "PICK A MISSING PART TO FABRICATE IT", W / 2, 187, "#8ea9c4", 1, "center");
 }
