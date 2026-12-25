@@ -3,6 +3,8 @@
 # `npx wrangler deploy` whenever a change to server/ lands on main.
 # Nobody needs to paste the Worker code into the dashboard any more.
 # Build log: Worker → Deployments → View build.
+# Keep package-lock.json out of the repo's main folder: with no package.json beside it,
+# the install step before the deploy fails (removed 2026-12-25).
 
 # Must match the Worker's name in the Cloudflare dashboard.
 name = "arcade-board"
