@@ -29,6 +29,9 @@
                  -> syncs shop progress (currency, upgrades, charms, rank XP) across the
                     caller's devices and returns the merged state; "peek":1 only reads,
                     "reset":1 (save editor) replaces it all and starts a new epoch
+   POST /career  {"pid","key","career":{...}}  -> saves the caller's NOVA career (sent by NOVA.js in Scriptable)
+   GET  /career?name=ABC                       -> {name,at,career} for the Home Screen widget; career is null
+                 when there is none. Always 200: the widget app rejects a widget whose request gets a 404
    ========================================================= */
 
 // ---------- settings ----------
@@ -200,6 +203,8 @@ async function ensureSchema(db) {
     db.prepare(`CREATE TABLE IF NOT EXISTS relics (
       pid TEXT NOT NULL, game TEXT NOT NULL, first INTEGER NOT NULL,
       PRIMARY KEY (pid, game))`),
+    // one NOVA career per player, replaced each time NOVA.js sends it
+    db.prepare("CREATE TABLE IF NOT EXISTS careers (pid TEXT PRIMARY KEY, at INTEGER NOT NULL, data TEXT NOT NULL)"),
   ]);
   // scores made before profiles existed have no pid column: add it once
   try { await db.prepare("ALTER TABLE scores ADD COLUMN pid TEXT").run(); } catch (e) {}
@@ -837,6 +842,45 @@ async function getPlayer(req, env, url) {
   return json(req, 200, out);
 }
 
+// ---------- NOVA career (Home Screen widget) ----------
+// Only known fields, small numbers and plain text are kept. Kept apart from scores, stats and trophies.
+const careerText = v => String(v || "").toUpperCase().replace(/[^A-Z0-9 .!'+%-]/g, "").trim().slice(0, 40);
+function cleanCareer(c) {
+  if (!c || typeof c !== "object" || Array.isArray(c) || !c.ship || typeof c.ship !== "object") return null;
+  const list = (v, n) => (Array.isArray(v) ? v : []).filter(x => x && typeof x === "object").slice(0, n);
+  const part = v => Math.min(1, Math.max(0, Number(v) || 0));
+  return {
+    xp: statInt(c.xp, 1e9), rank: statInt(c.rank, 1000) || 1, title: careerText(c.title), into: statInt(c.into, 1e9), need: statInt(c.need, 1e9) || 1,
+    best: statInt(c.best, 10000), hi: statInt(c.hi, 1e9), wins: statInt(c.wins, 1e6),
+    kills: statInt(c.kills, 1e9), runs: statInt(c.runs, 1e7), secs: statInt(c.secs, 1e9), medals: statInt(c.medals, 1e7),
+    ship: {
+      name: careerText(c.ship.name), lv: statInt(c.ship.lv, 100) || 1, max: !!c.ship.max, part: part(c.ship.part),
+      px: (Array.isArray(c.ship.px) ? c.ship.px : []).filter(p => Array.isArray(p) && /^#[0-9a-f]{6}$/.test(p[2]))
+        .slice(0, 400).map(p => [statInt(p[0], 31), statInt(p[1], 31), p[2]]),
+    },
+    chal: list(c.chal, 3).map(q => ({ text: careerText(q.text), n: statInt(q.n, 1e9), of: statInt(q.of, 1e9) || 1 })),
+    fleet: list(c.fleet, 12).map(h => ({ name: careerText(h.name), lv: statInt(h.lv, 100) || 1, own: !!h.own })),
+  };
+}
+async function saveCareer(req, env) {
+  const body = await readBody(req);
+  if (!body) return json(req, 400, { error: "bad json" });
+  const me = await signedPlayer(env, body);
+  if (!me) return json(req, 403, { error: "profile key not accepted" });
+  const career = cleanCareer(body.career);
+  if (!career) return json(req, 400, { error: "no career" });
+  const at = Date.now();
+  await env.DB.prepare("INSERT INTO careers (pid, at, data) VALUES (?, ?, ?) ON CONFLICT (pid) DO UPDATE SET at = excluded.at, data = excluded.data")
+    .bind(me.id, at, JSON.stringify(career)).run();
+  return json(req, 200, { ok: true, name: me.name, at });
+}
+async function getCareer(req, env, url) {
+  const name = String(url.searchParams.get("name") || "").trim().toUpperCase();
+  const row = validName(name) ? await env.DB.prepare(
+    "SELECT p.name, c.at, c.data FROM players p LEFT JOIN careers c ON c.pid = p.id WHERE p.name = ?").bind(name).first() : null;
+  return json(req, 200, { name, found: !!row, at: (row && row.at) || null, career: row && row.data ? JSON.parse(row.data) : null });
+}
+
 export default {
   async fetch(req, env) {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(req) });
@@ -859,6 +903,8 @@ export default {
       if (req.method === "POST" && url.pathname === "/gifts") return await myGifts(req, env);
       if (req.method === "POST" && url.pathname === "/gifts/claim") return await claimGifts(req, env);
       if (req.method === "POST" && url.pathname === "/progress") return await progress(req, env);
+      if (req.method === "POST" && url.pathname === "/career") return await saveCareer(req, env);
+      if (req.method === "GET" && url.pathname === "/career") return await getCareer(req, env, url);
       if (req.method === "GET" && url.pathname === "/") return json(req, 200, { ok: true, games: Object.keys(GAMES), profiles: true });
       return json(req, 404, { error: "not found" });
     } catch (e) {
